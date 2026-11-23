@@ -2,6 +2,7 @@ import "server-only";
 
 import { connection } from "next/server";
 
+import { FLIPBOOK_OVERLAY_PAGE_COUNT } from "@/lib/constants";
 import {
   isFlipbookFrameComplete,
   type FlipbookAsset,
@@ -43,7 +44,7 @@ function buildFrame(
   assets: FlipbookAssetRow[],
 ): FlipbookFrame {
   const pages: Array<FlipbookAsset | null> = Array.from(
-    { length: 10 },
+    { length: FLIPBOOK_OVERLAY_PAGE_COUNT },
     () => null,
   );
   let cover: FlipbookAsset | null = null;
@@ -67,7 +68,10 @@ function buildFrame(
       cover = mapped;
     } else if (asset.kind === "back") {
       back = mapped;
-    } else if (asset.page_index >= 1 && asset.page_index <= 10) {
+    } else if (
+      asset.page_index >= 1 &&
+      asset.page_index <= FLIPBOOK_OVERLAY_PAGE_COUNT
+    ) {
       pages[asset.page_index - 1] = mapped;
     }
   }
@@ -84,7 +88,9 @@ function buildFrame(
   };
 }
 
-async function loadFrames(options: { activeOnly: boolean }): Promise<FlipbookFrame[]> {
+async function loadFrames(options: {
+  activeOnly: boolean;
+}): Promise<FlipbookFrame[]> {
   if (!isSupabaseAdminConfigured()) {
     warnSupabaseNotConfigured();
     return [];
@@ -134,7 +140,8 @@ async function loadFrames(options: { activeOnly: boolean }): Promise<FlipbookFra
 }
 
 /**
- * Tipe frame flipbook yang siap dipakai user: aktif dan 12 overlay lengkap.
+ * Tipe frame flipbook yang siap dipakai user: aktif dan 12 overlay lengkap
+ * (1 sampul + 10 halaman + 1 penutup).
  * Dipakai halaman `/flipbook` untuk pemilih frame.
  */
 export async function listFlipbookFrames(): Promise<FlipbookFrame[]> {

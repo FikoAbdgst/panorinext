@@ -1,6 +1,10 @@
 /* eslint-disable @next/next/no-img-element */
 
 import { AspectFit } from "@/components/public/flipbook/aspect-fit";
+import {
+  FLIPBOOK_FRAME_HEIGHT,
+  FLIPBOOK_FRAME_WIDTH,
+} from "@/lib/flipbook/constants";
 import type { FlipbookAsset } from "@/lib/flipbook/types";
 import { getSlotTransform } from "@/lib/frames/rotation";
 
@@ -15,8 +19,8 @@ export function FramedPhoto({
   photo: string;
   asset: FlipbookAsset;
 }) {
-  const width = asset.width > 0 ? asset.width : 4;
-  const height = asset.height > 0 ? asset.height : 5;
+  const width = asset.width > 0 ? asset.width : FLIPBOOK_FRAME_WIDTH;
+  const height = asset.height > 0 ? asset.height : FLIPBOOK_FRAME_HEIGHT;
 
   return (
     <div className="h-full w-full bg-[#FEF3E2]">

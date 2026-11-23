@@ -14,6 +14,7 @@ import {
 
 import { BoothToast, type ToastType } from "@/components/public/booth/booth-toast"
 import { FramedPhoto } from "@/components/public/flipbook/framed-photo"
+import { FLIPBOOK_PLAYBACK_INTERVAL_MS } from "@/lib/constants"
 import {
   buildMeta,
   createBackCoverPng,
@@ -25,7 +26,11 @@ import {
   flipbookGifFilename,
   type FlipbookMeta,
 } from "@/lib/flipbook/export"
-import type { FlipbookAsset, FlipbookFrame } from "@/lib/flipbook/types"
+import {
+  pageAssetAt,
+  type FlipbookAsset,
+  type FlipbookFrame,
+} from "@/lib/flipbook/types"
 
 type FlipDirection = "next" | "prev"
 
@@ -34,6 +39,8 @@ type FlipState = {
   from: number
   to: number
   nonce: number
+  /** Durasi animasi balik halaman (ms). */
+  ms: number
 }
 
 type ToastState = {
@@ -52,6 +59,12 @@ type BookPage =
   | { kind: "cover" }
   | { kind: "photo"; index: number }
   | { kind: "back" }
+
+/** Durasi animasi balik halaman manual (klik/swipe). Autoplay tidak memakainya. */
+const FLIP_MS = 350
+
+/** Saat autoplay, tiap halaman dibalik secepat interval putar (dikurangi jeda render). */
+const AUTOPLAY_FLIP_MS = Math.max(100, Math.round(FLIPBOOK_PLAYBACK_INTERVAL_MS) - 20)
 
 const FOCUS_RING =
   "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BF3131] focus-visible:ring-offset-2 focus-visible:ring-offset-[#FEF3E2]"
@@ -218,7 +231,7 @@ function PhotoPage({
   photo: string
   asset: FlipbookAsset | null
 }) {
-  /* Halaman 1–10 tampil penuh: hanya foto dan overlay frame, tanpa header,
+  /* Halaman foto tampil penuh: hanya foto dan overlay frame, tanpa header,
    * tanggal, atau nomor halaman. */
   return (
     <div className="relative h-full w-full overflow-hidden bg-[#FFFBF3]">
@@ -370,7 +383,7 @@ function PageVisual({
   return (
     <PhotoPage
       photo={photos[page.index]}
-      asset={frame?.pages[page.index] ?? null}
+      asset={pageAssetAt(frame?.pages ?? [], page.index)}
     />
   )
 }
@@ -446,12 +459,14 @@ export function FlipbookViewer({
     if (flip || current >= totalPages - 1) {
       return
     }
+    setAutoplay(false)
     nonceRef.current += 1
     setFlip({
       direction: "next",
       from: current,
       to: current + 1,
       nonce: nonceRef.current,
+      ms: FLIP_MS,
     })
   }, [current, flip, totalPages])
 
@@ -459,37 +474,66 @@ export function FlipbookViewer({
     if (flip || current <= 0) {
       return
     }
+    setAutoplay(false)
     nonceRef.current += 1
     setFlip({
       direction: "prev",
       from: current,
       to: current - 1,
       nonce: nonceRef.current,
+      ms: FLIP_MS,
     })
   }, [current, flip])
+
+  /**
+   * Putar seperti video: hanya halaman foto 1..N, seluruh foto dalam 4 detik
+   * dengan animasi balik halaman cepat, lalu berhenti di foto terakhir. Tombol
+   * yang sama dipakai untuk jeda, lanjut, atau memutar ulang dari foto pertama.
+   */
+  const toggleAutoplay = useCallback(() => {
+    if (autoplay) {
+      setAutoplay(false)
+      return
+    }
+    if (photos.length === 0) {
+      return
+    }
+    setCurrent((value) => (value === 0 || value >= photos.length ? 1 : value))
+    setAutoplay(true)
+  }, [autoplay, photos.length])
 
   useEffect(() => {
     if (!flip) {
       return
     }
     /* Cadangan bila animationend tidak terpicu (mis. tab tidak aktif). */
-    const timer = window.setTimeout(() => commitFlip(flip), 700)
+    const timer = window.setTimeout(() => commitFlip(flip), flip.ms + 100)
     return () => window.clearTimeout(timer)
   }, [commitFlip, flip])
 
+  /* Autoplay: balik halaman berantai dengan animasi cepat. Setelah satu
+   * balikan selesai (flip === null), balikan berikutnya langsung dimulai.
+   * Berhenti di foto terakhir; tombol putar dipakai lagi untuk mengulang. */
   useEffect(() => {
-    if (!autoplay) {
+    if (!autoplay || flip || photos.length === 0) {
       return
     }
     const timer = window.setTimeout(() => {
-      if (current >= totalPages - 1) {
+      if (current >= photos.length) {
         setAutoplay(false)
         return
       }
-      goNext()
-    }, 1200)
+      nonceRef.current += 1
+      setFlip({
+        direction: "next",
+        from: current,
+        to: current + 1,
+        nonce: nonceRef.current,
+        ms: AUTOPLAY_FLIP_MS,
+      })
+    }, 0)
     return () => window.clearTimeout(timer)
-  }, [autoplay, current, goNext, totalPages])
+  }, [autoplay, current, flip, photos.length])
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -510,12 +554,12 @@ export function FlipbookViewer({
         goPrev()
       } else if (event.key === " ") {
         event.preventDefault()
-        setAutoplay((value) => !value)
+        toggleAutoplay()
       }
     }
     window.addEventListener("keydown", onKeyDown)
     return () => window.removeEventListener("keydown", onKeyDown)
-  }, [goNext, goPrev])
+  }, [goNext, goPrev, toggleAutoplay])
 
   const handleAnimationEnd = (event: AnimationEvent<HTMLDivElement>) => {
     if (event.target !== event.currentTarget || !flip) {
@@ -659,7 +703,7 @@ export function FlipbookViewer({
 
               <div
                 className="absolute inset-0 overflow-hidden rounded-[3px] shadow-[0_30px_70px_-34px_rgba(42,10,10,0.7)] ring-1 ring-[#2A0A0A]/20"
-                aria-live="polite"
+                aria-live={autoplay ? "off" : "polite"}
               >
                 <PageVisual
                   page={bookPages[baseIndex]}
@@ -678,7 +722,7 @@ export function FlipbookViewer({
                       ? "flipbook-leaf--next"
                       : "flipbook-leaf--prev"
                   }`}
-                  style={{ zIndex: 3 }}
+                  style={{ zIndex: 3, animationDuration: `${flip.ms}ms` }}
                 >
                   <PageVisual
                     page={bookPages[leafIndex]}
@@ -723,8 +767,7 @@ export function FlipbookViewer({
           <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
             <button
               type="button"
-              onClick={() => setAutoplay((value) => !value)}
-              disabled={current >= totalPages - 1 && !autoplay}
+              onClick={toggleAutoplay}
               className={BTN_SECONDARY}
             >
               {autoplay ? (
@@ -750,7 +793,7 @@ export function FlipbookViewer({
                   >
                     <path d="M8 5.5v13l11-6.5z" />
                   </svg>
-                  Putar otomatis
+                  {current >= photos.length ? "Putar ulang" : "Putar otomatis"}
                 </>
               )}
             </button>
@@ -823,8 +866,8 @@ export function FlipbookViewer({
               </div>
             ) : (
               <p className="mt-3 text-xs leading-relaxed text-[#7A5A50]">
-                Unduh halaman aktif atau GIF beranimasi. Semua diproses di
-                perangkatmu.
+                Unduh halaman aktif atau GIF beranimasi. Semua diproses
+                di perangkatmu.
               </p>
             )}
           </div>

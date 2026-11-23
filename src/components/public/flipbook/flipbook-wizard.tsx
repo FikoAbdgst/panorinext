@@ -1,7 +1,7 @@
 "use client"
 
 import { FramePickerThumb } from "@/components/public/flipbook/frame-picker-thumb"
-import { FLIPBOOK_PAGE_COUNT } from "@/lib/constants"
+import { FLIPBOOK_CLIP_SECONDS, FLIPBOOK_PAGE_COUNT } from "@/lib/constants"
 import type { FlipbookFrame } from "@/lib/flipbook/types"
 
 const FOCUS_RING =
@@ -75,14 +75,15 @@ export function FlipbookWizard({
   return (
     <div className="border border-[#BF3131]/25 bg-[#FFFBF3] p-6 shadow-[0_24px_60px_-48px_rgba(42,10,10,0.8)] sm:p-8">
       <p className="text-[10px] font-bold uppercase tracking-[0.24em] text-[#BF3131]">
-        Flipbook · {FLIPBOOK_PAGE_COUNT} halaman
+        Flipbook · {FLIPBOOK_CLIP_SECONDS} detik · {FLIPBOOK_PAGE_COUNT} halaman
       </p>
       <h2 className="mt-2 text-balance text-3xl font-extrabold leading-[0.98] tracking-[-0.04em] text-[#2A0A0A] sm:text-4xl">
         Pilih frame flipbook.
       </h2>
       <p className="mt-3 max-w-xl text-sm leading-relaxed text-[#5B3A32]">
-        Frame PNG dipakai di setiap halaman. Setelah dipilih, rekam{" "}
-        {FLIPBOOK_PAGE_COUNT} frame sekaligus lalu putar hasilnya.
+        Frame PNG dipakai di setiap halaman. Setelah dipilih, rekam video{" "}
+        {FLIPBOOK_CLIP_SECONDS} detik. Videonya otomatis jadi{" "}
+        {FLIPBOOK_PAGE_COUNT} foto, lalu diputar sebagai flipbook.
       </p>
 
       {frames.length > 0 ? (

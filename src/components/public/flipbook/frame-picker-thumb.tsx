@@ -1,6 +1,10 @@
 /* eslint-disable @next/next/no-img-element */
 
 import { AspectFit } from "@/components/public/flipbook/aspect-fit";
+import {
+  FLIPBOOK_FRAME_HEIGHT,
+  FLIPBOOK_FRAME_WIDTH,
+} from "@/lib/flipbook/constants";
 import type { FlipbookAsset, FlipbookFrame } from "@/lib/flipbook/types";
 import { getSlotTransform } from "@/lib/frames/rotation";
 
@@ -18,8 +22,8 @@ export function FramePickerThumb({ frame }: { frame: FlipbookFrame }) {
     );
   }
 
-  const width = asset.width > 0 ? asset.width : 4;
-  const height = asset.height > 0 ? asset.height : 5;
+  const width = asset.width > 0 ? asset.width : FLIPBOOK_FRAME_WIDTH;
+  const height = asset.height > 0 ? asset.height : FLIPBOOK_FRAME_HEIGHT;
 
   return (
     <AspectFit ratio={width / height} boxClassName="bg-[#FFFBF3]">

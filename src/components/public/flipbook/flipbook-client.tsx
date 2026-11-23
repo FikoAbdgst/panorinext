@@ -12,9 +12,18 @@ import { useFlipbookStage } from "@/components/public/flipbook/flipbook-stage"
 import { FlipbookViewer } from "@/components/public/flipbook/flipbook-viewer"
 import { FlipbookWizard } from "@/components/public/flipbook/flipbook-wizard"
 import { FramedPhoto } from "@/components/public/flipbook/framed-photo"
-import { FLIPBOOK_PAGE_COUNT } from "@/lib/constants"
-import { FLIPBOOK_FRAME_ASPECT } from "@/lib/flipbook/constants"
-import type { FlipbookFrame } from "@/lib/flipbook/types"
+import {
+  FLIPBOOK_CLIP_MS,
+  FLIPBOOK_CLIP_SECONDS,
+  FLIPBOOK_FRAME_INTERVAL_MS,
+  FLIPBOOK_PAGE_COUNT,
+} from "@/lib/constants"
+import {
+  FLIPBOOK_FRAME_ASPECT,
+  FLIPBOOK_FRAME_HEIGHT,
+  FLIPBOOK_FRAME_WIDTH,
+} from "@/lib/flipbook/constants"
+import { pageAssetAt, type FlipbookFrame } from "@/lib/flipbook/types"
 
 type FacingMode = "user" | "environment"
 
@@ -26,9 +35,6 @@ type ToastState = {
 }
 
 const COUNTDOWN_OPTIONS = [3, 5, 10, 0] as const
-const CAPTURE_MAX_DIMENSION = 1920
-/** Jeda antar frame saat mode rekam berurutan. */
-const RECORD_INTERVAL_MS = 650
 
 const FILTER_OPTIONS = [
   { value: "none", label: "Asli" },
@@ -64,17 +70,8 @@ function pad(value: number): string {
   return String(value).padStart(2, "0")
 }
 
-function findNextEmpty(
-  list: Array<string | null>,
-  from: number,
-): number | null {
-  for (let step = 1; step <= list.length; step += 1) {
-    const index = (from + step) % list.length
-    if (!list[index]) {
-      return index
-    }
-  }
-  return null
+function emptyPhotos(): Array<string | null> {
+  return Array.from({ length: FLIPBOOK_PAGE_COUNT }, () => null)
 }
 
 function ArrowLeftIcon() {
@@ -173,15 +170,14 @@ export function FlipbookClient({
     frames[0]?.id ?? null,
   )
 
-  const [photos, setPhotos] = useState<Array<string | null>>(() =>
-    Array.from({ length: FLIPBOOK_PAGE_COUNT }, () => null),
-  )
+  const [photos, setPhotos] = useState<Array<string | null>>(emptyPhotos)
   const [activeIndex, setActiveIndex] = useState(0)
+  /** True sejak tombol rekam ditekan (termasuk hitung mundur) sampai selesai. */
   const [isCapturing, setIsCapturing] = useState(false)
+  /** True hanya selama video 6 detik benar-benar berjalan. */
   const [isRecording, setIsRecording] = useState(false)
   const [countdownDisplay, setCountdownDisplay] = useState<string | null>(null)
   const [cameraError, setCameraError] = useState<string | null>(null)
-  const [shutterPulse, setShutterPulse] = useState(0)
 
   const [toast, setToast] = useState<ToastState | null>(null)
 
@@ -349,11 +345,18 @@ export function FlipbookClient({
   const allFilled = takenCount === photos.length
   const selectedFrame =
     frames.find((frame) => frame.id === selectedFrameId) ?? null
-  const activePageAsset = selectedFrame?.pages[activeIndex] ?? null
+  const activePageAsset = pageAssetAt(selectedFrame?.pages ?? [], activeIndex)
   const activeFrameRatio =
     activePageAsset && activePageAsset.width > 0 && activePageAsset.height > 0
       ? activePageAsset.width / activePageAsset.height
       : FLIPBOOK_FRAME_ASPECT
+
+  const resetPhotos = useCallback(() => {
+    const empty = emptyPhotos()
+    photosRef.current = empty
+    setPhotos(empty)
+    setActiveIndex(0)
+  }, [])
 
   const waitCountdown = useCallback(
     async (token: number): Promise<boolean> => {
@@ -376,6 +379,12 @@ export function FlipbookClient({
     [countdownSetting],
   )
 
+  /**
+   * Mengambil satu frame dari video yang sedang berjalan. Hasil selalu
+   * di-crop tengah ke 4:3 dan berukuran tetap, supaya cocok dengan overlay
+   * walaupun webcam mengeluarkan 16:9. JPEG dipakai agar capture cepat dan
+   * jadwal 500 ms tidak terganggu.
+   */
   const captureAt = useCallback(
     (index: number): boolean => {
       const video = videoRef.current
@@ -388,13 +397,21 @@ export function FlipbookClient({
         return false
       }
 
-      const scale = Math.min(
-        1,
-        CAPTURE_MAX_DIMENSION / Math.max(video.videoWidth, video.videoHeight),
-      )
+      const vw = video.videoWidth
+      const vh = video.videoHeight
+      let sw = vw
+      let sh = vh
+      if (vw / vh > FLIPBOOK_FRAME_ASPECT) {
+        sw = Math.round(vh * FLIPBOOK_FRAME_ASPECT) // terlalu lebar: crop kiri-kanan
+      } else {
+        sh = Math.round(vw / FLIPBOOK_FRAME_ASPECT) // terlalu tinggi: crop atas-bawah
+      }
+      const sx = Math.round((vw - sw) / 2)
+      const sy = Math.round((vh - sh) / 2)
+
       const canvas = document.createElement("canvas")
-      canvas.width = Math.round(video.videoWidth * scale)
-      canvas.height = Math.round(video.videoHeight * scale)
+      canvas.width = FLIPBOOK_FRAME_WIDTH
+      canvas.height = FLIPBOOK_FRAME_HEIGHT
       const ctx = canvas.getContext("2d")
       if (!ctx) {
         return false
@@ -408,77 +425,77 @@ export function FlipbookClient({
         ctx.scale(-1, 1)
       }
       ctx.filter = filter
-      ctx.drawImage(
-        video,
-        0,
-        0,
-        video.videoWidth,
-        video.videoHeight,
-        0,
-        0,
-        canvas.width,
-        canvas.height,
-      )
+      ctx.drawImage(video, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height)
       ctx.restore()
 
-      const dataUrl = canvas.toDataURL("image/png")
+      const dataUrl = canvas.toDataURL("image/jpeg", 0.92)
       const next = [...photosRef.current]
       next[index] = dataUrl
       photosRef.current = next
       setPhotos(next)
-      /* Animasi cekrek singkat di setiap frame, termasuk mode rekam. */
-      setShutterPulse((value) => value + 1)
       return true
     },
     [filter, isMirrored],
   )
 
+  const stopRecording = () => {
+    captureRunRef.current += 1
+    setIsCapturing(false)
+    setIsRecording(false)
+    setCountdownDisplay(null)
+    /* Klip yang tidak lengkap dibuang. */
+    resetPhotos()
+    showToast("Rekaman dibatalkan.", "info", 2500)
+  }
+
   const handleRecord = async () => {
     if (isCapturing) {
       return
     }
-    const startIndex = photosRef.current.findIndex((photo) => !photo)
-    if (startIndex === -1) {
-      showToast("Semua halaman sudah terisi.", "info")
-      return
-    }
 
     setIsCapturing(true)
-    setIsRecording(true)
     const token = ++captureRunRef.current
-    let captured = 0
     try {
       const ready = await waitCountdown(token)
       if (!ready) {
         return
       }
 
-      let index: number | null = startIndex
-      while (index !== null) {
+      resetPhotos()
+      setIsRecording(true)
+
+      const startAt = performance.now()
+      for (let i = 0; i < FLIPBOOK_PAGE_COUNT; i += 1) {
+        /* Jadwal absolut dari startAt supaya tidak drift: 0, 500, 1000, ... */
+        const wait =
+          startAt + i * FLIPBOOK_FRAME_INTERVAL_MS - performance.now()
+        if (wait > 0) {
+          await sleep(wait)
+        }
         if (token !== captureRunRef.current) {
           return
         }
-        setActiveIndex(index)
-        await sleep(120)
-        if (token !== captureRunRef.current) {
+
+        setActiveIndex(i)
+        if (!captureAt(i)) {
+          resetPhotos()
+          showToast("Kamera belum siap. Rekaman dibatalkan.", "warning")
           return
         }
-        if (!captureAt(index)) {
-          showToast("Kamera belum siap. Rekaman dihentikan.", "warning")
-          return
-        }
-        captured += 1
-        await sleep(RECORD_INTERVAL_MS)
-        if (token !== captureRunRef.current) {
-          return
-        }
-        index = findNextEmpty(photosRef.current, index)
+      }
+
+      /* Genapkan sampai durasi video benar-benar 6 detik. */
+      const remain = startAt + FLIPBOOK_CLIP_MS - performance.now()
+      if (remain > 0) {
+        await sleep(remain)
+      }
+      if (token !== captureRunRef.current) {
+        return
       }
 
       showToast(
-        `Rekaman selesai. ${captured} frame masuk ke flipbook.`,
+        `Video ${FLIPBOOK_CLIP_SECONDS} detik selesai. ${FLIPBOOK_PAGE_COUNT} frame siap diputar.`,
         "success",
-        4000,
       )
     } finally {
       if (token === captureRunRef.current) {
@@ -489,39 +506,15 @@ export function FlipbookClient({
     }
   }
 
-  const stopRecording = () => {
-    captureRunRef.current += 1
-    setIsCapturing(false)
-    setIsRecording(false)
-    setCountdownDisplay(null)
-    showToast("Rekaman dihentikan.", "info", 2500)
-  }
-
-  const clearAll = () => {
-    if (isCapturing) return
-    captureRunRef.current += 1
-    const empty = Array.from({ length: photos.length }, () => null)
-    photosRef.current = empty
-    setPhotos(empty)
-    setActiveIndex(0)
-    setIsCapturing(false)
-    setIsRecording(false)
-    setCountdownDisplay(null)
-    showToast("Semua halaman dikosongkan.", "info", 2500)
-  }
-
   const handleRetake = () => {
     captureRunRef.current += 1
-    const empty = Array.from({ length: photos.length }, () => null)
-    photosRef.current = empty
-    setPhotos(empty)
-    setActiveIndex(0)
+    resetPhotos()
     setIsCapturing(false)
     setIsRecording(false)
     setCountdownDisplay(null)
     setStage("capture")
     showToast(
-      "Halaman dikosongkan. Tekan rekam untuk merekam ulang seluruh video.",
+      `Tekan rekam untuk merekam ulang video ${FLIPBOOK_CLIP_SECONDS} detik.`,
       "info",
       4500,
     )
@@ -578,20 +571,9 @@ export function FlipbookClient({
                 Kembali
               </button>
 
-              <div className="flex items-center gap-1">
-                <span className="pl-1 text-[10px] font-bold uppercase tracking-[0.18em] tabular-nums text-[#7A5A50]">
-                  {takenCount}/{photos.length} terisi
-                </span>
-                {takenCount > 0 && !allFilled && !isRecording ? (
-                  <button
-                    type="button"
-                    onClick={clearAll}
-                    className={`${BTN_GHOST} ml-1`}
-                  >
-                    Kosongkan
-                  </button>
-                ) : null}
-              </div>
+              <span className="pl-1 text-[10px] font-bold uppercase tracking-[0.18em] tabular-nums text-[#7A5A50]">
+                {takenCount}/{photos.length} terisi
+              </span>
             </div>
 
             <div className="relative mt-3 overflow-hidden rounded-[3px] border border-[#BF3131]/30 bg-[#2A0A0A] shadow-[0_28px_60px_-38px_rgba(42,10,10,0.8)]">
@@ -667,14 +649,14 @@ export function FlipbookClient({
                   ) : null}
                 </div>
 
-                {isRecording ? (
+                {isCapturing ? (
                   <button
                     type="button"
                     onClick={stopRecording}
                     className="absolute right-3 top-3 z-20 inline-flex min-h-11 items-center gap-1.5 rounded-[2px] bg-[#BF3131] px-2.5 text-[10px] font-bold uppercase tracking-[0.14em] text-[#FEF3E2] shadow-[0_8px_20px_-10px_rgba(0,0,0,0.8)] transition hover:bg-[#A02828] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FEF3E2]"
                   >
                     <StopIcon />
-                    <span className="hidden sm:inline">Stop</span>
+                    <span className="hidden sm:inline">Batal</span>
                   </button>
                 ) : null}
 
@@ -686,13 +668,6 @@ export function FlipbookClient({
                   </div>
                 ) : null}
 
-                {shutterPulse > 0 ? (
-                  <div
-                    key={shutterPulse}
-                    aria-hidden="true"
-                    className="flipbook-shutter pointer-events-none absolute inset-0 z-40 bg-white"
-                  />
-                ) : null}
 
                 {!cameraError ? (
                   <div className="absolute inset-x-0 bottom-0 z-20 bg-[linear-gradient(0deg,rgba(42,10,10,0.8)_0%,rgba(42,10,10,0)_100%)] px-4 pb-3.5 pt-10">
@@ -701,6 +676,7 @@ export function FlipbookClient({
                         <button
                           type="button"
                           onClick={() => setIsMirrored((value) => !value)}
+                          disabled={isCapturing}
                           aria-pressed={isMirrored}
                           aria-label="Balik tampilan kamera"
                           title="Balik tampilan"
@@ -715,6 +691,7 @@ export function FlipbookClient({
                               facingMode === "user" ? "environment" : "user",
                             )
                           }}
+                          disabled={isCapturing}
                           aria-label="Ganti kamera depan atau belakang"
                           title="Ganti kamera"
                           className={ICON_BUTTON}
@@ -727,27 +704,26 @@ export function FlipbookClient({
                         <button
                           type="button"
                           onClick={() => {
-                            if (isRecording) {
+                            if (isCapturing) {
                               stopRecording()
                               return
                             }
                             void handleRecord()
                           }}
-                          disabled={!isRecording && (isCapturing || allFilled)}
                           aria-label={
-                            isRecording
-                              ? "Stop rekaman"
-                              : "Rekam semua halaman sekaligus"
+                            isCapturing
+                              ? "Batalkan rekaman"
+                              : `Rekam video ${FLIPBOOK_CLIP_SECONDS} detik`
                           }
                           className={`flex h-16 w-16 items-center justify-center rounded-full border-[3px] border-[#FEF3E2] bg-[#BF3131] text-[#FEF3E2] shadow-[0_10px_30px_-12px_rgba(0,0,0,0.8)] transition duration-200 hover:scale-105 hover:bg-[#A02828] active:scale-95 disabled:pointer-events-none disabled:opacity-50 ${FOCUS_RING}`}
                         >
-                          {isRecording ? <StopIcon /> : <RecordIcon />}
+                          {isCapturing ? <StopIcon /> : <RecordIcon />}
                         </button>
                         <span className="text-[9px] font-bold uppercase tracking-[0.16em] text-[#FEF3E2]/85">
                           {isRecording
-                            ? "Stop"
+                            ? "Merekam..."
                             : isCapturing
-                              ? "Menyiapkan..."
+                              ? "Bersiap..."
                               : "Rekam"}
                         </span>
                       </div>
@@ -767,8 +743,9 @@ export function FlipbookClient({
                     key={option.value}
                     type="button"
                     aria-pressed={filter === option.value}
+                    disabled={isCapturing}
                     onClick={() => setFilter(option.value)}
-                    className={`inline-flex min-h-11 items-center justify-center rounded-full border px-2.5 text-[11px] font-semibold transition sm:px-3 ${
+                    className={`inline-flex min-h-11 items-center justify-center rounded-full border px-2.5 text-[11px] font-semibold transition disabled:pointer-events-none disabled:opacity-50 sm:px-3 ${
                       filter === option.value
                         ? "border-[#BF3131] bg-[#BF3131] text-[#FEF3E2]"
                         : "border-[#BF3131]/25 bg-[#FFFBF3] text-[#7A3E32] hover:border-[#BF3131]/60"
@@ -788,8 +765,9 @@ export function FlipbookClient({
                     key={option}
                     type="button"
                     aria-pressed={countdownSetting === option}
+                    disabled={isCapturing}
                     onClick={() => setCountdownSetting(option)}
-                    className={`inline-flex min-h-11 min-w-11 items-center justify-center rounded-full border px-2.5 text-[11px] font-semibold tabular-nums transition sm:px-3 ${
+                    className={`inline-flex min-h-11 min-w-11 items-center justify-center rounded-full border px-2.5 text-[11px] font-semibold tabular-nums transition disabled:pointer-events-none disabled:opacity-50 sm:px-3 ${
                       countdownSetting === option
                         ? "border-[#BF3131] bg-[#BF3131] text-[#FEF3E2]"
                         : "border-[#BF3131]/25 bg-[#FFFBF3] text-[#7A3E32] hover:border-[#BF3131]/60"
@@ -801,11 +779,11 @@ export function FlipbookClient({
               </div>
             </div>
 
-            {!allFilled ? (
-              <p className="mt-3 text-[11px] leading-relaxed text-[#7A5A50]">
-                Tekan tombol rekam untuk mengisi {photos.length} frame sekaligus.
-              </p>
-            ) : null}
+            <p className="mt-3 text-[11px] leading-relaxed text-[#7A5A50]">
+              {allFilled
+                ? `Tekan rekam untuk mengganti dengan video ${FLIPBOOK_CLIP_SECONDS} detik yang baru.`
+                : `Tekan rekam untuk merekam video ${FLIPBOOK_CLIP_SECONDS} detik (${photos.length} frame).`}
+            </p>
           </div>
 
           <aside className="min-w-0 space-y-3">
@@ -814,9 +792,9 @@ export function FlipbookClient({
                 Hasil
               </h3>
 
-              <div className="mt-3 grid grid-cols-4 gap-1.5 sm:grid-cols-5 sm:gap-2 lg:grid-cols-3">
+              <div className="mt-3 grid grid-cols-4 gap-1.5 sm:grid-cols-6 sm:gap-2 lg:grid-cols-3">
                 {photos.map((photo, index) => {
-                  const pageAsset = selectedFrame?.pages[index] ?? null
+                  const pageAsset = pageAssetAt(selectedFrame?.pages ?? [], index)
                   return (
                     <div
                       key={index}
@@ -863,7 +841,8 @@ export function FlipbookClient({
                 </div>
               ) : (
                 <p className="mt-3 text-[11px] leading-relaxed text-[#7A5A50]">
-                  Hasil muncul setelah {photos.length} frame terisi.
+                  Hasil muncul setelah video {FLIPBOOK_CLIP_SECONDS} detik
+                  selesai direkam.
                 </p>
               )}
             </div>

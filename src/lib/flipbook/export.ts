@@ -1,6 +1,11 @@
+import {
+  FLIPBOOK_OVERLAY_PAGE_COUNT,
+  FLIPBOOK_PLAYBACK_INTERVAL_MS,
+} from "@/lib/constants";
 import { getCoverSourceRect } from "@/lib/frames/geometry";
 import { getSlotRotation } from "@/lib/frames/rotation";
 import type { FrameSlot } from "@/lib/frames/types";
+import { overlayIndexFor, pageAssetAt } from "@/lib/flipbook/types";
 import type {
   FlipbookAsset,
   FlipbookFrame,
@@ -267,7 +272,10 @@ function drawLabel(
   const totalWidth =
     widths.reduce((sum, width) => sum + width, 0) +
     letterSpacing * Math.max(0, characters.length - 1);
-  let cursor = align === "center" ? x - totalWidth / 2 : align === "right" ? x - totalWidth : x;
+  let cursor =
+    align === "center" ? x - totalWidth / 2 : align === "right" ? x - totalWidth : x;
+  /* Posisi dihitung manual, jadi gambar dengan align kiri. */
+  ctx.textAlign = "left";
   characters.forEach((character, index) => {
     ctx.fillText(character, cursor, y);
     cursor += widths[index] + letterSpacing;
@@ -742,7 +750,7 @@ function renderPageCanvas(
         meta,
         displayIndex ?? kind.index,
         total,
-        assets?.pages[displayIndex ?? kind.index] ?? null,
+        pageAssetAt(assets?.pages ?? [], displayIndex ?? kind.index),
       );
     }
   }
@@ -773,6 +781,10 @@ export function downloadBlob(blob: Blob, filename: string): void {
   window.setTimeout(() => URL.revokeObjectURL(url), 2000);
 }
 
+function emptyPageAssets(): Array<LoadedAsset | null> {
+  return Array.from({ length: FLIPBOOK_OVERLAY_PAGE_COUNT }, () => null);
+}
+
 export async function createCoverPng(
   photos: string[],
   meta: FlipbookMeta,
@@ -791,7 +803,7 @@ export async function createCoverPng(
       undefined,
       {
         cover: coverAsset,
-        pages: Array.from({ length: 10 }, () => null),
+        pages: emptyPageAssets(),
         back: null,
       },
     ),
@@ -806,13 +818,10 @@ export async function createPhotoPagePng(
 ): Promise<Blob> {
   const [image, pageAsset] = await Promise.all([
     loadImageElement(photos[index]),
-    loadAsset(frame?.pages[index]),
+    loadAsset(pageAssetAt(frame?.pages ?? [], index)),
   ]);
-  const pages: Array<LoadedAsset | null> = Array.from(
-    { length: 10 },
-    () => null,
-  );
-  pages[index] = pageAsset;
+  const pages = emptyPageAssets();
+  pages[overlayIndexFor(index, pages.length)] = pageAsset;
   return canvasToPngBlob(
     renderPageCanvas(
       [image],
@@ -846,7 +855,7 @@ export async function createBackCoverPng(
       undefined,
       {
         cover: null,
-        pages: Array.from({ length: 10 }, () => null),
+        pages: emptyPageAssets(),
         back: backAsset,
       },
     ),
@@ -931,7 +940,7 @@ export async function createContactSheetPng(
     ctx.clip();
     ctx.fillStyle = PAPER_DARK;
     ctx.fillRect(x + 10, y + 10, cellWidth - 20, photoHeight - 20);
-    const pageAsset = pageAssets[index] ?? null;
+    const pageAsset = pageAssetAt(pageAssets, index);
     if (pageAsset) {
       drawFramedPhoto(ctx, image, pageAsset, {
         x: x + 10,
@@ -975,10 +984,16 @@ export async function createContactSheetPng(
   return canvasToPngBlob(canvas);
 }
 
-const GIF_WIDTH = 480;
-const GIF_HEIGHT = 360;
-const GIF_FLIP_STEPS = 5;
+const GIF_WIDTH = 640;
+const GIF_HEIGHT = 480;
+/** Jumlah gambar GIF per balikan halaman. */
+const GIF_FLIP_STEPS = 3;
 
+/**
+ * GIF flipbook: semua foto berframe diputar berurutan dalam 4 detik, tiap
+ * foto datang lewat satu balikan halaman cepat, tanpa sampul/penutup. Foto
+ * pertama juga datang lewat balikan dari foto terakhir supaya loop mulus.
+ */
 export async function createFlipbookGif({
   photos,
   meta,
@@ -998,39 +1013,32 @@ export async function createFlipbookGif({
 
   onProgress?.(8, "Menyusun halaman...");
 
-  const pageCanvases: HTMLCanvasElement[] = [
-    renderPageCanvas(images, meta, { type: "cover" }, images.length, undefined, assets),
-    ...images.map((_, index) =>
-      renderPageCanvas(
-        images,
-        meta,
-        { type: "photo", index },
-        images.length,
-        index,
-        assets,
-      ),
-    ),
-    renderPageCanvas(images, meta, { type: "back" }, images.length, undefined, assets),
-  ].map((canvas) => {
+  const pageCanvases = images.map((_, index) => {
+    const full = renderPageCanvas(
+      images,
+      meta,
+      { type: "photo", index },
+      images.length,
+      index,
+      assets,
+    );
     const scaled = createCanvas(GIF_WIDTH, GIF_HEIGHT);
-    const ctx = getContext(scaled);
-    ctx.imageSmoothingEnabled = true;
-    ctx.imageSmoothingQuality = "high";
-    ctx.drawImage(canvas, 0, 0, GIF_WIDTH, GIF_HEIGHT);
+    const scaledCtx = getContext(scaled);
+    scaledCtx.imageSmoothingEnabled = true;
+    scaledCtx.imageSmoothingQuality = "high";
+    scaledCtx.drawImage(full, 0, 0, GIF_WIDTH, GIF_HEIGHT);
     return scaled;
   });
 
   const { default: GIF } = await import("gif.js");
 
   return new Promise<Blob>((resolve, reject) => {
-    const frameCanvas = createCanvas(GIF_WIDTH, GIF_HEIGHT);
-    const ctx = getContext(frameCanvas);
-
     const gif = new GIF({
       workers: 4,
       quality: 10,
       width: GIF_WIDTH,
       height: GIF_HEIGHT,
+      repeat: 0,
       dither: false,
       workerScript: "/js/gif.worker.js",
     });
@@ -1041,30 +1049,27 @@ export async function createFlipbookGif({
       onProgress?.(20 + Math.round(progress * 78), "Menyusun GIF flipbook...");
     });
 
-    const addFrame = (delay: number) => {
-      gif.addFrame(frameCanvas, { delay, copy: true });
-    };
+    const frameCanvas = createCanvas(GIF_WIDTH, GIF_HEIGHT);
+    const ctx = getContext(frameCanvas);
+    const stepDelay = Math.max(
+      20,
+      Math.round(FLIPBOOK_PLAYBACK_INTERVAL_MS / GIF_FLIP_STEPS),
+    );
 
-    const drawScaled = (canvas: HTMLCanvasElement) => {
-      ctx.clearRect(0, 0, GIF_WIDTH, GIF_HEIGHT);
-      ctx.fillStyle = INK;
-      ctx.fillRect(0, 0, GIF_WIDTH, GIF_HEIGHT);
-      ctx.drawImage(canvas, 0, 0, GIF_WIDTH, GIF_HEIGHT);
-    };
-
-    /* Sampul ditahan lebih lama supaya sempat terbaca. */
-    drawScaled(pageCanvases[0]);
-    addFrame(1300);
-
-    for (let pageIndex = 1; pageIndex < pageCanvases.length; pageIndex += 1) {
-      const previous = pageCanvases[pageIndex - 1];
+    for (let pageIndex = 0; pageIndex < pageCanvases.length; pageIndex += 1) {
+      const previous =
+        pageCanvases[
+          (pageIndex - 1 + pageCanvases.length) % pageCanvases.length
+        ];
       const next = pageCanvases[pageIndex];
 
       for (let step = 1; step <= GIF_FLIP_STEPS; step += 1) {
         const progress = step / GIF_FLIP_STEPS;
         const visibleWidth = Math.max(0, GIF_WIDTH * (1 - progress));
 
-        drawScaled(next);
+        ctx.fillStyle = INK;
+        ctx.fillRect(0, 0, GIF_WIDTH, GIF_HEIGHT);
+        ctx.drawImage(next, 0, 0, GIF_WIDTH, GIF_HEIGHT);
 
         if (visibleWidth > 0) {
           ctx.save();
@@ -1072,7 +1077,12 @@ export async function createFlipbookGif({
           ctx.rect(0, 0, visibleWidth, GIF_HEIGHT);
           ctx.clip();
           ctx.drawImage(previous, 0, 0, GIF_WIDTH, GIF_HEIGHT);
-          const shade = ctx.createLinearGradient(0, 0, Math.max(1, visibleWidth), 0);
+          const shade = ctx.createLinearGradient(
+            0,
+            0,
+            Math.max(1, visibleWidth),
+            0,
+          );
           shade.addColorStop(0, `rgba(0, 0, 0, ${0.32 * progress + 0.08})`);
           shade.addColorStop(1, `rgba(0, 0, 0, ${0.12 * progress})`);
           ctx.fillStyle = shade;
@@ -1080,13 +1090,8 @@ export async function createFlipbookGif({
           ctx.restore();
         }
 
-        ctx.fillStyle = `rgba(255, 251, 243, ${0.18 * progress})`;
-        ctx.fillRect(0, 0, GIF_WIDTH, GIF_HEIGHT);
-        addFrame(75);
+        gif.addFrame(frameCanvas, { delay: stepDelay, copy: true });
       }
-
-      drawScaled(next);
-      addFrame(pageIndex === pageCanvases.length - 1 ? 1500 : 950);
     }
 
     onProgress?.(20, "Merender GIF flipbook...");
