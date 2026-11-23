@@ -124,7 +124,7 @@ export function CropModal({
           </button>
         </div>
 
-        <div className="relative h-[48vh] min-h-0 w-full overflow-hidden bg-[#1B0D0B] sm:h-[54vh]">
+        <div className="crop-stage relative h-[48vh] min-h-0 w-full overflow-hidden bg-[#1B0D0B] sm:h-[54vh]">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
             ref={imageRef}

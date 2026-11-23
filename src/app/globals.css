@@ -1585,6 +1585,109 @@ body {
   text-shadow: 0 0 10px rgba(0, 0, 0, 0.7);
 }
 
+/* ---------------------------------------------------------------------------
+ * Modal crop foto (booth)
+ * -------------------------------------------------------------------------
+ * Cropper.js memakai handle 5×5 px yang nyaris transparan, jadi bingkai
+ * terasa tidak bisa di-resize: klik pada tepi bingkai malah menggeser foto.
+ * Handle dan garis tepi diperbesar agar mudah di-drag dengan mouse maupun
+ * sentuhan, termasuk pada layar lebar.
+ * ------------------------------------------------------------------------- */
+
+.crop-stage {
+  --crop-handle: 14px;
+}
+
+@media (pointer: coarse) {
+  .crop-stage {
+    --crop-handle: 20px;
+  }
+}
+
+.crop-stage .cropper-view-box {
+  outline: 2px solid rgba(191, 49, 49, 0.9);
+  outline-offset: -1px;
+}
+
+.crop-stage .cropper-line {
+  background-color: rgba(191, 49, 49, 0.55);
+  opacity: 1;
+}
+
+.crop-stage .cropper-line.line-e {
+  width: 12px;
+  right: -6px;
+}
+
+.crop-stage .cropper-line.line-w {
+  width: 12px;
+  left: -6px;
+}
+
+.crop-stage .cropper-line.line-n {
+  height: 12px;
+  top: -6px;
+}
+
+.crop-stage .cropper-line.line-s {
+  height: 12px;
+  bottom: -6px;
+}
+
+.crop-stage .cropper-crop-box .cropper-point {
+  width: var(--crop-handle);
+  height: var(--crop-handle);
+  margin: 0;
+  border: 2px solid #bf3131;
+  border-radius: 9999px;
+  background-color: #fffbf3;
+  opacity: 1;
+}
+
+.crop-stage .cropper-crop-box .cropper-point.point-e {
+  right: calc(var(--crop-handle) / -2);
+  top: 50%;
+  margin-top: calc(var(--crop-handle) / -2);
+}
+
+.crop-stage .cropper-crop-box .cropper-point.point-w {
+  left: calc(var(--crop-handle) / -2);
+  top: 50%;
+  margin-top: calc(var(--crop-handle) / -2);
+}
+
+.crop-stage .cropper-crop-box .cropper-point.point-n {
+  top: calc(var(--crop-handle) / -2);
+  left: 50%;
+  margin-left: calc(var(--crop-handle) / -2);
+}
+
+.crop-stage .cropper-crop-box .cropper-point.point-s {
+  bottom: calc(var(--crop-handle) / -2);
+  left: 50%;
+  margin-left: calc(var(--crop-handle) / -2);
+}
+
+.crop-stage .cropper-crop-box .cropper-point.point-ne {
+  top: calc(var(--crop-handle) / -2);
+  right: calc(var(--crop-handle) / -2);
+}
+
+.crop-stage .cropper-crop-box .cropper-point.point-nw {
+  top: calc(var(--crop-handle) / -2);
+  left: calc(var(--crop-handle) / -2);
+}
+
+.crop-stage .cropper-crop-box .cropper-point.point-sw {
+  bottom: calc(var(--crop-handle) / -2);
+  left: calc(var(--crop-handle) / -2);
+}
+
+.crop-stage .cropper-crop-box .cropper-point.point-se {
+  bottom: calc(var(--crop-handle) / -2);
+  right: calc(var(--crop-handle) / -2);
+}
+
 @keyframes booth-sheet-in {
   from {
     opacity: 0;
