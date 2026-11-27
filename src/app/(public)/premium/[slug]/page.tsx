@@ -12,7 +12,6 @@ import { getPackBySlug } from "@/lib/packs/queries";
 import { PREMIUM_PUBLIC_ENABLED } from "@/lib/premium/availability";
 import { getActivePremiumAccessByToken } from "@/lib/premium/queries";
 import { getPremiumAccessToken } from "@/lib/premium/session";
-import { formatDurationDays } from "@/lib/premium/types";
 
 export const metadata: Metadata = {
   title: PREMIUM_PUBLIC_ENABLED
@@ -93,7 +92,7 @@ export default async function PackDetailPage({
               <div className="mt-6 flex flex-wrap items-center gap-x-3 gap-y-2 text-[10px] font-bold uppercase tracking-[0.16em] text-[#7A5A50]">
                 <span>{pack.frames.length} frame</span>
                 <span aria-hidden="true" className="h-1 w-1 rounded-full bg-[#BF3131]/50" />
-                <span>{formatDurationDays(pack.duration_days)}</span>
+                <span>Hitung per hari</span>
                 <span aria-hidden="true" className="h-1 w-1 rounded-full bg-[#BF3131]/50" />
                 <span>Mulai pemakaian pertama</span>
               </div>
@@ -152,10 +151,13 @@ export default async function PackDetailPage({
                 </p>
                 <p className="mt-2 text-3xl font-extrabold tracking-[-0.04em] text-[#BF3131]">
                   {formatRupiah(pack.price)}
+                  <span className="text-xs font-bold uppercase tracking-[0.12em]">
+                    /hari
+                  </span>
                 </p>
                 <p className="mt-1 text-sm text-[#5B3A32]">
-                  {formatDurationDays(pack.duration_days)} sejak kode pertama
-                  dipakai
+                  Pilih sendiri jumlah hari sewa, mulai dari 1 hari. Masa aktif
+                  dihitung sejak kode pertama dipakai.
                 </p>
 
                 <ul className="mt-5 space-y-2 border-t border-dashed border-[#BF3131]/25 pt-4 text-sm text-[#5B3A32]">
@@ -218,8 +220,8 @@ export default async function PackDetailPage({
           <div className="grid gap-8 sm:grid-cols-3">
             {[
               {
-                title: "Bayar sekali",
-                body: "Satu pembayaran untuk satu paket, bukan per frame.",
+                title: "Bayar per hari",
+                body: "Total mengikuti jumlah hari yang kamu pilih saat checkout.",
               },
               {
                 title: "Satu kode",

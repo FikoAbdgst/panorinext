@@ -1,7 +1,7 @@
 import Link from "next/link"
 
 const POINTS = [
-  "Rekam 10 frame berurutan dalam satu sesi.",
+  "Rekam 18 frame berurutan dalam satu sesi.",
   "Pilih frame PNG khusus flipbook, lalu setiap frame jadi satu halaman buku.",
   "Putar seperti buku, lalu unduh PNG atau GIF.",
 ] as const
@@ -159,7 +159,7 @@ export function FlipbookPromo() {
                 ))}
               </div>
               <p className="mt-2 text-center text-[9px] font-bold uppercase tracking-[0.2em] text-[#7A5A50]">
-                Sampul · 10 frame · Sampul belakang
+                Sampul · 18 frame · Sampul belakang
               </p>
             </div>
           </div>

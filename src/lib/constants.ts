@@ -19,6 +19,8 @@ export const STORAGE_BUCKETS = {
   flipbookFrames: "flipbook-frames",
   paymentProofs: "payment-proofs",
   photoResults: "photo-results",
+  productImages: "print-products",
+  general: "general",
 } as const;
 
 /** Durasi video rekaman flipbook, dalam detik. */

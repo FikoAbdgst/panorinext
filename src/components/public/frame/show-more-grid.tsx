@@ -7,7 +7,7 @@ import type { CatalogFrame } from "@/lib/frames/types";
 
 import { CatalogFrameCard } from "./catalog-frame-card";
 
-const INITIAL_VISIBLE = 9;
+const INITIAL_VISIBLE = 10;
 
 export function ShowMoreGrid({ frames }: { frames: CatalogFrame[] }) {
   const [expanded, setExpanded] = useState(false);
@@ -20,7 +20,7 @@ export function ShowMoreGrid({ frames }: { frames: CatalogFrame[] }) {
 
   return (
     <>
-      <div className="grid grid-cols-1 gap-x-6 gap-y-10 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+      <div className="grid grid-cols-2 gap-x-3 gap-y-8 sm:gap-x-6 sm:gap-y-10 lg:grid-cols-3 xl:grid-cols-4">
         {frames.map((frame, index) => {
           const hidden = hasMore && index >= INITIAL_VISIBLE;
           const extra = hidden ? `hidden-frames${expanded ? " show" : ""}` : "";

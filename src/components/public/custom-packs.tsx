@@ -4,6 +4,8 @@ import Image from "next/image"
 import Link from "next/link"
 import { useState } from "react"
 
+import { PREMIUM_PUBLIC_ENABLED } from "@/lib/premium/availability"
+
 type ThemeKey = "wedding" | "birthday" | "korporat" | "komunitas"
 type Triple = readonly [string, string, string]
 
@@ -546,12 +548,21 @@ export function CustomPacks() {
               </p>
 
               <div className="mt-6 flex flex-wrap items-center gap-x-5 gap-y-3">
-                <span
-                  aria-disabled="true"
-                  className="inline-flex min-h-11 items-center rounded-[2px] border border-dashed border-[#BF3131]/40 bg-[#FEF3E2]/60 px-4 py-2.5 text-sm font-semibold text-[#9A6B5E]"
-                >
-                  Segera dibuka
-                </span>
+                {PREMIUM_PUBLIC_ENABLED ? (
+                  <Link
+                    href="/premium"
+                    className="inline-flex min-h-11 items-center rounded-[2px] bg-[#BF3131] px-5 py-2.5 text-sm font-semibold text-[#FEF3E2] shadow-[3px_3px_0_#7A1C1C] transition duration-300 hover:-translate-y-0.5 hover:bg-[#A02828] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BF3131] focus-visible:ring-offset-2 focus-visible:ring-offset-[#FFFBF3]"
+                  >
+                    Lihat paket premium
+                  </Link>
+                ) : (
+                  <span
+                    aria-disabled="true"
+                    className="inline-flex min-h-11 items-center rounded-[2px] border border-dashed border-[#BF3131]/40 bg-[#FEF3E2]/60 px-4 py-2.5 text-sm font-semibold text-[#9A6B5E]"
+                  >
+                    Segera dibuka
+                  </span>
+                )}
                 <Link
                   href="/frame"
                   className="text-sm font-semibold text-[#BF3131] underline decoration-dashed underline-offset-4 transition-colors hover:text-[#A02828] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BF3131] focus-visible:ring-offset-2 focus-visible:ring-offset-[#FFFBF3]"

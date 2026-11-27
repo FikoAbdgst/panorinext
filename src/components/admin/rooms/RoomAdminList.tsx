@@ -98,6 +98,7 @@ export function RoomAdminList({
               <tr>
                 <th className="px-4 py-3">Kode</th>
                 <th className="px-4 py-3">Paket</th>
+                <th className="px-4 py-3">Durasi</th>
                 <th className="px-4 py-3">Pembeli</th>
                 <th className="px-4 py-3">Status</th>
                 <th className="px-4 py-3">Mulai</th>
@@ -109,6 +110,10 @@ export function RoomAdminList({
               {filtered.map((room) => {
                 const status = getPremiumAccessStatus(room);
                 const badge = STATUS_BADGE[status];
+                const days =
+                  room.duration_days ??
+                  packs.find((pack) => pack.id === room.pack_id)?.duration_days ??
+                  null;
                 return (
                   <tr key={room.id} className="align-top">
                     <td className="px-4 py-3 font-mono font-semibold text-neutral-800">
@@ -116,23 +121,14 @@ export function RoomAdminList({
                     </td>
                     <td className="px-4 py-3 text-neutral-700">{room.pack_name}</td>
                     <td className="px-4 py-3 text-neutral-700">
+                      {days ? `${days} hari` : "—"}
+                    </td>
+                    <td className="px-4 py-3 text-neutral-700">
                       <div>{room.customer_name ?? "—"}</div>
                       {room.whatsapp_number ? (
-                        <a
-                          href={buildWhatsappUrl(
-                            room.whatsapp_number,
-                            buildRoomMessage({
-                              customerName: room.customer_name,
-                              packName: room.pack_name,
-                              code: room.code,
-                            }),
-                          )}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="text-xs text-[#BF3131] underline"
-                        >
+                        <span className="text-xs text-neutral-500">
                           {room.whatsapp_number}
-                        </a>
+                        </span>
                       ) : null}
                     </td>
                     <td className="px-4 py-3">
@@ -149,7 +145,25 @@ export function RoomAdminList({
                       {formatDate(room.expires_at)}
                     </td>
                     <td className="px-4 py-3">
-                      <div className="flex items-start justify-end gap-4">
+                      <div className="flex flex-wrap items-center justify-end gap-3">
+                        {room.whatsapp_number ? (
+                          <a
+                            href={buildWhatsappUrl(
+                              room.whatsapp_number,
+                              buildRoomMessage({
+                                customerName: room.customer_name,
+                                packName: room.pack_name,
+                                code: room.code,
+                                days,
+                              }),
+                            )}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="rounded-md bg-green-600 px-3 py-1 text-xs font-medium whitespace-nowrap text-white hover:bg-green-700"
+                          >
+                            Kirim kode
+                          </a>
+                        ) : null}
                         <button
                           type="button"
                           onClick={() => setEditing(room)}

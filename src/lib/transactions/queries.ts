@@ -18,6 +18,7 @@ export type AdminTransactionRow = {
   whatsapp_number: string | null;
   payment_method: string;
   amount: number;
+  duration_days: number;
   status: TransactionStatus;
   approved_at: string | null;
   created_at: string;
@@ -42,7 +43,7 @@ export type TransactionCounts = {
 };
 
 const SELECT_COLUMNS =
-  "id, order_id, frame_id, pack_id, customer_name, whatsapp_number, payment_method, amount, status, approved_at, created_at, payment_proof";
+  "id, order_id, frame_id, pack_id, customer_name, whatsapp_number, payment_method, amount, duration_days, status, approved_at, created_at, payment_proof";
 
 /**
  * Daftar transaksi untuk panel admin (memakai service role, jadi tidak terhalang RLS).
@@ -153,6 +154,7 @@ export async function listTransactions(
       whatsapp_number: row.whatsapp_number,
       payment_method: row.payment_method,
       amount: Number(row.amount),
+      duration_days: row.duration_days ?? 1,
       status: row.status,
       approved_at: row.approved_at,
       created_at: row.created_at,

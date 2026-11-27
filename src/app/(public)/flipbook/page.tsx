@@ -13,7 +13,7 @@ import type { FlipbookFrame } from "@/lib/flipbook/types";
 export const metadata: Metadata = {
   title: "Flipbook Photo Booth",
   description:
-    "Rekam 10 frame berurutan, pilih frame PNG khusus flipbook, lalu putar hasilnya sebagai flipbook 3D. Simpan halaman atau GIF flipbook dari PanoriCam.",
+    "Rekam 18 frame berurutan, pilih frame PNG khusus flipbook, lalu putar hasilnya sebagai flipbook 3D. Simpan halaman atau GIF flipbook dari PanoriCam.",
 };
 
 async function loadFlipbookFrames(): Promise<FlipbookFrame[]> {
@@ -58,7 +58,7 @@ export default function FlipbookPage() {
                     Fitur baru
                   </span>
                   <span className="text-[9px] font-bold uppercase tracking-[0.2em] text-[#7A5A50]">
-                    10 frame · Frame PNG · GIF
+                    18 frame · Frame PNG · GIF
                   </span>
                 </div>
 
@@ -70,7 +70,7 @@ export default function FlipbookPage() {
                   </h1>
 
                   <p className="mt-5 max-w-xl text-pretty text-sm leading-relaxed text-[#5B3A32] sm:text-base">
-                    Pilih frame, rekam 10 frame berurutan, lalu putar hasilnya
+                    Pilih frame, rekam 18 frame berurutan, lalu putar hasilnya
                     seperti buku sungguhan.
                   </p>
                 </div>

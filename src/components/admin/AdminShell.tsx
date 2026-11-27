@@ -15,11 +15,13 @@ type IconName =
   | "frame"
   | "tag"
   | "star"
+  | "print"
   | "external"
   | "logout"
   | "menu"
   | "close"
-  | "chevron";
+  | "chevron"
+  | "settings";
 
 const NAV_GROUPS: {
   label: string;
@@ -30,6 +32,7 @@ const NAV_GROUPS: {
     items: [
       { href: "/admin/dashboard", label: "Ringkasan", icon: "grid" },
       { href: "/admin/transactions", label: "Transaksi", icon: "receipt", badge: true },
+      { href: "/admin/print", label: "Cetak & Kirim", icon: "print" },
     ],
   },
   {
@@ -51,17 +54,25 @@ const NAV_GROUPS: {
     label: "Umpan balik",
     items: [{ href: "/admin/testimoni", label: "Testimoni", icon: "star" }],
   },
+  {
+    label: "Sistem",
+    items: [
+      { href: "/admin/settings", label: "Pengaturan umum", icon: "settings" },
+    ],
+  },
 ];
 
 const SECTION_TITLES: { prefix: string; title: string }[] = [
   { prefix: "/admin/dashboard", title: "Ringkasan" },
   { prefix: "/admin/transactions", title: "Transaksi" },
+  { prefix: "/admin/print", title: "Cetak & Kirim" },
   { prefix: "/admin/packs", title: "Paket" },
   { prefix: "/admin/rooms", title: "Ruang Premium" },
   { prefix: "/admin/frames", title: "Frame" },
   { prefix: "/admin/flipbook", title: "Flipbook" },
   { prefix: "/admin/categories", title: "Kategori" },
   { prefix: "/admin/testimoni", title: "Testimoni" },
+  { prefix: "/admin/settings", title: "Pengaturan umum" },
 ];
 
 const STORAGE_KEY = "panoricam-admin-rail";
@@ -149,6 +160,15 @@ function Icon({ name, className }: { name: IconName; className?: string }) {
       </svg>
     );
   }
+  if (name === "print") {
+    return (
+      <svg {...common}>
+        <path d="M7 8V4h10v4" />
+        <path d="M7 17H5a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-2" />
+        <path d="M7 14h10v6H7z" />
+      </svg>
+    );
+  }
   if (name === "key") {
     return (
       <svg {...common}>
@@ -207,6 +227,14 @@ function Icon({ name, className }: { name: IconName; className?: string }) {
     return (
       <svg {...common}>
         <path d="M6 6l12 12M18 6 6 18" />
+      </svg>
+    );
+  }
+  if (name === "settings") {
+    return (
+      <svg {...common}>
+        <circle cx="12" cy="12" r="3" />
+        <path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.7 1.7 0 0 0-1.87-.34 1.7 1.7 0 0 0-1 1.55V21a2 2 0 1 1-4 0v-.09a1.7 1.7 0 0 0-1.11-1.55 1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.7 1.7 0 0 0 .34-1.87 1.7 1.7 0 0 0-1.55-1H3a2 2 0 1 1 0-4h.09a1.7 1.7 0 0 0 1.55-1.11 1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.7 1.7 0 0 0 1.87.34H9a1.7 1.7 0 0 0 1-1.55V3a2 2 0 1 1 4 0v.09a1.7 1.7 0 0 0 1 1.55 1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.7 1.7 0 0 0-.34 1.87V9a1.7 1.7 0 0 0 1.55 1H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.51 1z" />
       </svg>
     );
   }

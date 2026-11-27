@@ -41,6 +41,8 @@ export async function POST(request: Request) {
   const packId = Number(asString(form.get("pack_id")));
   const customerName = asString(form.get("customer_name"));
   const whatsappNumber = asString(form.get("whatsapp_number"));
+  const durationRaw = asString(form.get("duration_days"));
+  const durationDays = durationRaw === "" ? 1 : Number(durationRaw);
   const paymentMethod = asString(form.get("payment_method"));
   const proof = form.get("payment_proof");
 
@@ -53,8 +55,17 @@ export async function POST(request: Request) {
   if (customerName.length > 255) {
     return fail("Validation failed: nama maksimal 255 karakter", 422);
   }
-  if (whatsappNumber.length > 0 && !/^[0-9+]+$/.test(whatsappNumber)) {
-    return fail("Validation failed: nomor WhatsApp harus berupa angka", 422);
+  if (whatsappNumber.length === 0) {
+    return fail("Validation failed: nomor WhatsApp wajib diisi", 422);
+  }
+  if (!/^[0-9+]{8,20}$/.test(whatsappNumber)) {
+    return fail("Validation failed: nomor WhatsApp tidak valid", 422);
+  }
+  if (!Number.isInteger(durationDays) || durationDays < 1 || durationDays > 365) {
+    return fail(
+      "Validation failed: jumlah hari sewa harus antara 1 sampai 365 hari",
+      422,
+    );
   }
   if (!PAYMENT_METHODS.has(paymentMethod as PaymentMethod)) {
     return fail("Validation failed: metode pembayaran tidak valid", 422);
@@ -111,7 +122,8 @@ export async function POST(request: Request) {
         frame_id: null,
         pack_id: pack.id,
         customer_name: customerName,
-        whatsapp_number: whatsappNumber.length > 0 ? whatsappNumber : null,
+        whatsapp_number: whatsappNumber,
+        duration_days: durationDays,
         payment_method: method,
         payment_proof: proofPath,
       })
@@ -137,6 +149,7 @@ export async function POST(request: Request) {
       customer_name: customerName,
       pack_id: pack.id,
       pack_name: pack.name,
+      duration_days: durationDays,
     });
   } catch (error) {
     return fail(

@@ -138,7 +138,7 @@ export function PackForm({
         </label>
 
         <label className="flex flex-col gap-1 text-sm">
-          <span className="font-medium text-neutral-700">Harga (Rp)</span>
+          <span className="font-medium text-neutral-700">Harga per Hari (Rp)</span>
           <input
             name="price"
             type="number"
@@ -150,12 +150,14 @@ export function PackForm({
             className="rounded-lg border border-neutral-300 px-3 py-2"
           />
           <span className="text-xs text-neutral-500">
-            Harga total paket, bukan harga per frame.
+            Dikalikan jumlah hari yang dipilih pembeli saat checkout.
           </span>
         </label>
 
         <label className="flex flex-col gap-1 text-sm">
-          <span className="font-medium text-neutral-700">Masa Aktif (hari)</span>
+          <span className="font-medium text-neutral-700">
+            Durasi Default (hari)
+          </span>
           <input
             name="duration_days"
             type="number"
@@ -166,7 +168,8 @@ export function PackForm({
             className="rounded-lg border border-neutral-300 px-3 py-2"
           />
           <span className="text-xs text-neutral-500">
-            Dihitung saat kode pertama kali dipakai.
+            Dipakai untuk ruang yang dibuat manual oleh admin. Checkout publik
+            memakai jumlah hari pilihan pembeli.
           </span>
         </label>
 

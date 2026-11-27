@@ -21,6 +21,7 @@ type AccessDbRow = {
   code: string;
   customer_name: string | null;
   whatsapp_number: string | null;
+  duration_days: number | null;
   first_used_at: string | null;
   expires_at: string | null;
   revoked_at: string | null;
@@ -28,7 +29,7 @@ type AccessDbRow = {
 };
 
 const ACCESS_COLUMNS =
-  "id, transaction_id, pack_id, code, customer_name, whatsapp_number, first_used_at, expires_at, revoked_at, created_at";
+  "id, transaction_id, pack_id, code, customer_name, whatsapp_number, duration_days, first_used_at, expires_at, revoked_at, created_at";
 
 async function toAccessRows(rows: AccessDbRow[]): Promise<PremiumAccessRow[]> {
   if (rows.length === 0) return [];

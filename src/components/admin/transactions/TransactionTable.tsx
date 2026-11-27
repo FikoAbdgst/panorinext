@@ -221,6 +221,9 @@ function TransactionDetail({
           value={PAYMENT_METHOD_LABEL[trx.payment_method] ?? trx.payment_method}
         />
         <DetailItem label="Jumlah" value={formatRupiah(trx.amount)} />
+        {trx.pack_name ? (
+          <DetailItem label="Durasi Sewa" value={`${trx.duration_days} hari`} />
+        ) : null}
         <DetailItem label="Dibuat" value={formatDate(trx.created_at)} />
         <DetailItem label="Nama Pemesan" value={trx.customer_name} />
         <DetailItem

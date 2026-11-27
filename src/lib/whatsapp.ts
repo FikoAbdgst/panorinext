@@ -213,16 +213,27 @@ export function buildRoomMessage({
   customerName,
   packName,
   code,
+  days,
 }: {
   customerName: string | null;
   packName: string;
   code: string;
+  days?: number | null;
 }): string {
-  return [
+  const lines = [
     `Halo kak ${customerName || "PanoriCam"}, berikut kode Ruang Premium untuk paket ${packName}:`,
     "",
     `*${formatPremiumCode(code)}*`,
+  ];
+
+  if (days) {
+    lines.push("", `Masa aktif: ${days} hari sejak kode pertama dipakai.`);
+  }
+
+  lines.push(
     "",
     "Buka menu Ruang Premium di website PanoriCam, lalu masukkan kode tersebut.",
-  ].join("\n");
+  );
+
+  return lines.join("\n");
 }

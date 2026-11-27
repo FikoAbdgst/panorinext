@@ -1,7 +1,6 @@
 import Link from "next/link";
 
 import type { Pack } from "@/lib/premium/types";
-import { formatDurationDays } from "@/lib/premium/types";
 
 import { PremiumFramePreview } from "./frame-preview";
 
@@ -60,12 +59,14 @@ export function PackCard({
               {pack.name}
             </h3>
             <p className="mt-1 text-[11px] font-semibold uppercase tracking-[0.12em] text-[#7A5A50]">
-              {pack.frames.length} frame · 1 kode ·{" "}
-              {formatDurationDays(pack.duration_days)}
+              {pack.frames.length} frame · 1 kode · mulai 1 hari
             </p>
           </div>
           <p className="shrink-0 text-lg font-extrabold text-[#BF3131]">
             {formatRupiah(pack.price)}
+            <span className="text-[10px] font-bold uppercase tracking-[0.12em]">
+              /hari
+            </span>
           </p>
         </div>
 

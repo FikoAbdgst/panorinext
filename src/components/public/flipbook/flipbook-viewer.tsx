@@ -20,10 +20,12 @@ import {
   createBackCoverPng,
   createCoverPng,
   createFlipbookGif,
+  createPhotoPagesZip,
   createPhotoPagePng,
   downloadBlob,
   flipbookFilename,
   flipbookGifFilename,
+  flipbookPhotosZipFilename,
   type FlipbookMeta,
 } from "@/lib/flipbook/export"
 import {
@@ -622,6 +624,32 @@ export function FlipbookViewer({
     }
   }
 
+  const handleDownloadAll = async () => {
+    if (busy) return
+    setBusy({
+      label: `Menyiapkan ${photos.length} foto...`,
+      progress: 0,
+    })
+    try {
+      const blob = await createPhotoPagesZip(
+        photos,
+        meta,
+        frame,
+        (progress, label) => setBusy({ label, progress }),
+      )
+      downloadBlob(blob, flipbookPhotosZipFilename())
+      showToast(
+        `${photos.length} foto tersimpan dalam satu file ZIP.`,
+        "success",
+        4000,
+      )
+    } catch {
+      showToast("Gagal menyiapkan semua foto. Coba lagi.", "error")
+    } finally {
+      setBusy(null)
+    }
+  }
+
   const handleDownloadGif = async () => {
     if (busy) return
     setBusy({ label: "Menyiapkan GIF...", progress: 0 })
@@ -805,6 +833,26 @@ export function FlipbookViewer({
           <p className="mt-3 text-center text-[10px] font-medium uppercase tracking-[0.16em] text-[#7A5A50]">
             Geser, klik panah, atau pakai tombol ← → di keyboard.
           </p>
+
+          {current === totalPages - 1 ? (
+            <div className="mt-5 border border-[#BF3131]/30 bg-[#FFFBF3] p-4 text-center shadow-[0_20px_50px_-40px_rgba(42,10,10,0.7)]">
+              <p className="text-[10px] font-bold uppercase tracking-[0.22em] text-[#BF3131]">
+                Selesai
+              </p>
+              <p className="mt-1.5 text-sm leading-relaxed text-[#7A5A50]">
+                Bawa pulang semua {photos.length} foto sekaligus dalam satu
+                file ZIP.
+              </p>
+              <button
+                type="button"
+                onClick={handleDownloadAll}
+                disabled={Boolean(busy)}
+                className={`${BTN_PRIMARY} mt-3 w-full`}
+              >
+                Unduh semua foto ({photos.length})
+              </button>
+            </div>
+          ) : null}
         </div>
 
         <aside className="space-y-4 lg:sticky lg:top-6">
@@ -815,7 +863,7 @@ export function FlipbookViewer({
             <div className="mt-3 grid gap-2">
               <button
                 type="button"
-                onClick={handleDownloadPage}
+                onClick={handleDownloadAll}
                 disabled={Boolean(busy)}
                 className={BTN_PRIMARY}
               >
@@ -829,8 +877,16 @@ export function FlipbookViewer({
                   strokeLinecap="round"
                   strokeLinejoin="round"
                 >
-                  <path d="M12 4v10M8 10l4 4 4-4M5 19h14" />
+                  <path d="M12 3v10M8 9l4 4 4-4M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3" />
                 </svg>
+                Unduh semua foto ({photos.length})
+              </button>
+              <button
+                type="button"
+                onClick={handleDownloadPage}
+                disabled={Boolean(busy)}
+                className={BTN_SECONDARY}
+              >
                 Unduh halaman ini
               </button>
               <button

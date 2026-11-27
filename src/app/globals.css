@@ -3504,3 +3504,53 @@ html[data-flipbook-capture="true"] #flipbook-studio {
     animation-duration: 90ms;
   }
 }
+
+/* Navbar: masuk dengan animasi yang terlihat saat halaman dirender. */
+@keyframes nav-shell-enter {
+  from {
+    opacity: 0;
+    transform: translate3d(0, -18px, 0) scale(0.984);
+  }
+
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes nav-link-enter {
+  from {
+    opacity: 0;
+    transform: translate3d(0, -14px, 0);
+  }
+
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes nav-fade-in {
+  from {
+    opacity: 0;
+  }
+
+  to {
+    opacity: 1;
+  }
+}
+
+.nav-shell-enter {
+  animation: nav-shell-enter 640ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
+}
+
+.nav-link-enter {
+  animation: nav-link-enter 560ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nav-shell-enter,
+  .nav-link-enter {
+    animation: nav-fade-in 240ms ease-out backwards;
+  }
+}

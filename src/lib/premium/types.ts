@@ -35,6 +35,7 @@ export type PremiumAccessRow = {
   code: string;
   customer_name: string | null;
   whatsapp_number: string | null;
+  duration_days: number | null;
   first_used_at: string | null;
   expires_at: string | null;
   revoked_at: string | null;

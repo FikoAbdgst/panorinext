@@ -13,6 +13,15 @@ export type Json =
 export type TransactionStatus = "pending" | "approved" | "rejected";
 export type PaymentMethod = "bank_transfer" | "qris";
 export type FrameAccessType = "free" | "premium";
+export type PrintOrderStatus =
+  | "pending"
+  | "confirmed"
+  | "processing"
+  | "shipped"
+  | "completed"
+  | "cancelled";
+export type PrintFulfillment = "pickup" | "delivery";
+export type PrintPaymentMethod = "bank_transfer" | "qris";
 
 export type Database = {
   public: {
@@ -400,6 +409,7 @@ export type Database = {
           code: string;
           customer_name: string | null;
           whatsapp_number: string | null;
+          duration_days: number | null;
           first_used_at: string | null;
           expires_at: string | null;
           session_token: string | null;
@@ -414,6 +424,7 @@ export type Database = {
           code: string;
           customer_name?: string | null;
           whatsapp_number?: string | null;
+          duration_days?: number | null;
           first_used_at?: string | null;
           expires_at?: string | null;
           session_token?: string | null;
@@ -428,6 +439,7 @@ export type Database = {
           code?: string;
           customer_name?: string | null;
           whatsapp_number?: string | null;
+          duration_days?: number | null;
           first_used_at?: string | null;
           expires_at?: string | null;
           session_token?: string | null;
@@ -498,6 +510,7 @@ export type Database = {
           whatsapp_number: string | null;
           payment_method: PaymentMethod;
           amount: number;
+          duration_days: number;
           payment_proof: string | null;
           status: TransactionStatus;
           approved_at: string | null;
@@ -514,6 +527,7 @@ export type Database = {
           whatsapp_number?: string | null;
           payment_method: PaymentMethod;
           amount?: number;
+          duration_days?: number;
           payment_proof?: string | null;
           status?: TransactionStatus;
           approved_at?: string | null;
@@ -529,6 +543,7 @@ export type Database = {
           whatsapp_number?: string | null;
           payment_method?: PaymentMethod;
           amount?: number;
+          duration_days?: number;
           payment_proof?: string | null;
           status?: TransactionStatus;
           approved_at?: string | null;
@@ -548,6 +563,282 @@ export type Database = {
             columns: ["pack_id"];
             isOneToOne: false;
             referencedRelation: "packs";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      app_settings: {
+        Row: {
+          id: boolean;
+          ewallet_name: string;
+          ewallet_number: string;
+          qris_image_path: string | null;
+          updated_at: string;
+        };
+        Insert: {
+          id?: boolean;
+          ewallet_name?: string;
+          ewallet_number?: string;
+          qris_image_path?: string | null;
+          updated_at?: string;
+        };
+        Update: {
+          id?: boolean;
+          ewallet_name?: string;
+          ewallet_number?: string;
+          qris_image_path?: string | null;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      print_products: {
+        Row: {
+          id: number;
+          name: string;
+          description: string | null;
+          price: number;
+          min_qty: number;
+          max_qty: number;
+          is_active: boolean;
+          sort_order: number;
+          image_path: string | null;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: number;
+          name: string;
+          description?: string | null;
+          price: number;
+          min_qty?: number;
+          max_qty?: number;
+          is_active?: boolean;
+          sort_order?: number;
+          image_path?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: number;
+          name?: string;
+          description?: string | null;
+          price?: number;
+          min_qty?: number;
+          max_qty?: number;
+          is_active?: boolean;
+          sort_order?: number;
+          image_path?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      print_shipping_zones: {
+        Row: {
+          id: number;
+          label: string;
+          min_km: number;
+          max_km: number;
+          price: number;
+          is_active: boolean;
+          sort_order: number;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: number;
+          label: string;
+          min_km: number;
+          max_km: number;
+          price: number;
+          is_active?: boolean;
+          sort_order?: number;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: number;
+          label?: string;
+          min_km?: number;
+          max_km?: number;
+          price?: number;
+          is_active?: boolean;
+          sort_order?: number;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      print_settings: {
+        Row: {
+          id: boolean;
+          studio_name: string;
+          studio_address: string;
+          studio_lat: number;
+          studio_lng: number;
+          pickup_enabled: boolean;
+          delivery_enabled: boolean;
+          max_delivery_km: number;
+          quote_ttl_minutes: number;
+          address_policy: string;
+          admin_whatsapp: string | null;
+          ewallet_number: string;
+          ewallet_name: string;
+          qris_image_url: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: boolean;
+          studio_name?: string;
+          studio_address?: string;
+          studio_lat?: number;
+          studio_lng?: number;
+          pickup_enabled?: boolean;
+          delivery_enabled?: boolean;
+          max_delivery_km?: number;
+          quote_ttl_minutes?: number;
+          address_policy?: string;
+          admin_whatsapp?: string | null;
+          ewallet_number?: string;
+          ewallet_name?: string;
+          qris_image_url?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: boolean;
+          studio_name?: string;
+          studio_address?: string;
+          studio_lat?: number;
+          studio_lng?: number;
+          pickup_enabled?: boolean;
+          delivery_enabled?: boolean;
+          max_delivery_km?: number;
+          quote_ttl_minutes?: number;
+          address_policy?: string;
+          admin_whatsapp?: string | null;
+          ewallet_number?: string;
+          ewallet_name?: string;
+          qris_image_url?: string;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      print_orders: {
+        Row: {
+          id: number;
+          order_id: string;
+          status: PrintOrderStatus;
+          product_id: number | null;
+          product_name: string;
+          quantity: number;
+          unit_price: number;
+          subtotal: number;
+          fulfillment: PrintFulfillment;
+          customer_name: string;
+          whatsapp_number: string;
+          address: string | null;
+          address_note: string | null;
+          latitude: number | null;
+          longitude: number | null;
+          distance_km: number | null;
+          zone_id: number | null;
+          zone_label: string | null;
+          shipping_cost: number;
+          total_amount: number;
+          photo_path: string;
+          payment_method: PrintPaymentMethod;
+          payment_proof: string | null;
+          admin_note: string | null;
+          tracking_number: string | null;
+          address_confirmed_at: string | null;
+          reviewed_at: string | null;
+          shipped_at: string | null;
+          completed_at: string | null;
+          cancelled_at: string | null;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: number;
+          order_id?: string;
+          status?: PrintOrderStatus;
+          product_id?: number | null;
+          product_name: string;
+          quantity: number;
+          unit_price: number;
+          subtotal: number;
+          fulfillment: PrintFulfillment;
+          customer_name: string;
+          whatsapp_number: string;
+          address?: string | null;
+          address_note?: string | null;
+          latitude?: number | null;
+          longitude?: number | null;
+          distance_km?: number | null;
+          zone_id?: number | null;
+          zone_label?: string | null;
+          shipping_cost?: number;
+          total_amount: number;
+          photo_path: string;
+          payment_method: PrintPaymentMethod;
+          payment_proof?: string | null;
+          admin_note?: string | null;
+          tracking_number?: string | null;
+          address_confirmed_at?: string | null;
+          reviewed_at?: string | null;
+          shipped_at?: string | null;
+          completed_at?: string | null;
+          cancelled_at?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: number;
+          order_id?: string;
+          status?: PrintOrderStatus;
+          product_id?: number | null;
+          product_name?: string;
+          quantity?: number;
+          unit_price?: number;
+          subtotal?: number;
+          fulfillment?: PrintFulfillment;
+          customer_name?: string;
+          whatsapp_number?: string;
+          address?: string | null;
+          address_note?: string | null;
+          latitude?: number | null;
+          longitude?: number | null;
+          distance_km?: number | null;
+          zone_id?: number | null;
+          zone_label?: string | null;
+          shipping_cost?: number;
+          total_amount?: number;
+          photo_path?: string;
+          payment_method?: PrintPaymentMethod;
+          payment_proof?: string | null;
+          admin_note?: string | null;
+          tracking_number?: string | null;
+          address_confirmed_at?: string | null;
+          reviewed_at?: string | null;
+          shipped_at?: string | null;
+          completed_at?: string | null;
+          cancelled_at?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "print_orders_product_id_fkey";
+            columns: ["product_id"];
+            isOneToOne: false;
+            referencedRelation: "print_products";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "print_orders_zone_id_fkey";
+            columns: ["zone_id"];
+            isOneToOne: false;
+            referencedRelation: "print_shipping_zones";
             referencedColumns: ["id"];
           },
         ];
@@ -597,6 +888,9 @@ export type Database = {
     Enums: {
       transaction_status: TransactionStatus;
       frame_access_type: FrameAccessType;
+      print_order_status: PrintOrderStatus;
+      print_fulfillment: PrintFulfillment;
+      print_payment_method: PrintPaymentMethod;
     };
     CompositeTypes: {
       [_ in never]: never;

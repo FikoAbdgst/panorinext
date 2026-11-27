@@ -23,6 +23,7 @@ import {
   type CropRequest,
 } from "@/components/public/booth/crop-modal"
 import { WelcomeModal } from "@/components/public/booth/welcome-modal"
+import { PrintOrderModal } from "@/components/public/print/print-order-modal"
 import { useSingleSession } from "@/lib/booth/single-session"
 import { STORAGE_BUCKETS } from "@/lib/constants"
 import { composeStrip } from "@/lib/frames/compose-strip"
@@ -94,6 +95,7 @@ type IconName =
   | "lock"
   | "mail"
   | "mirror"
+  | "print"
   | "reset"
   | "share"
   | "sparkle"
@@ -162,6 +164,13 @@ const ICON_PATHS: Record<IconName, ReactNode> = {
       <path d="M12 3v18" />
       <path d="M9 7L4.5 12 9 17" />
       <path d="M15 7l4.5 5L15 17" />
+    </>
+  ),
+  print: (
+    <>
+      <path d="M7 8V4h10v4" />
+      <path d="M7 17H5a2 2 0 01-2-2v-4a2 2 0 012-2h14a2 2 0 012 2v4a2 2 0 01-2 2h-2" />
+      <path d="M7 14h10v6H7z" />
     </>
   ),
   reset: (
@@ -366,6 +375,7 @@ export function BoothClient({
 
   const [previewImage, setPreviewImage] = useState<string | null>(null)
   const [isPreviewOpen, setIsPreviewOpen] = useState(false)
+  const [isPrintOpen, setIsPrintOpen] = useState(false)
   const [isComposing, setIsComposing] = useState(false)
   const [downloadingSlot, setDownloadingSlot] = useState<number | null>(null)
 
@@ -2209,6 +2219,31 @@ export function BoothClient({
 
               <button
                 type="button"
+                id="modalPrintButton"
+                onClick={() => setIsPrintOpen(true)}
+                className={`flex w-full items-center gap-3 rounded-[2px] border border-[#BF3131]/35 bg-[#FEF3E2] p-3 text-left transition duration-200 hover:-translate-y-0.5 hover:border-[#BF3131] hover:shadow-[4px_4px_0_#BF3131]/20 ${FOCUS_RING}`}
+              >
+                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[2px] bg-[#BF3131] text-[#FEF3E2]">
+                  <Icon name="print" className="h-5 w-5" />
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block text-sm font-bold text-[#2A0A0A]">
+                    Cetak &amp; Kirim
+                  </span>
+                  <span className="mt-0.5 block text-[11px] leading-relaxed text-[#7A5A50]">
+                    Cetak photostrip, ambil di studio atau antar area Bandung.
+                  </span>
+                </span>
+                <span
+                  aria-hidden="true"
+                  className="shrink-0 text-lg text-[#BF3131]"
+                >
+                  →
+                </span>
+              </button>
+
+              <button
+                type="button"
                 id="modalDownloadButton"
                 disabled={isComposing}
                 onClick={() => {
@@ -2296,6 +2331,15 @@ export function BoothClient({
             </div>
           </div>
         </div>
+      ) : null}
+
+      {isPrintOpen ? (
+        <PrintOrderModal
+          open
+          onClose={() => setIsPrintOpen(false)}
+          imageDataUrl={previewImage}
+          frameName={frame.name}
+        />
       ) : null}
 
       {isGifLoading ? (

@@ -10,6 +10,7 @@ import type {
   FlipbookAsset,
   FlipbookFrame,
 } from "@/lib/flipbook/types";
+import { createZipBlob, type ZipEntry } from "@/lib/flipbook/zip";
 
 /** Halaman flipbook memakai rasio 4:3, sama seperti frame kamera. */
 export const FLIPBOOK_PAGE_WIDTH = 1200;
@@ -834,6 +835,35 @@ export async function createPhotoPagePng(
   );
 }
 
+/**
+ * Merender seluruh halaman foto flipbook lalu mengemasnya menjadi satu ZIP.
+ * Dipakai tombol "Unduh semua foto" di akhir sesi.
+ */
+export async function createPhotoPagesZip(
+  photos: string[],
+  meta: FlipbookMeta,
+  frame: FlipbookFrame | null = null,
+  onProgress?: (progress: number, label: string) => void,
+): Promise<Blob> {
+  const folder = `panoricam-flipbook-${flipbookStamp()}`;
+  const entries: ZipEntry[] = [];
+
+  for (let index = 0; index < photos.length; index += 1) {
+    onProgress?.(
+      Math.round((index / Math.max(photos.length, 1)) * 92),
+      `Merender foto ${index + 1} dari ${photos.length}...`,
+    );
+    const blob = await createPhotoPagePng(photos, meta, index, frame);
+    entries.push({
+      name: `${folder}/foto-${pad(index + 1)}.png`,
+      data: blob,
+    });
+  }
+
+  onProgress?.(96, "Mengemas ZIP...");
+  return createZipBlob(entries);
+}
+
 export async function createBackCoverPng(
   photos: string[],
   meta: FlipbookMeta,
@@ -1119,4 +1149,8 @@ export function flipbookFilename(suffix: string, date: Date = new Date()): strin
 
 export function flipbookGifFilename(date: Date = new Date()): string {
   return `panoricam-flipbook-${flipbookStamp(date)}.gif`;
+}
+
+export function flipbookPhotosZipFilename(date: Date = new Date()): string {
+  return `panoricam-flipbook-${flipbookStamp(date)}-semua-foto.zip`;
 }
