@@ -26,6 +26,7 @@ const nextConfig: NextConfig = {
     // selama sesi dev panjang, supaya server tidak makin berat seiring waktu.
     turbopackGc: true,
     turbopackMemoryEviction: "auto",
+    agentUpgrade: "security",
   },
 };
 
