@@ -1744,6 +1744,217 @@ body {
   opacity: 1;
 }
 
+/* Motif film pada bezel kamera booth. */
+.page-booth .booth-film-rail {
+  background-image: repeating-linear-gradient(
+    to bottom,
+    rgba(254, 243, 226, 0.3) 0 8px,
+    transparent 8px 18px
+  );
+}
+
+@keyframes booth-live-pulse {
+  0%,
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+
+  50% {
+    opacity: 0.3;
+    transform: scale(0.75);
+  }
+}
+
+.page-booth .booth-live-dot {
+  animation: booth-live-pulse 1.9s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .page-booth .booth-live-dot {
+    animation: none;
+  }
+}
+
+/* Animasi "mencuci foto": strip keluar dari mulut photobox. */
+@keyframes booth-develop-fade {
+  from {
+    opacity: 0;
+  }
+
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes booth-develop-emerge {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -96px) scaleY(0.4);
+  }
+
+  14% {
+    opacity: 1;
+  }
+
+  60% {
+    opacity: 1;
+    transform: translate(-50%, 4px) scaleY(1);
+  }
+
+  86% {
+    opacity: 1;
+    transform: translate(-50%, 12px) scaleY(1);
+  }
+
+  100% {
+    opacity: 0;
+    transform: translate(-50%, 18px) scaleY(1);
+  }
+}
+
+@keyframes booth-develop-wash {
+  0% {
+    opacity: 0.15;
+    filter: blur(6px) brightness(0.7);
+  }
+
+  45% {
+    opacity: 0.55;
+    filter: blur(2px) brightness(1);
+  }
+
+  100% {
+    opacity: 1;
+    filter: blur(0) brightness(1);
+  }
+}
+
+.page-booth .booth-develop {
+  animation: booth-develop-fade 220ms ease-out both;
+}
+
+.page-booth .booth-develop-box {
+  position: relative;
+  width: 148px;
+  height: 132px;
+  /* Ruang untuk strip yang menggantung keluar dari mulut mesin. */
+  margin-bottom: 104px;
+  border-radius: 14px 14px 10px 10px;
+  border: 2px solid rgba(254, 243, 226, 0.28);
+  background: linear-gradient(160deg, #bf3131 0%, #8f2222 55%, #7a1c1c 100%);
+  box-shadow:
+    inset 0 2px 0 rgba(254, 243, 226, 0.25),
+    0 18px 40px -18px rgba(0, 0, 0, 0.8);
+}
+
+.page-booth .booth-develop-brand {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 18px;
+  z-index: 4;
+  text-align: center;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  color: rgba(254, 243, 226, 0.75);
+}
+
+/* "Muka" mesin: menutup strip yang masih di dalam box. */
+.page-booth .booth-develop-face {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  border-radius: inherit;
+  background: linear-gradient(160deg, #bf3131 0%, #8f2222 55%, #7a1c1c 100%);
+}
+
+.page-booth .booth-develop-mouth {
+  position: absolute;
+  left: 50%;
+  bottom: 14px;
+  z-index: 3;
+  width: 96px;
+  height: 12px;
+  transform: translateX(-50%);
+  border-radius: 999px;
+  background: #1b0d0b;
+  box-shadow: inset 0 3px 5px rgba(0, 0, 0, 0.85);
+}
+
+.page-booth .booth-develop-strip {
+  position: absolute;
+  left: 50%;
+  top: 100px;
+  z-index: 1;
+  display: flex;
+  width: 84px;
+  height: 124px;
+  flex-direction: column;
+  gap: 4px;
+  padding: 5px;
+  border-radius: 2px;
+  background: #fffbf3;
+  box-shadow: 0 10px 22px -10px rgba(0, 0, 0, 0.7);
+  transform-origin: top center;
+  animation: booth-develop-emerge 2.1s cubic-bezier(0.33, 1, 0.68, 1)
+    infinite;
+}
+
+.page-booth .booth-develop-strip span {
+  flex: 1;
+  border-radius: 1px;
+  background: linear-gradient(150deg, #e9b3a4, #bf3131 55%, #7a1c1c);
+  animation: booth-develop-wash 2.1s ease-out infinite;
+}
+
+.page-booth .booth-develop-strip span:nth-child(2) {
+  animation-delay: 0.1s;
+  background: linear-gradient(150deg, #f3d9b8, #cf7c50 60%, #8a3b2a);
+}
+
+.page-booth .booth-develop-strip span:nth-child(3) {
+  animation-delay: 0.2s;
+  background: linear-gradient(150deg, #cfe0d7, #6f9c88 60%, #3c5a4e);
+}
+
+.page-booth .booth-develop-strip span:nth-child(4) {
+  animation-delay: 0.3s;
+  background: linear-gradient(150deg, #dfd2e8, #9a7bb0 60%, #5b4569);
+}
+
+.page-booth .booth-develop-title {
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: #fef3e2;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .page-booth .booth-develop,
+  .page-booth .booth-develop-strip,
+  .page-booth .booth-develop-strip span {
+    animation: none;
+  }
+}
+
+/* Selotip kertas di kepala panel strip. */
+.page-booth .booth-tape::before {
+  content: "";
+  position: absolute;
+  top: -11px;
+  left: 50%;
+  width: 96px;
+  height: 20px;
+  transform: translateX(-50%) rotate(-2.5deg);
+  background-color: rgba(191, 49, 49, 0.12);
+  border-left: 1px dashed rgba(191, 49, 49, 0.4);
+  border-right: 1px dashed rgba(191, 49, 49, 0.4);
+  pointer-events: none;
+}
+
 .page-booth .floating-settings-toggle {
   position: absolute;
   top: 15px;

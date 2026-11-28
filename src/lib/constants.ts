@@ -20,6 +20,7 @@ export const STORAGE_BUCKETS = {
   paymentProofs: "payment-proofs",
   photoResults: "photo-results",
   productImages: "print-products",
+  stickers: "stickers",
   general: "general",
 } as const;
 

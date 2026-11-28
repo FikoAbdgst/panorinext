@@ -8,6 +8,8 @@ export type ComposeStripInput = {
   slots: FrameSlot[];
   /** Foto ke-i diletakkan di slot ke-i. Slot tanpa foto dilewati. */
   photos: Array<CanvasImageSource | null | undefined>;
+  /** Geser fokus foto ke-i di dalam slot (-1..1, 0 = tengah). */
+  photosPan?: Array<{ x: number; y: number } | undefined>;
   /** Overlay PNG dengan lubang transparan, digambar paling atas. */
   overlay: CanvasImageSource;
   /** Kanvas yang dipakai ulang (opsional). */
@@ -46,7 +48,7 @@ function getSourceSize(
  * 3. Overlay PNG digambar di atas; area transparannya menampilkan foto.
  */
 export function composeStrip(input: ComposeStripInput): HTMLCanvasElement {
-  const { width, height, slots, photos, overlay } = input;
+  const { width, height, slots, photos, overlay, photosPan } = input;
   const canvas = input.canvas ?? document.createElement("canvas");
   canvas.width = width;
   canvas.height = height;
@@ -67,11 +69,14 @@ export function composeStrip(input: ComposeStripInput): HTMLCanvasElement {
     if (!size || size.width <= 0 || size.height <= 0) {
       return;
     }
+    const pan = photosPan?.[index];
     const { sx, sy, sw, sh } = getCoverSourceRect(
       size.width,
       size.height,
       slot.w,
       slot.h,
+      pan?.x ?? 0,
+      pan?.y ?? 0,
     );
     const rotation = getSlotRotation(slot);
     if (!rotation) {

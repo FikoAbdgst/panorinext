@@ -1,15 +1,22 @@
 import type { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 
-import {
-  BoothClient,
-  type BoothFrame,
-} from "@/components/public/booth/booth-client";
+import { BoothClient } from "@/components/public/booth/booth-client";
+import type { BoothFrameOption } from "@/lib/booth/types";
 import { FRAME_STANDARD_SIZE } from "@/lib/constants";
-import { getApprovedTransaction, getFrameById } from "@/lib/frames/queries";
+import {
+  getApprovedTransaction,
+  getFrameById,
+  listCatalogFrames,
+} from "@/lib/frames/queries";
 import { getFramePublicUrl } from "@/lib/frames/url";
-import { getPremiumAccessExpiryForFrame } from "@/lib/premium/queries";
+import { listPremiumFrames } from "@/lib/packs/queries";
+import {
+  getActivePremiumAccessByToken,
+  listFramesForPremiumAccess,
+} from "@/lib/premium/queries";
 import { getPremiumAccessToken } from "@/lib/premium/session";
+import { listActiveStickers } from "@/lib/stickers/queries";
 
 export const metadata: Metadata = {
   title: "Photo Strip Booth",
@@ -42,36 +49,90 @@ export default async function BoothPage({ searchParams }: PageProps<"/booth">) {
 
   const isFree = frame.access_type === "free";
   let accessExpiresAt: string | null = null;
+  let premiumFrames: Awaited<ReturnType<typeof listFramesForPremiumAccess>> = [];
+  let accessiblePremiumIds = new Set<number>();
 
   if (!isFree) {
     const token = await getPremiumAccessToken();
-    const packExpiresAt = token
-      ? await getPremiumAccessExpiryForFrame(token, frameId)
-      : null;
-    const hasLegacyAccess = orderIdParam
-      ? Boolean(await getApprovedTransaction(orderIdParam, frameId))
-      : false;
+    const access = token ? await getActivePremiumAccessByToken(token) : null;
+    premiumFrames = access ? await listFramesForPremiumAccess(access.id) : [];
 
-    if (!packExpiresAt && !hasLegacyAccess) {
+    const hasPackAccess = premiumFrames.some((item) => item.id === frameId);
+    const hasLegacyAccess =
+      !hasPackAccess && orderIdParam
+        ? Boolean(await getApprovedTransaction(orderIdParam, frameId))
+        : false;
+
+    if (!hasPackAccess && !hasLegacyAccess) {
       redirect("/premium");
     }
 
-    accessExpiresAt = hasLegacyAccess ? null : packExpiresAt;
+    accessiblePremiumIds = new Set(premiumFrames.map((item) => item.id));
+    if (hasLegacyAccess) accessiblePremiumIds.add(frameId);
+    accessExpiresAt =
+      hasPackAccess && !hasLegacyAccess ? (access?.expires_at ?? null) : null;
   }
 
-  const boothFrame: BoothFrame = {
-    id: frame.id,
-    name: frame.name,
-    imageUrl: frame.image_path ? getFramePublicUrl(frame.image_path) : null,
-    width: frame.width || FRAME_STANDARD_SIZE.width,
-    height: frame.height || FRAME_STANDARD_SIZE.height,
-    slots: frame.slots,
-    isFree,
-  };
+  const [freeFrames, allPremiumFrames, activeStickers] = await Promise.all([
+    listCatalogFrames({}),
+    listPremiumFrames(),
+    listActiveStickers().catch(() => []),
+  ]);
+
+  const frameOptions = new Map<number, BoothFrameOption>();
+
+  for (const item of freeFrames) {
+    frameOptions.set(item.id, {
+      id: item.id,
+      name: item.name,
+      imageUrl: item.image_path ? getFramePublicUrl(item.image_path) : null,
+      width: item.width || FRAME_STANDARD_SIZE.width,
+      height: item.height || FRAME_STANDARD_SIZE.height,
+      slots: item.slots,
+      isFree: true,
+      categoryName: item.category_name,
+      isAccessible: true,
+    });
+  }
+
+  for (const item of allPremiumFrames) {
+    frameOptions.set(item.id, {
+      id: item.id,
+      name: item.name,
+      imageUrl: item.image_path ? getFramePublicUrl(item.image_path) : null,
+      width: item.width || FRAME_STANDARD_SIZE.width,
+      height: item.height || FRAME_STANDARD_SIZE.height,
+      slots: item.slots,
+      isFree: false,
+      categoryName: null,
+      isAccessible: accessiblePremiumIds.has(item.id),
+    });
+  }
+
+  if (!frameOptions.has(frame.id)) {
+    frameOptions.set(frame.id, {
+      id: frame.id,
+      name: frame.name,
+      imageUrl: frame.image_path ? getFramePublicUrl(frame.image_path) : null,
+      width: frame.width || FRAME_STANDARD_SIZE.width,
+      height: frame.height || FRAME_STANDARD_SIZE.height,
+      slots: frame.slots,
+      isFree,
+      categoryName: null,
+      isAccessible: isFree || accessiblePremiumIds.has(frame.id),
+    });
+  }
+
+  const boothFrame = frameOptions.get(frame.id);
+  if (!boothFrame) {
+    notFound();
+  }
 
   return (
     <BoothClient
       frame={boothFrame}
+      frames={[...frameOptions.values()]}
+      stickers={activeStickers}
       orderId={isFree ? null : (orderIdParam ?? null)}
       accessExpiresAt={accessExpiresAt}
     />

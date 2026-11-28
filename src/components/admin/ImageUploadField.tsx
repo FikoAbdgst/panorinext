@@ -2,6 +2,7 @@
 
 import { useRef, useState } from "react";
 
+import { removeStickerBackground } from "@/lib/stickers/remove-background";
 import { createClient } from "@/lib/supabase/client";
 
 type UploadTarget = { path: string; token: string } | { error: string };
@@ -20,6 +21,7 @@ export function ImageUploadField({
   initialPath = null,
   initialUrl = null,
   requestUpload,
+  removeBackground = false,
 }: {
   name: string;
   label: string;
@@ -28,11 +30,15 @@ export function ImageUploadField({
   initialPath?: string | null;
   initialUrl?: string | null;
   requestUpload: () => Promise<UploadTarget>;
+  /** Hapus latar polos otomatis sebelum mengunggah (khusus sticker). */
+  removeBackground?: boolean;
 }) {
   const [path, setPath] = useState(initialPath ?? "");
   const [previewUrl, setPreviewUrl] = useState<string | null>(initialUrl);
   const [error, setError] = useState<string | null>(null);
+  const [info, setInfo] = useState<string | null>(null);
   const [isUploading, setIsUploading] = useState(false);
+  const [shouldRemoveBackground, setShouldRemoveBackground] = useState(true);
   const objectUrlRef = useRef<string | null>(null);
 
   const releasePreview = () => {
@@ -45,6 +51,7 @@ export function ImageUploadField({
   const handleFile = async (file: File | null) => {
     if (!file) return;
     setError(null);
+    setInfo(null);
 
     if (!file.type.startsWith("image/")) {
       setError("File harus berupa gambar.");
@@ -57,6 +64,22 @@ export function ImageUploadField({
 
     setIsUploading(true);
     try {
+      let upload: Blob = file
+      let contentType = file.type || "image/png"
+
+      if (removeBackground && shouldRemoveBackground) {
+        try {
+          upload = await removeStickerBackground(file)
+          contentType = "image/png"
+          setInfo("Latar polos dihapus otomatis.")
+        } catch {
+          // Biarkan gambar asli terunggah bila pemrosesan gagal.
+          upload = file
+          contentType = file.type || "image/png"
+          setInfo("Latar gagal dihapus otomatis, gambar diunggah apa adanya.")
+        }
+      }
+
       const target = await requestUpload();
       if ("error" in target) {
         setError(target.error);
@@ -66,8 +89,8 @@ export function ImageUploadField({
       const supabase = createClient();
       const { error: uploadError } = await supabase.storage
         .from(bucket)
-        .uploadToSignedUrl(target.path, target.token, file, {
-          contentType: file.type,
+        .uploadToSignedUrl(target.path, target.token, upload, {
+          contentType,
         });
 
       if (uploadError) {
@@ -76,7 +99,7 @@ export function ImageUploadField({
       }
 
       releasePreview();
-      const objectUrl = URL.createObjectURL(file);
+      const objectUrl = URL.createObjectURL(upload);
       objectUrlRef.current = objectUrl;
       setPreviewUrl(objectUrl);
       setPath(target.path);
@@ -120,6 +143,20 @@ export function ImageUploadField({
             className="block w-full text-xs text-neutral-600 file:mr-3 file:rounded-lg file:border-0 file:bg-[#BF3131] file:px-3 file:py-1.5 file:text-xs file:font-medium file:text-white hover:file:bg-[#a52929]"
           />
 
+          {removeBackground ? (
+            <label className="flex items-center gap-2 text-[11px] text-neutral-600">
+              <input
+                type="checkbox"
+                checked={shouldRemoveBackground}
+                onChange={(event) =>
+                  setShouldRemoveBackground(event.target.checked)
+                }
+                className="h-3.5 w-3.5 accent-[#BF3131]"
+              />
+              Hapus latar polos otomatis (hasil PNG transparan)
+            </label>
+          ) : null}
+
           {previewUrl ? (
             <button
               type="button"
@@ -128,6 +165,7 @@ export function ImageUploadField({
                 setPreviewUrl(null);
                 setPath("");
                 setError(null);
+                setInfo(null);
               }}
               className="self-start text-[11px] font-semibold text-red-700 hover:underline"
             >
@@ -136,7 +174,14 @@ export function ImageUploadField({
           ) : null}
 
           {isUploading ? (
-            <span className="text-[11px] text-neutral-500">Mengunggah…</span>
+            <span className="text-[11px] text-neutral-500">
+              {removeBackground && shouldRemoveBackground
+                ? "Menghapus latar & mengunggah…"
+                : "Mengunggah…"}
+            </span>
+          ) : null}
+          {info ? (
+            <span className="text-[11px] text-neutral-500">{info}</span>
           ) : null}
           {error ? (
             <span className="text-[11px] text-red-700">{error}</span>

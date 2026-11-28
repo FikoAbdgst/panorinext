@@ -22,12 +22,24 @@ import {
   CropModal,
   type CropRequest,
 } from "@/components/public/booth/crop-modal"
+import { BoothDevelopOverlay } from "@/components/public/booth/develop-overlay"
+import { FramePickerModal } from "@/components/public/booth/frame-picker-modal"
+import { StripEditor } from "@/components/public/booth/strip-editor"
 import { WelcomeModal } from "@/components/public/booth/welcome-modal"
 import { PrintOrderModal } from "@/components/public/print/print-order-modal"
+import {
+  composeDecoratedStrip,
+  type StripFilterValue,
+  type StripOverlay,
+} from "@/lib/booth/decorate"
 import { useSingleSession } from "@/lib/booth/single-session"
+import type { BoothFrameOption, BoothSticker } from "@/lib/booth/types"
 import { STORAGE_BUCKETS } from "@/lib/constants"
 import { composeStrip } from "@/lib/frames/compose-strip"
-import { getCoverSourceRect } from "@/lib/frames/geometry"
+import {
+  getCoverObjectPosition,
+  getCoverSourceRect,
+} from "@/lib/frames/geometry"
 import { loadImage } from "@/lib/frames/image"
 import { getSlotTransform } from "@/lib/frames/rotation"
 import type { FrameSlot } from "@/lib/frames/types"
@@ -86,10 +98,12 @@ type IconName =
   | "back"
   | "camera"
   | "check"
+  | "chevron"
   | "close"
   | "download"
   | "film"
   | "flash"
+  | "frame"
   | "help"
   | "image"
   | "lock"
@@ -118,6 +132,7 @@ const ICON_PATHS: Record<IconName, ReactNode> = {
     </>
   ),
   check: <path d="M5 12.5l4.5 4.5L20 7" />,
+  chevron: <path d="M8 10l4 4 4-4" />,
   close: <path d="M6 6l12 12M18 6L6 18" />,
   download: (
     <>
@@ -130,6 +145,12 @@ const ICON_PATHS: Record<IconName, ReactNode> = {
     <>
       <rect x="3" y="4" width="18" height="16" rx="1.5" />
       <path d="M7.5 4v16M16.5 4v16M3 9h4.5M3 15h4.5M16.5 9H21M16.5 15H21" />
+    </>
+  ),
+  frame: (
+    <>
+      <rect x="4" y="3" width="16" height="18" rx="1.5" />
+      <path d="M4 9h16M4 15h16" />
     </>
   ),
   flash: <path d="M13 2L4 14h7l-1 8 9-12h-7z" />,
@@ -344,19 +365,35 @@ function fileToDataUrl(blob: Blob): Promise<string> {
 }
 
 export function BoothClient({
-  frame,
+  frame: initialFrame,
+  frames,
+  stickers,
   orderId,
   accessExpiresAt,
 }: {
   frame: BoothFrame
+  frames: BoothFrameOption[]
+  stickers: BoothSticker[]
   orderId: string | null
   accessExpiresAt: string | null
 }) {
+  const [frame, setFrame] = useState<BoothFrame>(initialFrame)
+  const [isFramePickerOpen, setIsFramePickerOpen] = useState(false)
+  const [overlays, setOverlays] = useState<StripOverlay[]>([])
+  const [stripFilter, setStripFilter] = useState<StripFilterValue>("none")
+  const [baseStripImage, setBaseStripImage] = useState<string | null>(null)
+  const [isEditorOpen, setIsEditorOpen] = useState(false)
   const slots = frame.slots
   const totalSlots = slots.length
 
   const [photos, setPhotos] = useState<Array<string | null>>(() =>
     slots.map(() => null),
+  )
+  /* Posisi fokus foto di dalam slot: -1 (kiri/atas) sampai 1 (kanan/bawah).
+   * Disimpan di state halaman karena hanya perlu hidup selama sesi booth dan
+   * dipakai untuk preview, unduh per slot, GIF, serta strip final. */
+  const [photoPans, setPhotoPans] = useState<Array<{ x: number; y: number }>>(
+    () => slots.map(() => ({ x: 0, y: 0 })),
   )
   const [isMirrored, setIsMirrored] = useState(false)
   const [filter, setFilter] = useState("none")
@@ -377,6 +414,7 @@ export function BoothClient({
   const [isPreviewOpen, setIsPreviewOpen] = useState(false)
   const [isPrintOpen, setIsPrintOpen] = useState(false)
   const [isComposing, setIsComposing] = useState(false)
+  const [isDeveloping, setIsDeveloping] = useState(false)
   const [downloadingSlot, setDownloadingSlot] = useState<number | null>(null)
 
   const [gifProgress, setGifProgress] = useState({
@@ -417,6 +455,16 @@ export function BoothClient({
   const hasShownTestimoniRef = useRef(false)
   const toastIdRef = useRef(0)
   const photosRef = useRef<Array<string | null>>(photos)
+  const panDragRef = useRef<{
+    index: number
+    pointerId: number
+    startX: number
+    startY: number
+    panX: number
+    panY: number
+    moved: boolean
+  } | null>(null)
+  const panMovedRef = useRef(false)
   const fileInputRef = useRef<HTMLInputElement | null>(null)
   const pendingFileRef = useRef<File | null>(null)
   const isAutoCapturingRef = useRef(false)
@@ -507,6 +555,62 @@ export function BoothClient({
     setToast(null)
   }, [])
 
+  const applyDecorations = useCallback(
+    async (base: string): Promise<string> => {
+      if (overlays.length === 0 && stripFilter === "none") return base
+      return composeDecoratedStrip(base, overlays, stripFilter)
+    },
+    [overlays, stripFilter],
+  )
+
+  const handleFrameSelect = useCallback(
+    (next: BoothFrameOption) => {
+      if (isCapturing || isAutoCapturingRef.current) {
+        showToast("Tunggu sebentar, sesi foto sedang berjalan.", "warning")
+        return
+      }
+      setIsFramePickerOpen(false)
+      if (next.id === frame.id) return
+
+      const keepsPhotos = next.slots.length === photos.length
+      const hasPhotos = keepsPhotos && photos.some(Boolean)
+
+      setFrame(next)
+      if (!keepsPhotos) {
+        setPhotos(next.slots.map(() => null))
+        setPhotoPans(next.slots.map(() => ({ x: 0, y: 0 })))
+      }
+      setRevealedSlot(null)
+      setRetakeIndex(null)
+      setIsPreviewOpen(false)
+      setPreviewImage(null)
+      setBaseStripImage(null)
+      setOverlays([])
+      setStripFilter("none")
+
+      try {
+        const params = new URLSearchParams(window.location.search)
+        params.set("frame_id", String(next.id))
+        window.history.replaceState(
+          null,
+          "",
+          `${window.location.pathname}?${params.toString()}`,
+        )
+      } catch {
+        /* URL tidak bisa diubah; sesi booth tetap berjalan */
+      }
+
+      showToast(
+        hasPhotos
+          ? `Frame diganti ke ${next.name}. Foto kamu tetap di slot yang sama.`
+          : `Frame diganti ke ${next.name}.`,
+        "success",
+        3200,
+      )
+    },
+    [frame.id, isCapturing, photos, showToast],
+  )
+
   const scale = useMemo(
     () => Math.min(PANEL_WIDTH / frame.width, PANEL_MAX_HEIGHT / frame.height),
     [frame.height, frame.width],
@@ -516,6 +620,7 @@ export function BoothClient({
 
   const takenCount = photos.filter(Boolean).length
   const allPhotosTaken = takenCount === totalSlots
+  const nextEmptySlot = photos.findIndex((photo) => !photo)
   const showFlashToggle =
     facingMode === "user" || (isMobile && facingMode === "environment")
   /* Flash hanya berlaku saat tombolnya tampil: di Laravel, menyembunyikan tombol
@@ -707,6 +812,7 @@ export function BoothClient({
         next[target] = dataUrl
         return next
       })
+      setPhotoPanAt(target, 0, 0)
       setIsCapturing(false)
       setCountdownDisplay(null)
     },
@@ -815,12 +921,24 @@ export function BoothClient({
     showToast("Auto selesai.", "success", 3000)
   }
 
+  function setPhotoPanAt(index: number, x: number, y: number) {
+    setPhotoPans((previous) => {
+      const next = [...previous]
+      next[index] = {
+        x: Math.min(1, Math.max(-1, x)),
+        y: Math.min(1, Math.max(-1, y)),
+      }
+      return next
+    })
+  }
+
   function clearPhotoSlot(index: number) {
     setPhotos((previous) => {
       const next = [...previous]
       next[index] = null
       return next
     })
+    setPhotoPanAt(index, 0, 0)
   }
 
   function setPhotoAt(index: number, dataUrl: string) {
@@ -829,6 +947,7 @@ export function BoothClient({
       next[index] = dataUrl
       return next
     })
+    setPhotoPanAt(index, 0, 0)
   }
 
   function resetPhotos() {
@@ -839,8 +958,12 @@ export function BoothClient({
     setIsCapturing(false)
     setCountdownDisplay(null)
     setPhotos(slots.map(() => null))
+    setPhotoPans(slots.map(() => ({ x: 0, y: 0 })))
     setPreviewImage(null)
     setIsPreviewOpen(false)
+    setBaseStripImage(null)
+    setOverlays([])
+    setStripFilter("none")
   }
 
   /* --- Upload & crop ----------------------------------------------------- */
@@ -917,11 +1040,14 @@ export function BoothClient({
       }
 
       // Potong dengan mode cover persis seperti yang tampil di slot.
+      const pan = photoPans[index] ?? { x: 0, y: 0 }
       const { sx, sy, sw, sh } = getCoverSourceRect(
         sourceWidth,
         sourceHeight,
         slot.w,
         slot.h,
+        pan.x,
+        pan.y,
       )
 
       let outputWidth = Math.max(1, Math.round(sw))
@@ -1029,6 +1155,7 @@ export function BoothClient({
         height: frame.height,
         slots,
         photos: photoImages,
+        photosPan: photoPans,
         overlay,
       })
 
@@ -1064,24 +1191,30 @@ export function BoothClient({
 
       return output.toDataURL("image/png", quality)
     },
-    [frame.height, frame.imageUrl, frame.width, photos, slots],
+    [frame.height, frame.imageUrl, frame.width, photoPans, photos, slots],
   )
 
   async function openPreviewModal() {
     if (isComposing) return
     setIsComposing(true)
+    setIsDeveloping(true)
     try {
-      const image = await buildStripDataUrl(1.0)
+      /* Animasi photobox diberi durasi minimum agar tidak sekadar berkedip
+       * saat komposit selesai dalam beberapa milidetik. */
+      const [image] = await Promise.all([buildStripDataUrl(1.0), sleep(1500)])
       if (!image) {
         showToast("Belum ada foto untuk dipreview.", "error")
         return
       }
-      setPreviewImage(image)
+      setBaseStripImage(image)
+      setPreviewImage(await applyDecorations(image))
+      setIsDeveloping(false)
       setIsPreviewOpen(true)
     } catch {
       showToast("Preview gagal dimuat. Coba lagi.", "error")
     } finally {
       setIsComposing(false)
+      setIsDeveloping(false)
     }
   }
 
@@ -1090,11 +1223,13 @@ export function BoothClient({
     showToast("Menyiapkan PNG…", "info", 3000)
     setIsComposing(true)
     try {
-      const image = await buildStripDataUrl(0.9)
-      if (!image) {
+      const base = await buildStripDataUrl(0.9)
+      if (!base) {
         showToast("Tidak ada foto yang siap diunduh", "error")
         return
       }
+      const image = await applyDecorations(base)
+      setBaseStripImage(base)
       setPreviewImage(image)
       triggerDownload(image, "Panoricam-strip.png")
       showToast("PNG tersimpan.", "success", 2000)
@@ -1112,12 +1247,26 @@ export function BoothClient({
     setIsPreviewOpen(false)
   }
 
+  function handleEditorApply(result: {
+    image: string
+    overlays: StripOverlay[]
+    filter: StripFilterValue
+  }) {
+    setOverlays(result.overlays)
+    setStripFilter(result.filter)
+    setPreviewImage(result.image)
+    setIsEditorOpen(false)
+  }
+
   /* --- GIF --------------------------------------------------------------- */
 
   const createGifBlob = useCallback(async (): Promise<Blob> => {
-    const availablePhotos = photos.filter(
-      (photo): photo is string => typeof photo === "string",
-    )
+    const availablePhotos = photos
+      .map((photo, index) => ({ photo, index }))
+      .filter(
+        (entry): entry is { photo: string; index: number } =>
+          typeof entry.photo === "string",
+      )
 
     if (availablePhotos.length === 0) {
       throw new Error("Tidak ada foto untuk dibuat GIF")
@@ -1161,7 +1310,7 @@ export function BoothClient({
         }
       }
 
-      availablePhotos.forEach((photo) => {
+      availablePhotos.forEach(({ photo, index: photoIndex }) => {
         if (typeof window === "undefined") return
         const image = new window.Image()
         image.crossOrigin = "anonymous"
@@ -1178,11 +1327,14 @@ export function BoothClient({
             const sourceWidth = image.naturalWidth || image.width
             const sourceHeight = image.naturalHeight || image.height
             if (sourceWidth > 0 && sourceHeight > 0) {
+              const pan = photoPans[photoIndex] ?? { x: 0, y: 0 }
               const { sx, sy, sw, sh } = getCoverSourceRect(
                 sourceWidth,
                 sourceHeight,
                 gifWidth,
                 gifHeight,
+                pan.x,
+                pan.y,
               )
               ctx.drawImage(image, sx, sy, sw, sh, 0, 0, gifWidth, gifHeight)
             }
@@ -1200,7 +1352,7 @@ export function BoothClient({
         image.src = photo
       })
     })
-  }, [photos, slots])
+  }, [photoPans, photos, slots])
 
   async function handleCreateGif() {
     setIsGifLoading(true)
@@ -1513,10 +1665,10 @@ export function BoothClient({
           <Link
             href="/frame"
             aria-label="Kembali pilih frame"
-            className={`inline-flex h-11 items-center gap-1.5 rounded-[2px] px-2 text-sm font-semibold text-[#7A3E32] transition hover:bg-[#BF3131]/8 hover:text-[#2A0A0A] sm:px-3 ${FOCUS_RING}`}
+            className={`inline-flex h-11 shrink-0 items-center gap-1.5 rounded-[2px] px-2 text-sm font-semibold text-[#7A3E32] transition hover:bg-[#BF3131]/8 hover:text-[#2A0A0A] sm:px-3 ${FOCUS_RING}`}
           >
             <Icon name="back" />
-            <span className="hidden sm:inline">Ganti frame</span>
+            <span className="hidden sm:inline">Kembali</span>
           </Link>
 
           <div className="ml-1 min-w-0 flex-1">
@@ -1530,9 +1682,23 @@ export function BoothClient({
 
           <button
             type="button"
+            aria-label={`Ganti frame, sekarang ${frame.name}`}
+            onClick={() => setIsFramePickerOpen(true)}
+            className={`inline-flex h-11 shrink-0 items-center gap-1.5 rounded-[2px] border border-[#BF3131]/30 bg-[#FFFBF3]/70 px-2.5 text-[11px] font-semibold text-[#7A3E32] transition hover:border-[#BF3131]/60 hover:bg-[#FFFBF3] hover:text-[#2A0A0A] sm:px-3 sm:text-sm ${FOCUS_RING}`}
+          >
+            <Icon name="frame" className="h-4 w-4 shrink-0 text-[#BF3131]" />
+            Ganti frame
+            <Icon
+              name="chevron"
+              className="h-3.5 w-3.5 shrink-0 text-[#BF3131]/60"
+            />
+          </button>
+
+          <button
+            type="button"
             aria-label="Buka panduan"
             onClick={() => setIsWelcomeOpen(true)}
-            className={`inline-flex h-11 items-center gap-1.5 rounded-[2px] px-2.5 text-sm font-semibold text-[#7A3E32] transition hover:bg-[#BF3131]/8 hover:text-[#2A0A0A] ${FOCUS_RING}`}
+            className={`inline-flex h-11 shrink-0 items-center gap-1.5 rounded-[2px] px-2.5 text-sm font-semibold text-[#7A3E32] transition hover:bg-[#BF3131]/8 hover:text-[#2A0A0A] ${FOCUS_RING}`}
           >
             <Icon name="help" />
             <span className="hidden sm:inline">Panduan</span>
@@ -1639,12 +1805,12 @@ export function BoothClient({
                 </div>
               </div>
 
-              <div className="flex flex-wrap items-center gap-1.5 border-t border-dashed border-[#BF3131]/25 pt-2.5">
+              <div className="flex flex-nowrap items-center gap-1.5 overflow-x-auto border-t border-dashed border-[#BF3131]/25 pb-1 pt-2.5 [scrollbar-width:none] sm:flex-wrap sm:overflow-visible sm:pb-0">
                 <button
                   type="button"
                   aria-pressed={isMirrored}
                   onClick={() => setIsMirrored((mirrored) => !mirrored)}
-                  className={`inline-flex min-h-11 items-center gap-1.5 rounded-[2px] border px-2.5 py-1.5 text-xs font-semibold transition ${
+                  className={`inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-[2px] border px-2.5 py-1.5 text-xs font-semibold transition ${
                     isMirrored
                       ? "border-[#BF3131] bg-[#BF3131]/10 text-[#BF3131]"
                       : "border-transparent text-[#7A3E32] hover:bg-[#BF3131]/8"
@@ -1665,7 +1831,7 @@ export function BoothClient({
                       (currentIndex + 1) % COUNTDOWN_OPTIONS.length
                     setCountdownSetting(COUNTDOWN_OPTIONS[nextIndex])
                   }}
-                  className={`inline-flex min-h-11 items-center gap-1.5 rounded-[2px] border px-2.5 py-1.5 text-xs font-semibold tabular-nums transition ${
+                  className={`inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-[2px] border px-2.5 py-1.5 text-xs font-semibold tabular-nums transition ${
                     countdownSetting !== 0
                       ? "border-[#BF3131] bg-[#BF3131]/10 text-[#BF3131]"
                       : "border-transparent text-[#7A3E32] hover:bg-[#BF3131]/8"
@@ -1682,7 +1848,7 @@ export function BoothClient({
                     type="button"
                     aria-pressed={flashEnabled}
                     onClick={() => setIsFlashEnabled((enabled) => !enabled)}
-                    className={`inline-flex min-h-11 items-center gap-1.5 rounded-[2px] border px-2.5 py-1.5 text-xs font-semibold transition ${
+                    className={`inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-[2px] border px-2.5 py-1.5 text-xs font-semibold transition ${
                       flashEnabled
                         ? "border-[#BF3131] bg-[#BF3131]/10 text-[#BF3131]"
                         : "border-transparent text-[#7A3E32] hover:bg-[#BF3131]/8"
@@ -1697,7 +1863,7 @@ export function BoothClient({
                   type="button"
                   aria-pressed={isAutoCaptureEnabled}
                   onClick={() => setIsAutoCaptureEnabled((enabled) => !enabled)}
-                  className={`inline-flex min-h-11 items-center gap-1.5 rounded-[2px] border px-2.5 py-1.5 text-xs font-semibold transition ${
+                  className={`inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-[2px] border px-2.5 py-1.5 text-xs font-semibold transition ${
                     isAutoCaptureEnabled
                       ? "border-[#BF3131] bg-[#BF3131]/10 text-[#BF3131]"
                       : "border-transparent text-[#7A3E32] hover:bg-[#BF3131]/8"
@@ -1715,7 +1881,7 @@ export function BoothClient({
                         facingMode === "user" ? "environment" : "user",
                       )
                     }}
-                    className={`inline-flex min-h-11 items-center gap-1.5 rounded-[2px] border border-transparent px-2.5 py-1.5 text-xs font-semibold text-[#7A3E32] transition hover:bg-[#BF3131]/8 ${FOCUS_RING}`}
+                    className={`inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-[2px] border border-transparent px-2.5 py-1.5 text-xs font-semibold text-[#7A3E32] transition hover:bg-[#BF3131]/8 ${FOCUS_RING}`}
                   >
                     <Icon name="camera" className="h-4 w-4" />
                     Balik kamera
@@ -1779,13 +1945,13 @@ export function BoothClient({
                 : isAutoCaptureEnabled
                   ? "Auto aktif: foto diambil berurutan sampai semua slot terisi."
                   : takenCount === 0
-                    ? `Tekan Ambil foto untuk mulai. Kamu butuh ${totalSlots} foto.`
-                    : `Sisa ${totalSlots - takenCount} foto. Ketuk foto di strip untuk ganti.`}
+                    ? `Tekan Ambil foto untuk mulai. Sesi ini butuh ${totalSlots} jepretan.`
+                    : `Sisa ${totalSlots - takenCount} foto · lanjut slot ${nextEmptySlot + 1}. Ketuk foto di strip untuk menggantinya.`}
             </p>
           </section>
 
           <aside aria-label="Strip foto" className="lg:sticky lg:top-24">
-            <div className="relative border border-[#BF3131]/25 bg-[#FFFBF3] p-4 shadow-[6px_6px_0_rgba(191,49,49,0.08)] sm:p-5">
+            <div className="booth-tape relative mt-2 border border-[#BF3131]/25 bg-[#FFFBF3] p-4 shadow-[6px_6px_0_rgba(191,49,49,0.08)] sm:p-5 lg:mt-0">
               <span
                 aria-hidden="true"
                 className="absolute left-2 top-2 h-3 w-3 border-l border-t border-[#BF3131]/40"
@@ -1803,12 +1969,19 @@ export function BoothClient({
                 className="absolute bottom-2 right-2 h-3 w-3 border-b border-r border-[#BF3131]/40"
               />
 
-              <div className="flex items-baseline justify-between gap-3">
-                <h2 className="text-[11px] font-bold uppercase tracking-[0.18em] text-[#2A0A0A]">
-                  Strip kamu
-                </h2>
-                <span className="text-xs font-semibold tabular-nums text-[#7A5A50]">
-                  {takenCount} / {totalSlots}
+              <div className="flex items-start justify-between gap-3 border-b border-dashed border-[#BF3131]/25 pb-3">
+                <div className="min-w-0">
+                  <h2 className="text-[11px] font-bold uppercase tracking-[0.18em] text-[#2A0A0A]">
+                    Strip kamu
+                  </h2>
+                  <p className="mt-1 text-[9px] font-semibold uppercase tracking-[0.16em] text-[#7A5A50]">
+                    {frame.isFree ? "Gratis" : "Premium"} · {totalSlots} foto ·
+                    siap cetak
+                  </p>
+                </div>
+                <span className="shrink-0 rounded-[2px] bg-[#BF3131] px-2 py-1 text-[10px] font-bold tabular-nums text-[#FEF3E2]">
+                  {String(takenCount).padStart(2, "0")}/
+                  {String(totalSlots).padStart(2, "0")}
                 </span>
               </div>
               <p className="sr-only" aria-live="polite">
@@ -1860,15 +2033,81 @@ export function BoothClient({
                         transformOrigin: "center",
                       }
                       const photo = photos[index]
+                      const pan = photoPans[index] ?? { x: 0, y: 0 }
                       return (
                         <div
                           key={`slot-${index}`}
-                          className="absolute overflow-hidden"
+                          className={`absolute overflow-hidden ${
+                            photo ? "cursor-move touch-none select-none" : ""
+                          }`}
                           style={slotStyle}
                           data-photo-index={index}
                           data-has-photo={photo ? "true" : "false"}
+                          title={
+                            photo
+                              ? `Geser foto slot ${index + 1} untuk mengatur posisi · klik dua kali untuk ke tengah`
+                              : undefined
+                          }
+                          onDoubleClick={() => setPhotoPanAt(index, 0, 0)}
+                          onPointerDown={(event) => {
+                            if (!photo || isCapturing) return
+                            if (
+                              (event.target as HTMLElement).closest("button")
+                            ) {
+                              return
+                            }
+                            panMovedRef.current = false
+                            panDragRef.current = {
+                              index,
+                              pointerId: event.pointerId,
+                              startX: event.clientX,
+                              startY: event.clientY,
+                              panX: pan.x,
+                              panY: pan.y,
+                              moved: false,
+                            }
+                            event.currentTarget.setPointerCapture(
+                              event.pointerId,
+                            )
+                          }}
+                          onPointerMove={(event) => {
+                            const drag = panDragRef.current
+                            if (
+                              !drag ||
+                              drag.index !== index ||
+                              drag.pointerId !== event.pointerId
+                            ) {
+                              return
+                            }
+                            const dx = event.clientX - drag.startX
+                            const dy = event.clientY - drag.startY
+                            if (
+                              !drag.moved &&
+                              Math.abs(dx) + Math.abs(dy) < 3
+                            ) {
+                              return
+                            }
+                            drag.moved = true
+                            panMovedRef.current = true
+                            const rect = event.currentTarget.getBoundingClientRect()
+                            setPhotoPanAt(
+                              index,
+                              drag.panX + (dx / Math.max(1, rect.width)) * 2,
+                              drag.panY + (dy / Math.max(1, rect.height)) * 2,
+                            )
+                          }}
+                          onPointerUp={() => {
+                            panDragRef.current = null
+                          }}
+                          onPointerCancel={() => {
+                            panDragRef.current = null
+                          }}
                           onClick={() => {
                             if (!photo || isCapturing) return
+                            if (panMovedRef.current) {
+                              panMovedRef.current = false
+                              return
+                            }
                             setRevealedSlot((current) =>
                               current === index ? null : index,
                             )
@@ -1880,6 +2119,12 @@ export function BoothClient({
                                 className="booth-photo h-full w-full bg-[#FEF3E2] object-cover"
                                 src={photo}
                                 alt={`Foto slot ${index + 1}`}
+                                style={{
+                                  objectPosition: getCoverObjectPosition(
+                                    pan.x,
+                                    pan.y,
+                                  ),
+                                }}
                               />
                             ) : null}
                             {photo ? (
@@ -1954,6 +2199,24 @@ export function BoothClient({
                 </div>
               </div>
 
+              <div
+                aria-hidden="true"
+                className="mx-auto mt-3 flex max-w-[240px] items-center gap-1.5"
+              >
+                {slots.map((_, index) => (
+                  <span
+                    key={`tick-${index}`}
+                    className={`h-1.5 flex-1 rounded-full transition-colors duration-300 ${
+                      photos[index]
+                        ? "bg-[#BF3131]"
+                        : index === nextEmptySlot
+                          ? "bg-[#BF3131]/35"
+                          : "bg-[#BF3131]/12"
+                    }`}
+                  />
+                ))}
+              </div>
+
               {takenCount > 0 ? (
                 <div className="mt-3 border border-dashed border-[#BF3131]/25 bg-[#FEF3E2]/50 p-2.5">
                   <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-[#7A5A50]">
@@ -1984,7 +2247,7 @@ export function BoothClient({
 
               <p className="mt-3 text-center text-[10px] font-semibold uppercase tracking-[0.14em] text-[#7A5A50]">
                 {takenCount > 0
-                  ? "Ketuk foto untuk ganti atau atur potongan"
+                  ? "Geser foto untuk atur posisi · ketuk untuk ganti atau crop"
                   : "Slot kosong menunggu fotomu"}
               </p>
 
@@ -2149,7 +2412,7 @@ export function BoothClient({
         </div>
       ) : null}
 
-      {isPreviewOpen ? (
+      {isPreviewOpen && !isEditorOpen ? (
         <div
           className={MODAL_OVERLAY}
           role="dialog"
@@ -2173,7 +2436,8 @@ export function BoothClient({
               Strip kamu siap.
             </h2>
             <p className="mt-1 text-xs text-[#7A5A50]">
-              PNG resolusi tinggi · unduh strip atau per slot
+              PNG resolusi tinggi · edit nama, sticker, dan filter dulu · unduh
+              strip atau per slot
               {frame.isFree ? " · GIF bisa dibuat di sini" : ""}.
             </p>
 
@@ -2206,6 +2470,34 @@ export function BoothClient({
             </div>
 
             <div className="mt-5 space-y-2">
+              {baseStripImage ? (
+                <button
+                  type="button"
+                  id="modalEditButton"
+                  onClick={() => setIsEditorOpen(true)}
+                  className={`flex w-full items-center gap-3 rounded-[2px] border border-dashed border-[#BF3131]/45 bg-[#FEF3E2]/70 p-3 text-left transition duration-200 hover:-translate-y-0.5 hover:border-[#BF3131] hover:bg-[#FEF3E2] hover:shadow-[4px_4px_0_rgba(191,49,49,0.14)] ${FOCUS_RING}`}
+                >
+                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[2px] bg-[#BF3131]/10 text-[#BF3131]">
+                    <Icon name="sparkle" className="h-5 w-5" />
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block text-sm font-bold text-[#2A0A0A]">
+                      Edit strip dulu
+                    </span>
+                    <span className="mt-0.5 block text-[11px] leading-relaxed text-[#7A5A50]">
+                      Nama, tanggal, sticker, dan filter. Hasil edit ikut ke PNG,
+                      email, dan cetak.
+                    </span>
+                  </span>
+                  <span
+                    aria-hidden="true"
+                    className="shrink-0 text-lg text-[#BF3131]"
+                  >
+                    →
+                  </span>
+                </button>
+              ) : null}
+
               <p className="flex items-center justify-center gap-2 border border-dashed border-[#BF3131]/30 bg-[#FEF3E2]/60 px-3 py-2 text-center text-xs font-semibold leading-relaxed text-[#2A0A0A]">
                 <Icon
                   name="sparkle"
@@ -2736,6 +3028,8 @@ export function BoothClient({
 
       {crop ? <CropModal request={crop} onClose={() => setCrop(null)} /> : null}
 
+      {isDeveloping ? <BoothDevelopOverlay /> : null}
+
       {blocked ? (
         <div
           id="activeSessionAlert"
@@ -2805,6 +3099,26 @@ export function BoothClient({
             </div>
           </div>
         </div>
+      ) : null}
+
+      {isFramePickerOpen ? (
+        <FramePickerModal
+          frames={frames}
+          currentFrameId={frame.id}
+          onSelect={handleFrameSelect}
+          onClose={() => setIsFramePickerOpen(false)}
+        />
+      ) : null}
+
+      {isEditorOpen && baseStripImage ? (
+        <StripEditor
+          baseImage={baseStripImage}
+          stickers={stickers}
+          initialOverlays={overlays}
+          initialFilter={stripFilter}
+          onClose={() => setIsEditorOpen(false)}
+          onApply={handleEditorApply}
+        />
       ) : null}
 
       {isWelcomeOpen ? <WelcomeModal onClose={closeWelcome} /> : null}
