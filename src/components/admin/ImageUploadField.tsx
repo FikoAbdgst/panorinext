@@ -1,13 +1,23 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 
+import { FrameImageEditor } from "@/components/admin/frames/FrameImageEditor";
 import { removeStickerBackground } from "@/lib/stickers/remove-background";
 import { createClient } from "@/lib/supabase/client";
 
 type UploadTarget = { path: string; token: string } | { error: string };
 
 const MAX_BYTES = 5 * 1024 * 1024;
+
+/** Papan catur agar hasil PNG transparan terlihat jelas di pratinjau. */
+const TRANSPARENCY_STYLE: CSSProperties = {
+  backgroundColor: "#ffffff",
+  backgroundImage:
+    "linear-gradient(45deg, #e5e5e5 25%, transparent 25%), linear-gradient(-45deg, #e5e5e5 25%, transparent 25%), linear-gradient(45deg, transparent 75%, #e5e5e5 75%), linear-gradient(-45deg, transparent 75%, #e5e5e5 75%)",
+  backgroundSize: "10px 10px",
+  backgroundPosition: "0 0, 0 5px, 5px -5px, -5px 0",
+};
 
 /**
  * Unggah gambar lewat signed upload URL (server action) lalu simpan path-nya
@@ -30,7 +40,7 @@ export function ImageUploadField({
   initialPath?: string | null;
   initialUrl?: string | null;
   requestUpload: () => Promise<UploadTarget>;
-  /** Hapus latar polos otomatis sebelum mengunggah (khusus sticker). */
+  /** Buka editor transparansi gambar (khusus sticker). */
   removeBackground?: boolean;
 }) {
   const [path, setPath] = useState(initialPath ?? "");
@@ -38,13 +48,63 @@ export function ImageUploadField({
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
   const [isUploading, setIsUploading] = useState(false);
-  const [shouldRemoveBackground, setShouldRemoveBackground] = useState(true);
+  const [isEditorOpen, setIsEditorOpen] = useState(false);
+  const [editorImageUrl, setEditorImageUrl] = useState<string | null>(null);
   const objectUrlRef = useRef<string | null>(null);
+  const editorObjectUrlRef = useRef<string | null>(null);
 
   const releasePreview = () => {
     if (objectUrlRef.current) {
       URL.revokeObjectURL(objectUrlRef.current);
       objectUrlRef.current = null;
+    }
+  };
+
+  const releaseEditorImage = () => {
+    if (editorObjectUrlRef.current) {
+      URL.revokeObjectURL(editorObjectUrlRef.current);
+      editorObjectUrlRef.current = null;
+    }
+    setEditorImageUrl(null);
+  };
+
+  useEffect(() => {
+    return () => {
+      if (objectUrlRef.current) URL.revokeObjectURL(objectUrlRef.current);
+      if (editorObjectUrlRef.current) {
+        URL.revokeObjectURL(editorObjectUrlRef.current);
+      }
+    };
+  }, []);
+
+  const uploadImage = async (upload: Blob, contentType: string) => {
+    setIsUploading(true);
+    try {
+      const target = await requestUpload();
+      if ("error" in target) {
+        throw new Error(target.error);
+      }
+
+      const supabase = createClient();
+      const { error: uploadError } = await supabase.storage
+        .from(bucket)
+        .uploadToSignedUrl(target.path, target.token, upload, {
+          contentType,
+        });
+
+      if (uploadError) {
+        throw new Error(`Gagal mengunggah gambar: ${uploadError.message}`);
+      }
+
+      releasePreview();
+      const objectUrl = URL.createObjectURL(upload);
+      objectUrlRef.current = objectUrl;
+      setPreviewUrl(objectUrl);
+      setPath(target.path);
+      setError(null);
+      setInfo("Gambar sticker berhasil diunggah.");
+    } finally {
+      setIsUploading(false);
     }
   };
 
@@ -62,51 +122,42 @@ export function ImageUploadField({
       return;
     }
 
-    setIsUploading(true);
+    if (removeBackground) {
+      releaseEditorImage();
+      const objectUrl = URL.createObjectURL(file);
+      editorObjectUrlRef.current = objectUrl;
+      setEditorImageUrl(objectUrl);
+      setIsEditorOpen(true);
+      return;
+    }
+
     try {
-      let upload: Blob = file
-      let contentType = file.type || "image/png"
+      await uploadImage(file, file.type || "image/png");
+    } catch (uploadError) {
+      setError(
+        uploadError instanceof Error
+          ? uploadError.message
+          : "Gagal mengunggah gambar.",
+      );
+    }
+  };
 
-      if (removeBackground && shouldRemoveBackground) {
-        try {
-          upload = await removeStickerBackground(file)
-          contentType = "image/png"
-          setInfo("Latar polos dihapus otomatis.")
-        } catch {
-          // Biarkan gambar asli terunggah bila pemrosesan gagal.
-          upload = file
-          contentType = file.type || "image/png"
-          setInfo("Latar gagal dihapus otomatis, gambar diunggah apa adanya.")
-        }
-      }
+  const closeEditor = () => {
+    if (isUploading) return;
+    setIsEditorOpen(false);
+    releaseEditorImage();
+  };
 
-      const target = await requestUpload();
-      if ("error" in target) {
-        setError(target.error);
-        return;
-      }
-
-      const supabase = createClient();
-      const { error: uploadError } = await supabase.storage
-        .from(bucket)
-        .uploadToSignedUrl(target.path, target.token, upload, {
-          contentType,
-        });
-
-      if (uploadError) {
-        setError(`Gagal mengunggah gambar: ${uploadError.message}`);
-        return;
-      }
-
-      releasePreview();
-      const objectUrl = URL.createObjectURL(upload);
-      objectUrlRef.current = objectUrl;
-      setPreviewUrl(objectUrl);
-      setPath(target.path);
-    } catch {
-      setError("Gagal mengunggah gambar. Coba lagi.");
-    } finally {
-      setIsUploading(false);
+  const applyEditedImage = async ({ blob }: { blob: Blob }) => {
+    try {
+      await uploadImage(blob, "image/png");
+    } catch (uploadError) {
+      const message =
+        uploadError instanceof Error
+          ? uploadError.message
+          : "Gagal mengunggah gambar.";
+      setError(message);
+      throw new Error(message);
     }
   };
 
@@ -115,13 +166,16 @@ export function ImageUploadField({
       <span className="font-medium text-neutral-700">{label}</span>
       <input type="hidden" name={name} value={path} />
       <div className="flex items-start gap-3">
-        <span className="flex h-20 w-20 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-dashed border-neutral-300 bg-neutral-50">
+        <span
+          className="flex h-20 w-20 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-dashed border-neutral-300 bg-neutral-50"
+          style={removeBackground ? TRANSPARENCY_STYLE : undefined}
+        >
           {previewUrl ? (
             // eslint-disable-next-line @next/next/no-img-element
             <img
               src={previewUrl}
               alt="Pratinjau gambar"
-              className="h-full w-full object-cover"
+              className="h-full w-full object-contain"
             />
           ) : (
             <span className="px-2 text-center text-[10px] leading-tight text-neutral-400">
@@ -143,20 +197,6 @@ export function ImageUploadField({
             className="block w-full text-xs text-neutral-600 file:mr-3 file:rounded-lg file:border-0 file:bg-[#BF3131] file:px-3 file:py-1.5 file:text-xs file:font-medium file:text-white hover:file:bg-[#a52929]"
           />
 
-          {removeBackground ? (
-            <label className="flex items-center gap-2 text-[11px] text-neutral-600">
-              <input
-                type="checkbox"
-                checked={shouldRemoveBackground}
-                onChange={(event) =>
-                  setShouldRemoveBackground(event.target.checked)
-                }
-                className="h-3.5 w-3.5 accent-[#BF3131]"
-              />
-              Hapus latar polos otomatis (hasil PNG transparan)
-            </label>
-          ) : null}
-
           {previewUrl ? (
             <button
               type="button"
@@ -175,9 +215,7 @@ export function ImageUploadField({
 
           {isUploading ? (
             <span className="text-[11px] text-neutral-500">
-              {removeBackground && shouldRemoveBackground
-                ? "Menghapus latar & mengunggah…"
-                : "Mengunggah…"}
+              Mengunggah…
             </span>
           ) : null}
           {info ? (
@@ -191,6 +229,16 @@ export function ImageUploadField({
           ) : null}
         </div>
       </div>
+      {removeBackground ? (
+        <FrameImageEditor
+          open={isEditorOpen}
+          imageUrl={editorImageUrl}
+          autoRemoveBackground={removeStickerBackground}
+          applyLabel="Simpan sticker"
+          onClose={closeEditor}
+          onApply={applyEditedImage}
+        />
+      ) : null}
     </div>
   );
 }

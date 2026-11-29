@@ -1342,12 +1342,13 @@ function BoothSession({
       const image = await applyDecorations(base)
       setBaseStripImage(base)
       setPreviewImage(image)
-      /* Animasi photobox menampilkan hasil komposit final yang benar-benar
-       * disimpan. Setelah gambar siap, beri waktu minimum agar pengguna
-       * sempat melihat strip tersebut keluar dari mesin. */
+      /* Animasi photobox baru mulai setelah komposit final siap, jadi yang
+       * keluar dari celah mesin langsung frame jadi. Beri waktu minimum agar
+       * strip (900ms) sempat keluar penuh dan berhenti sejenak sebelum
+       * pratinjau terbuka. */
       setDevelopImage(image)
       const elapsed = Date.now() - startedAt
-      await sleep(Math.max(1100, 1500 - elapsed))
+      await sleep(Math.max(1250, 1600 - elapsed))
       setIsPreviewOpen(true)
     } catch {
       showToast("Preview gagal dimuat. Coba lagi.", "error")

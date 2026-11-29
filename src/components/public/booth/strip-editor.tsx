@@ -40,8 +40,19 @@ const CHIP_IDLE =
 
 type EditorTab = "teks" | "sticker"
 
+const MIN_SIZE = 0.02
+const MAX_SIZE = 0.6
+
 function clamp01(value: number): number {
   return Math.min(1, Math.max(0, value))
+}
+
+function clampSize(value: number): number {
+  return Math.min(MAX_SIZE, Math.max(MIN_SIZE, value))
+}
+
+function normalizeRotation(value: number): number {
+  return (((Math.round(value) + 180) % 360) + 360) % 360 - 180
 }
 
 function layerLabel(overlay: StripOverlay): string {
@@ -84,7 +95,6 @@ export function StripEditor({
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [tab, setTab] = useState<EditorTab>("teks")
   const [stickerSearch, setStickerSearch] = useState("")
-  const [stickerCategory, setStickerCategory] = useState("all")
   const [aspectRatio, setAspectRatio] = useState(4 / 5)
   const [stageWidth, setStageWidth] = useState(360)
   const [isSaving, setIsSaving] = useState(false)
@@ -133,27 +143,12 @@ export function StripEditor({
     return () => dragCleanupRef.current?.()
   }, [])
 
-  const stickerCategories = useMemo(() => {
-    const set = new Set<string>()
-    for (const sticker of stickers) {
-      if (sticker.category) set.add(sticker.category)
-    }
-    return [...set].sort((a, b) => a.localeCompare(b))
-  }, [stickers])
-
   const filteredStickers = useMemo(() => {
     const term = stickerSearch.trim().toLowerCase()
-    return stickers.filter((sticker) => {
-      if (term && !sticker.name.toLowerCase().includes(term)) return false
-      if (
-        stickerCategory !== "all" &&
-        (sticker.category ?? "") !== stickerCategory
-      ) {
-        return false
-      }
-      return true
-    })
-  }, [stickers, stickerSearch, stickerCategory])
+    return stickers.filter(
+      (sticker) => !term || sticker.name.toLowerCase().includes(term),
+    )
+  }, [stickers, stickerSearch])
 
   /** Satu tombol menambahkan paket teks bawaan: nama, tanggal, dan tagline. */
   function addTextBundle() {
@@ -194,12 +189,10 @@ export function StripEditor({
       type: "sticker",
       x: 0.5,
       y: 0.5,
-      size: sticker.kind === "image" ? 0.18 : 0.14,
+      size: 0.18,
       rotation: 0,
       stickerId: sticker.id,
-      stickerKind: sticker.kind,
-      glyph: sticker.glyph ?? undefined,
-      imageUrl: sticker.imageUrl ?? undefined,
+      imageUrl: sticker.imageUrl,
       label: sticker.name,
     }
     setOverlays((current) => [...current, overlay])
@@ -216,12 +209,9 @@ export function StripEditor({
     )
   }
 
-  function removeSelected() {
-    if (!selectedId) return
-    setOverlays((current) =>
-      current.filter((overlay) => overlay.id !== selectedId),
-    )
-    setSelectedId(null)
+  function removeOverlay(id: string) {
+    setOverlays((current) => current.filter((overlay) => overlay.id !== id))
+    setSelectedId((current) => (current === id ? null : current))
   }
 
   function duplicateSelected() {
@@ -291,6 +281,107 @@ export function StripEditor({
     dragCleanupRef.current = cleanup
   }
 
+  /** Tarik sudut objek untuk mengubah ukuran tanpa lewat slider. */
+  function startResize(
+    event: React.PointerEvent<HTMLElement>,
+    overlay: StripOverlay,
+  ) {
+    const wrapper = event.currentTarget.parentElement
+    if (!wrapper) return
+    event.preventDefault()
+    event.stopPropagation()
+    setSelectedId(overlay.id)
+
+    const box = wrapper.getBoundingClientRect()
+    if (box.width === 0 || box.height === 0) return
+    const centerX = box.left + box.width / 2
+    const centerY = box.top + box.height / 2
+    const startDistance = Math.hypot(
+      event.clientX - centerX,
+      event.clientY - centerY,
+    )
+    if (startDistance < 4) return
+    const startSize = overlay.size
+
+    dragCleanupRef.current?.()
+
+    const handleMove = (moveEvent: PointerEvent) => {
+      const distance = Math.hypot(
+        moveEvent.clientX - centerX,
+        moveEvent.clientY - centerY,
+      )
+      const size = clampSize((startSize * distance) / startDistance)
+      setOverlays((current) =>
+        current.map((item) =>
+          item.id === overlay.id ? { ...item, size } : item,
+        ),
+      )
+    }
+
+    const cleanup = () => {
+      window.removeEventListener("pointermove", handleMove)
+      window.removeEventListener("pointerup", cleanup)
+      window.removeEventListener("pointercancel", cleanup)
+      dragCleanupRef.current = null
+    }
+
+    window.addEventListener("pointermove", handleMove)
+    window.addEventListener("pointerup", cleanup)
+    window.addEventListener("pointercancel", cleanup)
+    dragCleanupRef.current = cleanup
+  }
+
+  /** Tarik titik di atas objek untuk memutar mengelilingi pusatnya. */
+  function startRotate(
+    event: React.PointerEvent<HTMLElement>,
+    overlay: StripOverlay,
+  ) {
+    const stage = stageRef.current
+    if (!stage) return
+    event.preventDefault()
+    event.stopPropagation()
+    setSelectedId(overlay.id)
+
+    const rect = stage.getBoundingClientRect()
+    if (rect.width === 0 || rect.height === 0) return
+    const centerX = rect.left + overlay.x * rect.width
+    const centerY = rect.top + overlay.y * rect.height
+    const startAngle = Math.atan2(
+      event.clientY - centerY,
+      event.clientX - centerX,
+    )
+    const startRotation = overlay.rotation ?? 0
+
+    dragCleanupRef.current?.()
+
+    const handleMove = (moveEvent: PointerEvent) => {
+      const angle = Math.atan2(
+        moveEvent.clientY - centerY,
+        moveEvent.clientX - centerX,
+      )
+      const rotation = normalizeRotation(
+        startRotation + ((angle - startAngle) * 180) / Math.PI,
+      )
+      setOverlays((current) =>
+        current.map((item) =>
+          item.id === overlay.id ? { ...item, rotation } : item,
+        ),
+      )
+    }
+
+    const cleanup = () => {
+      window.removeEventListener("pointermove", handleMove)
+      window.removeEventListener("pointerup", cleanup)
+      window.removeEventListener("pointercancel", cleanup)
+      dragCleanupRef.current = null
+    }
+
+    window.addEventListener("pointermove", handleMove)
+    window.addEventListener("pointerup", cleanup)
+    window.addEventListener("pointercancel", cleanup)
+    dragCleanupRef.current = cleanup
+  }
+
   async function handleSave() {
     if (isSaving) return
     setIsSaving(true)
@@ -325,7 +416,8 @@ export function StripEditor({
             </h2>
             <p className="mt-0.5 text-xs leading-relaxed text-[#7A5A50]">
               Tambah nama, sticker, dan filter. Geser elemen langsung di strip,
-              lalu simpan untuk kembali ke hasil.
+              tarik sudutnya untuk ukuran, tarik titik atas untuk rotasi, lalu
+              simpan untuk kembali ke hasil.
             </p>
           </div>
           <button
@@ -354,7 +446,7 @@ export function StripEditor({
               <div className="flex justify-center rounded-[3px] border border-[#2A0A0A]/15 bg-[#1B0D0B] p-2 sm:p-3">
                 <div
                   ref={stageRef}
-                  className="relative w-full select-none overflow-hidden rounded-[2px] bg-white"
+                  className="relative w-full select-none overflow-visible rounded-[2px] bg-white"
                   style={{
                     aspectRatio: String(aspectRatio),
                     maxWidth: `calc(52vh * ${aspectRatio})`,
@@ -375,73 +467,87 @@ export function StripEditor({
                       ? "outline outline-2 outline-offset-2 outline-[#BF3131]"
                       : "outline-none"
 
-                    if (overlay.type === "text") {
-                      return (
-                        <button
-                          key={overlay.id}
-                          type="button"
-                          aria-label={`Teks: ${layerLabel(overlay)}`}
-                          onPointerDown={(event) => startDrag(event, overlay)}
-                          className={`absolute max-w-full cursor-grab touch-none whitespace-pre-line text-center active:cursor-grabbing ${outline}`}
-                          style={{
-                            left: `${overlay.x * 100}%`,
-                            top: `${overlay.y * 100}%`,
-                            transform,
-                            color: overlay.color ?? "#FFFFFF",
-                            fontFamily: stripFontFamily(overlay.font),
-                            fontWeight: layerFontWeight(overlay.font),
-                            fontSize: `${overlay.size * stageWidth}px`,
-                            lineHeight: 1.16,
-                            textShadow: "0 2px 6px rgba(0,0,0,0.35)",
-                          }}
-                        >
-                          {overlay.text}
-                        </button>
-                      )
-                    }
-
-                    if (overlay.stickerKind === "image" && overlay.imageUrl) {
-                      return (
-                        <button
-                          key={overlay.id}
-                          type="button"
-                          aria-label={`Sticker: ${layerLabel(overlay)}`}
-                          onPointerDown={(event) => startDrag(event, overlay)}
-                          className={`absolute cursor-grab touch-none active:cursor-grabbing ${outline}`}
-                          style={{
-                            left: `${overlay.x * 100}%`,
-                            top: `${overlay.y * 100}%`,
-                            width: overlay.size * stageWidth,
-                            transform,
-                          }}
-                        >
-                          <img
-                            src={overlay.imageUrl}
-                            alt=""
-                            className="h-auto w-full"
-                            draggable={false}
-                          />
-                        </button>
-                      )
-                    }
-
                     return (
-                      <button
+                      <div
                         key={overlay.id}
-                        type="button"
-                        aria-label={`Sticker: ${layerLabel(overlay)}`}
-                        onPointerDown={(event) => startDrag(event, overlay)}
-                        className={`absolute cursor-grab touch-none leading-none active:cursor-grabbing ${outline}`}
+                        className="absolute"
                         style={{
                           left: `${overlay.x * 100}%`,
                           top: `${overlay.y * 100}%`,
                           transform,
-                          fontSize: `${overlay.size * stageWidth}px`,
-                          textShadow: "0 2px 6px rgba(0,0,0,0.28)",
+                          maxWidth: "100%",
                         }}
                       >
-                        {overlay.glyph}
-                      </button>
+                        {overlay.type === "text" ? (
+                          <button
+                            type="button"
+                            aria-label={`Teks: ${layerLabel(overlay)}`}
+                            onPointerDown={(event) => startDrag(event, overlay)}
+                            className={`block w-full cursor-grab touch-none whitespace-pre-line text-center active:cursor-grabbing ${outline}`}
+                            style={{
+                              color: overlay.color ?? "#FFFFFF",
+                              fontFamily: stripFontFamily(overlay.font),
+                              fontWeight: layerFontWeight(overlay.font),
+                              fontSize: `${overlay.size * stageWidth}px`,
+                              lineHeight: 1.16,
+                              textShadow: "0 2px 6px rgba(0,0,0,0.35)",
+                            }}
+                          >
+                            {overlay.text}
+                          </button>
+                        ) : overlay.imageUrl ? (
+                          <button
+                            type="button"
+                            aria-label={`Sticker: ${layerLabel(overlay)}`}
+                            onPointerDown={(event) => startDrag(event, overlay)}
+                            className={`block cursor-grab touch-none active:cursor-grabbing ${outline}`}
+                            style={{ width: overlay.size * stageWidth }}
+                          >
+                            <img
+                              src={overlay.imageUrl}
+                              alt=""
+                              className="h-auto w-full"
+                              draggable={false}
+                            />
+                          </button>
+                        ) : null}
+
+                        {isSelected ? (
+                          <>
+                            <span
+                              aria-hidden="true"
+                              className="pointer-events-none absolute -top-8 left-1/2 h-3 w-px -translate-x-1/2 bg-[#BF3131]"
+                            />
+                            <span
+                              aria-hidden="true"
+                              title="Tarik untuk memutar"
+                              onPointerDown={(event) =>
+                                startRotate(event, overlay)
+                              }
+                              className="absolute -top-11 left-1/2 flex h-7 w-7 -translate-x-1/2 cursor-grab touch-none items-center justify-center rounded-full border-2 border-[#BF3131] bg-[#FFFBF3] text-[#BF3131] shadow-[0_1px_4px_rgba(42,10,10,0.35)] active:cursor-grabbing"
+                            >
+                              <svg
+                                viewBox="0 0 24 24"
+                                className="h-3.5 w-3.5"
+                                fill="none"
+                                stroke="currentColor"
+                                strokeWidth="2"
+                                strokeLinecap="round"
+                                strokeLinejoin="round"
+                              >
+                                <path d="M20 12a8 8 0 1 1-2.6-5.9" />
+                                <path d="M20 4v4h-4" />
+                              </svg>
+                            </span>
+                            <span
+                              aria-hidden="true"
+                              title="Tarik untuk mengubah ukuran"
+                              onPointerDown={(event) => startResize(event, overlay)}
+                              className="absolute -bottom-2 -right-2 h-5 w-5 cursor-nwse-resize touch-none rounded-full border-2 border-[#BF3131] bg-[#FFFBF3] shadow-[0_1px_4px_rgba(42,10,10,0.35)]"
+                            />
+                          </>
+                        ) : null}
+                      </div>
                     )
                   })}
                 </div>
@@ -468,19 +574,45 @@ export function StripEditor({
 
               {overlays.length > 0 ? (
                 <div className="mt-3 flex flex-wrap gap-1.5 border-t border-dashed border-[#BF3131]/25 pt-3">
-                  {overlays.map((overlay) => (
-                    <button
-                      key={overlay.id}
-                      type="button"
-                      aria-pressed={overlay.id === selectedId}
-                      onClick={() => setSelectedId(overlay.id)}
-                      className={`${CHIP_BASE} max-w-40 ${
-                        overlay.id === selectedId ? CHIP_ACTIVE : CHIP_IDLE
-                      } ${FOCUS_RING}`}
-                    >
-                      <span className="truncate">{layerLabel(overlay)}</span>
-                    </button>
-                  ))}
+                  {overlays.map((overlay) => {
+                    const isSelected = overlay.id === selectedId
+                    return (
+                      <div
+                        key={overlay.id}
+                        className={`${CHIP_BASE} min-h-11 max-w-48 gap-1 pl-3 pr-1 ${
+                          isSelected ? CHIP_ACTIVE : CHIP_IDLE
+                        }`}
+                      >
+                        <button
+                          type="button"
+                          aria-pressed={isSelected}
+                          onClick={() => setSelectedId(overlay.id)}
+                          className={`min-w-0 flex-1 truncate text-left ${FOCUS_RING}`}
+                        >
+                          {layerLabel(overlay)}
+                        </button>
+                        <button
+                          type="button"
+                          aria-label={`Hapus ${layerLabel(overlay)}`}
+                          title={`Hapus ${layerLabel(overlay)}`}
+                          onClick={() => removeOverlay(overlay.id)}
+                          className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-full transition hover:bg-[#BF3131]/10 ${FOCUS_RING}`}
+                        >
+                          <svg
+                            viewBox="0 0 24 24"
+                            className="h-4 w-4"
+                            fill="none"
+                            stroke="currentColor"
+                            strokeWidth="2"
+                            strokeLinecap="round"
+                            aria-hidden="true"
+                          >
+                            <path d="M6 6l12 12M18 6 6 18" />
+                          </svg>
+                        </button>
+                      </div>
+                    )
+                  })}
                 </div>
               ) : null}
             </div>
@@ -533,34 +665,6 @@ export function StripEditor({
                     aria-label="Cari sticker"
                     className={INPUT_CLASS}
                   />
-                  {stickerCategories.length > 0 ? (
-                    <div className="flex flex-wrap gap-1.5">
-                      <button
-                        type="button"
-                        aria-pressed={stickerCategory === "all"}
-                        onClick={() => setStickerCategory("all")}
-                        className={`${CHIP_BASE} ${
-                          stickerCategory === "all" ? CHIP_ACTIVE : CHIP_IDLE
-                        } ${FOCUS_RING}`}
-                      >
-                        Semua
-                      </button>
-                      {stickerCategories.map((item) => (
-                        <button
-                          key={item}
-                          type="button"
-                          aria-pressed={stickerCategory === item}
-                          onClick={() => setStickerCategory(item)}
-                          className={`${CHIP_BASE} ${
-                            stickerCategory === item ? CHIP_ACTIVE : CHIP_IDLE
-                          } ${FOCUS_RING}`}
-                        >
-                          {item}
-                        </button>
-                      ))}
-                    </div>
-                  ) : null}
-
                   {filteredStickers.length === 0 ? (
                     <p className="px-1 py-3 text-center text-xs leading-relaxed text-[#7A5A50]">
                       {stickers.length === 0
@@ -578,15 +682,11 @@ export function StripEditor({
                           onClick={() => addSticker(sticker)}
                           className={`flex h-11 items-center justify-center rounded-[2px] border border-[#BF3131]/20 bg-[#FFFBF3] p-1 text-xl transition hover:border-[#BF3131] hover:bg-[#FEF3E2] ${FOCUS_RING}`}
                         >
-                          {sticker.kind === "image" && sticker.imageUrl ? (
-                            <img
-                              src={sticker.imageUrl}
-                              alt=""
-                              className="h-full w-full object-contain"
-                            />
-                          ) : (
-                            <span aria-hidden="true">{sticker.glyph}</span>
-                          )}
+                          <img
+                            src={sticker.imageUrl}
+                            alt=""
+                            className="h-full w-full object-contain"
+                          />
                         </button>
                       ))}
                     </div>
@@ -734,13 +834,6 @@ export function StripEditor({
                       className={BTN_GHOST}
                     >
                       Duplikat
-                    </button>
-                    <button
-                      type="button"
-                      onClick={removeSelected}
-                      className={`${BTN_GHOST} text-[#BF3131]`}
-                    >
-                      Hapus
                     </button>
                   </div>
                 </div>

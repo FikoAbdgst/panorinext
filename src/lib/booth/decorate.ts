@@ -62,8 +62,6 @@ export type StripOverlay = {
   font?: StripFont;
   /** Referensi sticker (type = sticker). */
   stickerId?: number;
-  stickerKind?: "emoji" | "image";
-  glyph?: string;
   imageUrl?: string;
   label?: string;
 };
@@ -108,9 +106,6 @@ function canvasFont(
   }
   return `700 ${sizePx}px ${canvasFontFamily(font)}`;
 }
-
-const EMOJI_FONT =
-  '"Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", "Twemoji Mozilla", sans-serif';
 
 export function createOverlayId(): string {
   if (typeof crypto !== "undefined" && "randomUUID" in crypto) {
@@ -175,7 +170,7 @@ export async function composeDecoratedStrip(
       lines.forEach((line, index) => {
         ctx.fillText(line, 0, startY + index * lineHeight);
       });
-    } else if (overlay.stickerKind === "image" && overlay.imageUrl) {
+    } else if (overlay.imageUrl) {
       try {
         const { image, objectUrl } = await loadImageFromUrl(overlay.imageUrl);
         const imageWidth = image.naturalWidth || image.width;
@@ -195,15 +190,6 @@ export async function composeDecoratedStrip(
       } catch {
         // Sticker gagal dimuat: lewati tanpa menggagalkan seluruh ekspor.
       }
-    } else if (overlay.glyph) {
-      const sizePx = Math.max(8, overlay.size * width);
-      ctx.font = `${sizePx}px ${EMOJI_FONT}`;
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      ctx.shadowColor = "rgba(0, 0, 0, 0.28)";
-      ctx.shadowBlur = Math.max(2, sizePx * 0.06);
-      ctx.shadowOffsetY = Math.max(1, sizePx * 0.03);
-      ctx.fillText(overlay.glyph, 0, 0);
     }
 
     ctx.restore();

@@ -1,13 +1,8 @@
-export type StickerKind = "emoji" | "image";
-
 /** Baris tabel `stickers` untuk panel admin. */
 export type StickerRow = {
   id: number;
   name: string;
-  kind: StickerKind;
-  glyph: string | null;
-  image_path: string | null;
-  category: string | null;
+  image_path: string;
   is_active: boolean;
   sort_order: number;
   created_at: string;
@@ -18,8 +13,5 @@ export type StickerRow = {
 export type BoothSticker = {
   id: number;
   name: string;
-  kind: StickerKind;
-  glyph: string | null;
-  imageUrl: string | null;
-  category: string | null;
+  imageUrl: string;
 };

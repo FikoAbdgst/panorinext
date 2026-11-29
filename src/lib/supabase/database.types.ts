@@ -13,7 +13,6 @@ export type Json =
 export type TransactionStatus = "pending" | "approved" | "rejected";
 export type PaymentMethod = "bank_transfer" | "qris";
 export type FrameAccessType = "free" | "premium";
-export type StickerKind = "emoji" | "image";
 export type PrintOrderStatus =
   | "pending"
   | "confirmed"
@@ -572,10 +571,9 @@ export type Database = {
         Row: {
           id: number;
           name: string;
-          kind: StickerKind;
+          kind: "image";
           glyph: string | null;
-          image_path: string | null;
-          category: string | null;
+          image_path: string;
           is_active: boolean;
           sort_order: number;
           created_at: string;
@@ -584,10 +582,9 @@ export type Database = {
         Insert: {
           id?: number;
           name: string;
-          kind?: StickerKind;
+          kind?: "image";
           glyph?: string | null;
-          image_path?: string | null;
-          category?: string | null;
+          image_path: string;
           is_active?: boolean;
           sort_order?: number;
           created_at?: string;
@@ -596,10 +593,9 @@ export type Database = {
         Update: {
           id?: number;
           name?: string;
-          kind?: StickerKind;
+          kind?: "image";
           glyph?: string | null;
-          image_path?: string | null;
-          category?: string | null;
+          image_path?: string;
           is_active?: boolean;
           sort_order?: number;
           created_at?: string;

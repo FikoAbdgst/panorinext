@@ -392,7 +392,7 @@ body {
   white-space: normal;
   display: flex;
   flex-direction: column;
-  cursor: pointer;
+  cursor: url("/cursors/pointer.svg") 11 2, pointer;
 }
 
 .testimonial-card::before {
@@ -570,7 +570,7 @@ body {
   transition: all 0.3s ease;
   display: inline-block;
   text-decoration: none;
-  cursor: pointer;
+  cursor: url("/cursors/pointer.svg") 11 2, pointer;
 }
 
 .frame-info-badge::before {
@@ -653,7 +653,7 @@ body {
   background: none;
   border: none;
   font-size: 2rem;
-  cursor: pointer;
+  cursor: url("/cursors/pointer.svg") 11 2, pointer;
   color: #bf3131;
   transition: all 0.3s ease;
   width: 40px;
@@ -708,7 +708,7 @@ body {
   border: none;
   border-radius: 12px;
   font-weight: 600;
-  cursor: pointer;
+  cursor: url("/cursors/pointer.svg") 11 2, pointer;
   transition: all 0.3s ease;
   text-transform: uppercase;
   letter-spacing: 0.5px;
@@ -1454,59 +1454,69 @@ body {
  * upload) sengaja tidak diporting.
  * ------------------------------------------------------------------------- */
 
-/* Cursor bertema booth. Fallback sistem tetap dipakai bila SVG gagal dimuat. */
-.page-booth {
+/* Cursor bertema PanoriCam, berlaku di seluruh situs — bukan hanya /booth.
+ * Satu-satunya bagian berscope halaman ini yang sengaja global. Awalan `html`
+ * dipakai supaya aturan ini menang atas utility seperti `cursor-pointer`,
+ * `cursor-grab`, atau `cursor-not-allowed`. Fallback sistem tetap dipakai bila
+ * SVG gagal dimuat. */
+html {
   cursor: url("/cursors/arrow.svg") 4 3, default;
 }
 
-.page-booth a,
-.page-booth button:not(:disabled),
-.page-booth [role="button"]:not([aria-disabled="true"]),
-.page-booth label,
-.page-booth summary,
-.page-booth select,
-.page-booth input[type="checkbox"],
-.page-booth input[type="radio"],
-.page-booth input[type="range"] {
+html a,
+html button:not(:disabled),
+html [role="button"]:not([aria-disabled="true"]),
+html [role="link"],
+html [role="tab"],
+html [role="menuitem"],
+html label,
+html summary,
+html select,
+html input[type="checkbox"],
+html input[type="radio"],
+html input[type="range"],
+html .cursor-pointer {
   cursor: url("/cursors/pointer.svg") 11 2, pointer;
 }
 
-.page-booth input[type="text"],
-.page-booth input[type="email"],
-.page-booth input[type="search"],
-.page-booth input[type="tel"],
-.page-booth input[type="url"],
-.page-booth input[type="password"],
-.page-booth textarea {
+html input[type="text"],
+html input[type="email"],
+html input[type="search"],
+html input[type="tel"],
+html input[type="url"],
+html input[type="password"],
+html input[type="number"],
+html input[type="date"],
+html input[type="time"],
+html textarea {
   cursor: text;
 }
 
-.page-booth button:disabled,
-.page-booth [aria-disabled="true"] {
+html button:disabled,
+html [aria-disabled="true"],
+html .cursor-not-allowed {
   cursor: not-allowed;
 }
 
-.page-booth [data-photo-index][data-has-photo="true"],
-.page-booth .cursor-grab {
+html [data-photo-index][data-has-photo="true"],
+html .cursor-grab {
   cursor: url("/cursors/grab.svg") 16 20, grab;
 }
 
-.page-booth [data-photo-index][data-has-photo="true"]:active,
-.page-booth [data-photo-index][data-panning="true"],
-.page-booth .cursor-grab:active {
+html [data-photo-index][data-has-photo="true"]:active,
+html [data-photo-index][data-panning="true"],
+html .cursor-grab:active,
+html .cursor-grabbing {
   cursor: url("/cursors/grabbing.svg") 16 20, grabbing;
 }
 
 /* Tombol di dalam slot foto tetap memakai cursor tangan, bukan grab. */
-.page-booth [data-photo-index][data-has-photo="true"] button:not(:disabled),
-.page-booth [data-photo-index][data-has-photo="true"] a,
-.page-booth [data-photo-index][data-has-photo="true"] [role="button"]:not([aria-disabled="true"]) {
-  cursor: url("/cursors/pointer.svg") 11 2, pointer;
-}
-
-.page-booth [data-photo-index][data-has-photo="true"] button:not(:disabled):active,
-.page-booth [data-photo-index][data-has-photo="true"] a:active,
-.page-booth [data-photo-index][data-has-photo="true"] [role="button"]:not([aria-disabled="true"]):active {
+html [data-photo-index][data-has-photo="true"] button:not(:disabled),
+html [data-photo-index][data-has-photo="true"] a,
+html [data-photo-index][data-has-photo="true"] [role="button"]:not([aria-disabled="true"]),
+html [data-photo-index][data-has-photo="true"] button:not(:disabled):active,
+html [data-photo-index][data-has-photo="true"] a:active,
+html [data-photo-index][data-has-photo="true"] [role="button"]:not([aria-disabled="true"]):active {
   cursor: url("/cursors/pointer.svg") 11 2, pointer;
 }
 
@@ -1936,46 +1946,15 @@ body {
   }
 }
 
+/* Strip keluar dari celah mesin sebagai satu lembar kaku (tanpa distorsi),
+ * sekali jalan lalu berhenti tergantung di bawah mesin. */
 @keyframes booth-develop-emerge {
-  0% {
-    opacity: 0;
-    transform: translate(-50%, -96px) scaleY(0.4);
+  from {
+    transform: translateY(-102%);
   }
 
-  14% {
-    opacity: 1;
-  }
-
-  60% {
-    opacity: 1;
-    transform: translate(-50%, 4px) scaleY(1);
-  }
-
-  86% {
-    opacity: 1;
-    transform: translate(-50%, 12px) scaleY(1);
-  }
-
-  100% {
-    opacity: 0;
-    transform: translate(-50%, 18px) scaleY(1);
-  }
-}
-
-@keyframes booth-develop-wash {
-  0% {
-    opacity: 0.15;
-    filter: blur(6px) brightness(0.7);
-  }
-
-  45% {
-    opacity: 0.55;
-    filter: blur(2px) brightness(1);
-  }
-
-  100% {
-    opacity: 1;
-    filter: blur(0) brightness(1);
+  to {
+    transform: translateY(0);
   }
 }
 
@@ -1986,9 +1965,9 @@ body {
 .page-booth .booth-develop-box {
   position: relative;
   width: clamp(248px, 58vw, 306px);
-  height: clamp(214px, 50vw, 264px);
-  /* Ruang untuk strip yang menggantung keluar dari mulut mesin. */
-  margin-bottom: clamp(206px, 48vw, 252px);
+  height: clamp(80px, 19vw, 94px);
+  /* Sisakan ruang tepat untuk strip yang keluar dari celah mesin. */
+  margin-bottom: clamp(180px, 43vw, 198px);
   border-radius: 24px 24px 16px 16px;
   border: 3px solid rgba(254, 243, 226, 0.28);
   background: linear-gradient(160deg, #bf3131 0%, #8f2222 55%, #7a1c1c 100%);
@@ -2001,7 +1980,7 @@ body {
   position: absolute;
   left: 0;
   right: 0;
-  top: 30px;
+  top: 18px;
   z-index: 4;
   text-align: center;
   font-size: 12px;
@@ -2011,7 +1990,7 @@ body {
   color: rgba(254, 243, 226, 0.78);
 }
 
-/* "Muka" mesin: menutup strip yang masih di dalam box. */
+/* "Muka" mesin: menutup sisi depan kotak di atas celah. */
 .page-booth .booth-develop-face {
   position: absolute;
   inset: 0;
@@ -2020,66 +1999,42 @@ body {
   background: linear-gradient(160deg, #bf3131 0%, #8f2222 55%, #7a1c1c 100%);
 }
 
+/* Celah hitam berada tepat di bawah logo; strip muncul dari balik bibirnya. */
 .page-booth .booth-develop-mouth {
   position: absolute;
   left: 50%;
-  bottom: 24px;
-  z-index: 3;
-  width: clamp(168px, 40vw, 200px);
-  height: 18px;
+  top: 54px;
+  z-index: 4;
+  width: clamp(186px, 46vw, 220px);
+  height: 24px;
   transform: translateX(-50%);
   border-radius: 999px;
   background: #1b0d0b;
-  box-shadow: inset 0 4px 7px rgba(0, 0, 0, 0.85);
+  box-shadow:
+    inset 0 5px 8px rgba(0, 0, 0, 0.9),
+    0 1px 0 rgba(254, 243, 226, 0.22);
+}
+
+/* Jendela strip sejajar dengan celah hitam dan memotong bagian yang masih di
+ * dalam mesin sampai animasi kertas mulai keluar. */
+.page-booth .booth-develop-slot {
+  position: absolute;
+  left: 50%;
+  top: 54px;
+  z-index: 3;
+  width: clamp(142px, 33vw, 172px);
+  height: clamp(206px, 48vw, 244px);
+  transform: translateX(-50%);
+  overflow: hidden;
 }
 
 .page-booth .booth-develop-strip {
   position: absolute;
-  left: 50%;
-  top: clamp(180px, 42vw, 220px);
-  z-index: 1;
-  display: flex;
-  width: clamp(142px, 33vw, 172px);
-  height: clamp(206px, 48vw, 244px);
-  flex-direction: column;
-  gap: 5px;
-  padding: 6px;
-  border-radius: 3px;
-  background: #fffbf3;
-  box-shadow: 0 14px 28px -12px rgba(0, 0, 0, 0.7);
-  transform-origin: top center;
-  animation: booth-develop-emerge 2.1s cubic-bezier(0.33, 1, 0.68, 1)
-    infinite;
-}
-
-.page-booth .booth-develop-strip span {
-  flex: 1;
-  border-radius: 1px;
-  background: linear-gradient(150deg, #e9b3a4, #bf3131 55%, #7a1c1c);
-  animation: booth-develop-wash 2.1s ease-out infinite;
-}
-
-.page-booth .booth-develop-strip span:nth-child(2) {
-  animation-delay: 0.1s;
-  background: linear-gradient(150deg, #f3d9b8, #cf7c50 60%, #8a3b2a);
-}
-
-.page-booth .booth-develop-strip span:nth-child(3) {
-  animation-delay: 0.2s;
-  background: linear-gradient(150deg, #cfe0d7, #6f9c88 60%, #3c5a4e);
-}
-
-.page-booth .booth-develop-strip span:nth-child(4) {
-  animation-delay: 0.3s;
-  background: linear-gradient(150deg, #dfd2e8, #9a7bb0 60%, #5b4569);
-}
-
-/* Saat komposit selesai, animasi menampilkan strip final yang benar-benar
- * disimpan, bukan lagi empat blok warna placeholder. */
-.page-booth .booth-develop-strip.has-photo {
-  display: block;
+  inset: 0;
   padding: 3px;
+  border-radius: 0 0 3px 3px;
   background: #fffbf3;
+  animation: booth-develop-emerge 900ms cubic-bezier(0.22, 0.9, 0.28, 1) both;
 }
 
 .page-booth .booth-develop-photo {
@@ -2088,7 +2043,6 @@ body {
   height: 100%;
   object-fit: contain;
   border-radius: 1px;
-  animation: booth-develop-wash 2.1s ease-out infinite;
 }
 
 .page-booth .booth-develop-title {
@@ -2138,8 +2092,6 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .page-booth .booth-develop,
   .page-booth .booth-develop-strip,
-  .page-booth .booth-develop-strip span,
-  .page-booth .booth-develop-photo,
   .page-booth .booth-develop-dots span {
     animation: none;
   }
@@ -2172,7 +2124,7 @@ body {
   display: flex;
   align-items: center;
   justify-content: center;
-  cursor: pointer;
+  cursor: url("/cursors/pointer.svg") 11 2, pointer;
   transition: all 0.3s ease;
   backdrop-filter: blur(10px);
   -webkit-backdrop-filter: blur(10px);
@@ -2220,7 +2172,7 @@ body {
   display: flex;
   align-items: center;
   justify-content: center;
-  cursor: pointer;
+  cursor: url("/cursors/pointer.svg") 11 2, pointer;
   transition: all 0.3s ease;
   backdrop-filter: blur(10px);
   box-shadow: 0 4px 15px rgba(0, 0, 0, 0.2);
@@ -2333,7 +2285,7 @@ body {
 .page-booth .star {
   font-size: 2rem;
   color: #d1d5db;
-  cursor: pointer;
+  cursor: url("/cursors/pointer.svg") 11 2, pointer;
   transition: all 0.2s ease;
   padding: 5px;
 }
@@ -2353,7 +2305,7 @@ body {
 
 .page-booth .emoji-option {
   font-size: 2rem;
-  cursor: pointer;
+  cursor: url("/cursors/pointer.svg") 11 2, pointer;
   padding: 5px;
   border-radius: 50%;
   transition: all 0.2s ease;
@@ -2686,7 +2638,7 @@ body {
 }
 
 .page-frame #qrisContainer {
-  cursor: pointer;
+  cursor: url("/cursors/pointer.svg") 11 2, pointer;
   transition: transform 0.2s;
 }
 
@@ -3518,7 +3470,7 @@ html.lenis body {
   height: 18px;
   width: 18px;
   accent-color: var(--admin-accent);
-  cursor: pointer;
+  cursor: url("/cursors/pointer.svg") 11 2, pointer;
 }
 
 .admin-shell label {

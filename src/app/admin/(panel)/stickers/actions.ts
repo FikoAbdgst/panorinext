@@ -6,7 +6,6 @@ import { STORAGE_BUCKETS } from "@/lib/constants";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { requireAdmin } from "@/lib/supabase/auth";
 import { isSupabaseAdminConfigured } from "@/lib/supabase/config";
-import type { StickerKind } from "@/lib/stickers/types";
 
 export type StickerFormState = {
   status: "idle" | "error" | "success";
@@ -18,10 +17,7 @@ const IMAGE_PATH_PATTERN =
 
 type StickerFields = {
   name: string;
-  kind: StickerKind;
-  glyph: string | null;
-  imagePath: string | null;
-  category: string | null;
+  imagePath: string;
   isActive: boolean;
   sortOrder: number;
 };
@@ -32,11 +28,7 @@ function asString(formData: FormData, key: string): string {
 
 function readFields(formData: FormData): { error: string } | StickerFields {
   const name = asString(formData, "name");
-  const kind: StickerKind =
-    asString(formData, "kind") === "image" ? "image" : "emoji";
-  const glyph = asString(formData, "glyph");
   const imagePath = asString(formData, "image_path");
-  const category = asString(formData, "category");
   const sortOrder = Number(asString(formData, "sort_order"));
   const isActive = formData.get("is_active") === "on";
 
@@ -46,29 +38,8 @@ function readFields(formData: FormData): { error: string } | StickerFields {
   if (name.length > 80) {
     return { error: "Nama sticker maksimal 80 karakter." };
   }
-  if (category.length > 40) {
-    return { error: "Kategori maksimal 40 karakter." };
-  }
   if (!Number.isInteger(sortOrder) || sortOrder < 0 || sortOrder > 9999) {
     return { error: "Urutan harus bilangan bulat 0–9999." };
-  }
-
-  if (kind === "emoji") {
-    if (!glyph) {
-      return { error: "Isi satu emoji untuk sticker emoji." };
-    }
-    if (glyph.length > 12) {
-      return { error: "Emoji terlalu panjang. Gunakan satu karakter emoji." };
-    }
-    return {
-      name,
-      kind,
-      glyph,
-      imagePath: null,
-      category: category || null,
-      isActive,
-      sortOrder,
-    };
   }
 
   if (!imagePath) {
@@ -80,10 +51,7 @@ function readFields(formData: FormData): { error: string } | StickerFields {
 
   return {
     name,
-    kind,
-    glyph: null,
     imagePath,
-    category: category || null,
     isActive,
     sortOrder,
   };
@@ -135,10 +103,9 @@ export async function createStickerAction(
   const supabase = createAdminClient();
   const { error } = await supabase.from("stickers").insert({
     name: fields.name,
-    kind: fields.kind,
-    glyph: fields.glyph,
+    kind: "image",
+    glyph: null,
     image_path: fields.imagePath,
-    category: fields.category,
     is_active: fields.isActive,
     sort_order: fields.sortOrder,
   });
@@ -177,10 +144,9 @@ export async function updateStickerAction(
     .from("stickers")
     .update({
       name: fields.name,
-      kind: fields.kind,
-      glyph: fields.glyph,
+      kind: "image",
+      glyph: null,
       image_path: fields.imagePath,
-      category: fields.category,
       is_active: fields.isActive,
       sort_order: fields.sortOrder,
     })

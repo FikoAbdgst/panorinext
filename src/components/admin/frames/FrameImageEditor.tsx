@@ -27,8 +27,12 @@ export type FrameImageEditResult = {
 type FrameImageEditorProps = {
   open: boolean;
   imageUrl: string | null;
+  title?: string;
   initialSlots?: FrameSlot[];
   applyLabel?: string;
+  autoRemoveBackground?: (
+    imageData: ImageData,
+  ) => ImageData | Promise<ImageData>;
   onClose: () => void;
   onApply: (result: FrameImageEditResult) => Promise<void> | void;
 };
@@ -161,8 +165,10 @@ function drawRestoreLine(
 export function FrameImageEditor({
   open,
   imageUrl,
+  title,
   initialSlots,
   applyLabel = "Terapkan ke Frame",
+  autoRemoveBackground,
   onClose,
   onApply,
 }: FrameImageEditorProps) {
@@ -175,6 +181,7 @@ export function FrameImageEditor({
   const [rectStart, setRectStart] = useState<Point | null>(null);
   const [rectEnd, setRectEnd] = useState<Point | null>(null);
   const [applying, setApplying] = useState(false);
+  const [isAutoRemoving, setIsAutoRemoving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -407,7 +414,7 @@ export function FrameImageEditor({
   };
 
   const handlePointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
-    if (!imageData || applying) {
+    if (!imageData || applying || isAutoRemoving) {
       return;
     }
     event.preventDefault();
@@ -552,19 +559,48 @@ export function FrameImageEditor({
     setError(null);
   };
 
+  const handleAutoRemoveBackground = async () => {
+    if (!imageData || !autoRemoveBackground || applying || isAutoRemoving) {
+      return;
+    }
+
+    setIsAutoRemoving(true);
+    setError(null);
+    try {
+      const next = await autoRemoveBackground(cloneImageData(imageData));
+      if (next.width !== imageData.width || next.height !== imageData.height) {
+        throw new Error("Ukuran gambar berubah saat menghapus latar.");
+      }
+      pushHistory({ imageData, manualSlots });
+      setImageData(next);
+      setManualSlots([]);
+    } catch (autoRemoveError) {
+      setError(
+        autoRemoveError instanceof Error
+          ? autoRemoveError.message
+          : "Gagal menghapus background otomatis.",
+      );
+    } finally {
+      setIsAutoRemoving(false);
+    }
+  };
+
   const handleApply = async () => {
-    if (!imageData || applying) {
+    if (!imageData || applying || isAutoRemoving) {
       return;
     }
     setApplying(true);
     setError(null);
     try {
       const blob = await imageDataToPngBlob(imageData);
-      const totalArea = imageData.width * imageData.height;
-      const detected = detectSlots(imageData, { minAreaRatio: 0.002 }).filter(
-        (slot) => slot.w * slot.h < totalArea * 0.95,
-      );
-      const slots = mergeSlots([...(initialSlots ?? []), ...manualSlots], detected);
+      const slots = autoRemoveBackground
+        ? []
+        : mergeSlots(
+            [...(initialSlots ?? []), ...manualSlots],
+            detectSlots(imageData, { minAreaRatio: 0.002 }).filter(
+              (slot) => slot.w * slot.h < imageData.width * imageData.height * 0.95,
+            ),
+          );
       await onApply({
         blob,
         width: imageData.width,
@@ -585,10 +621,18 @@ export function FrameImageEditor({
 
   const rectPreview =
     rectStart && rectEnd ? normalizeRect(rectStart, rectEnd) : null;
-  const visibleSlots = mergeSlots(initialSlots ?? [], manualSlots);
+  const isImageEditor = Boolean(autoRemoveBackground);
+  const visibleSlots = isImageEditor
+    ? []
+    : mergeSlots(initialSlots ?? [], manualSlots);
 
   return (
-    <Modal open={open} onClose={onClose} title="Edit Overlay PNG" size="lg">
+    <Modal
+      open={open}
+      onClose={onClose}
+      title={title ?? (isImageEditor ? "Edit gambar sticker" : "Edit Overlay PNG")}
+      size="lg"
+    >
       <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_280px]">
         <div className="space-y-2">
           <div
@@ -619,7 +663,7 @@ export function FrameImageEditor({
                 <canvas
                   ref={canvasRef}
                   className={`block h-auto w-auto max-h-[60vh] max-w-full ${
-                    applying
+                    applying || isAutoRemoving
                       ? "cursor-wait"
                       : tool === "brush" || tool === "restore"
                         ? "cursor-none"
@@ -687,11 +731,32 @@ export function FrameImageEditor({
         </div>
 
         <div className="space-y-4">
-          <div className="grid grid-cols-2 gap-2">
+          {autoRemoveBackground ? (
+            <div className="space-y-2 rounded-lg border border-[#BF3131]/20 bg-[#FEF3E2]/50 p-3">
+              <button
+                type="button"
+                onClick={() => void handleAutoRemoveBackground()}
+                disabled={!imageData || applying || isAutoRemoving}
+                className="min-h-11 w-full rounded-lg bg-[#BF3131] px-3 py-2 text-sm font-semibold text-white transition hover:bg-[#a52929] disabled:opacity-60"
+              >
+                {isAutoRemoving
+                  ? "Menghapus background..."
+                  : "Hapus background otomatis"}
+              </button>
+              <p className="text-xs leading-relaxed text-neutral-600">
+                Hapus warna yang menyentuh tepi gambar secara otomatis. Gunakan
+                Undo jika hasilnya perlu dibatalkan.
+              </p>
+            </div>
+          ) : null}
+
+          <div
+            className={`grid gap-2 ${isImageEditor ? "grid-cols-3" : "grid-cols-2"}`}
+          >
             <button
               type="button"
               onClick={() => setTool("wand")}
-              className={`rounded-lg border px-3 py-2 text-sm font-medium ${
+              className={`min-h-11 rounded-lg border px-3 py-2 text-sm font-medium ${
                 tool === "wand"
                   ? "border-[#BF3131] bg-[#FEF3E2] text-[#BF3131]"
                   : "border-neutral-300 text-neutral-700"
@@ -699,21 +764,23 @@ export function FrameImageEditor({
             >
               Magic Wand
             </button>
-            <button
-              type="button"
-              onClick={() => setTool("rect")}
-              className={`rounded-lg border px-3 py-2 text-sm font-medium ${
-                tool === "rect"
-                  ? "border-[#BF3131] bg-[#FEF3E2] text-[#BF3131]"
-                  : "border-neutral-300 text-neutral-700"
-              }`}
-            >
-              Kotak Slot
-            </button>
+            {!isImageEditor ? (
+              <button
+                type="button"
+                onClick={() => setTool("rect")}
+                className={`min-h-11 rounded-lg border px-3 py-2 text-sm font-medium ${
+                  tool === "rect"
+                    ? "border-[#BF3131] bg-[#FEF3E2] text-[#BF3131]"
+                    : "border-neutral-300 text-neutral-700"
+                }`}
+              >
+                Kotak Slot
+              </button>
+            ) : null}
             <button
               type="button"
               onClick={() => setTool("brush")}
-              className={`rounded-lg border px-3 py-2 text-sm font-medium ${
+              className={`min-h-11 rounded-lg border px-3 py-2 text-sm font-medium ${
                 tool === "brush"
                   ? "border-[#BF3131] bg-[#FEF3E2] text-[#BF3131]"
                   : "border-neutral-300 text-neutral-700"
@@ -724,7 +791,7 @@ export function FrameImageEditor({
             <button
               type="button"
               onClick={() => setTool("restore")}
-              className={`rounded-lg border px-3 py-2 text-sm font-medium ${
+              className={`min-h-11 rounded-lg border px-3 py-2 text-sm font-medium ${
                 tool === "restore"
                   ? "border-[#BF3131] bg-[#FEF3E2] text-[#BF3131]"
                   : "border-neutral-300 text-neutral-700"
@@ -758,7 +825,9 @@ export function FrameImageEditor({
               </label>
               <p className="text-xs leading-relaxed text-neutral-500">
                 {tool === "brush"
-                  ? "Area yang dilewati menjadi transparan. Gunakan ukuran 1–3px untuk sela-sela kecil. Slot baru dari area kuas dideteksi saat menekan tombol terapkan."
+                  ? isImageEditor
+                    ? "Area yang dilewati menjadi transparan. Gunakan ukuran kecil untuk merapikan tepi gambar."
+                    : "Area yang dilewati menjadi transparan. Gunakan ukuran 1–3px untuk sela-sela kecil. Slot baru dari area kuas dideteksi saat menekan tombol terapkan."
                   : "Area yang dilewati dikembalikan ke gambar PNG asli. Berguna untuk memperbaiki bagian yang terlanjur terhapus."}
               </p>
             </div>
@@ -778,33 +847,37 @@ export function FrameImageEditor({
             </div>
           ) : null}
 
-          <p className="text-xs leading-relaxed text-neutral-500">
-            Setiap area yang dihapus otomatis didaftarkan sebagai slot foto.
-            Tidak perlu mengaktifkan opsi tambahan.
-          </p>
+          {!isImageEditor ? (
+            <p className="text-xs leading-relaxed text-neutral-500">
+              Setiap area yang dihapus otomatis didaftarkan sebagai slot foto.
+              Tidak perlu mengaktifkan opsi tambahan.
+            </p>
+          ) : null}
 
-          <div className="grid grid-cols-3 gap-2">
+          <div
+            className={`grid gap-2 ${isImageEditor ? "grid-cols-2" : "grid-cols-3"}`}
+          >
             <button
               type="button"
               onClick={handleUndo}
-              disabled={history.length === 0 || applying}
-              className="rounded-lg border border-neutral-300 px-2 py-1.5 text-sm text-neutral-700 disabled:opacity-50"
+              disabled={history.length === 0 || applying || isAutoRemoving}
+              className="min-h-11 rounded-lg border border-neutral-300 px-2 py-1.5 text-sm text-neutral-700 disabled:opacity-50"
             >
               Undo
             </button>
             <button
               type="button"
               onClick={handleRedo}
-              disabled={future.length === 0 || applying}
-              className="rounded-lg border border-neutral-300 px-2 py-1.5 text-sm text-neutral-700 disabled:opacity-50"
+              disabled={future.length === 0 || applying || isAutoRemoving}
+              className="min-h-11 rounded-lg border border-neutral-300 px-2 py-1.5 text-sm text-neutral-700 disabled:opacity-50"
             >
               Redo
             </button>
             <button
               type="button"
               onClick={handleReset}
-              disabled={history.length === 0 || applying}
-              className="rounded-lg border border-neutral-300 px-2 py-1.5 text-sm text-neutral-700 disabled:opacity-50"
+              disabled={history.length === 0 || applying || isAutoRemoving}
+              className="min-h-11 rounded-lg border border-neutral-300 px-2 py-1.5 text-sm text-neutral-700 disabled:opacity-50"
             >
               Reset
             </button>
@@ -818,10 +891,12 @@ export function FrameImageEditor({
                   {imageData.width}×{imageData.height}
                 </dd>
               </div>
-              <div className="flex justify-between gap-3">
-                <dt>Slot</dt>
-                <dd>{visibleSlots.length}</dd>
-              </div>
+              {!isImageEditor ? (
+                <div className="flex justify-between gap-3">
+                  <dt>Slot</dt>
+                  <dd>{visibleSlots.length}</dd>
+                </div>
+              ) : null}
             </dl>
           ) : null}
 
@@ -835,15 +910,19 @@ export function FrameImageEditor({
             <button
               type="button"
               onClick={handleApply}
-              disabled={!imageData || applying}
-              className="rounded-lg bg-[#BF3131] px-4 py-2 text-sm font-medium text-white hover:bg-[#a52929] disabled:opacity-60"
+              disabled={!imageData || applying || isAutoRemoving}
+              className="min-h-11 rounded-lg bg-[#BF3131] px-4 py-2 text-sm font-medium text-white hover:bg-[#a52929] disabled:opacity-60"
             >
-              {applying ? "Menyiapkan..." : applyLabel}
+              {applying
+                ? "Menyiapkan..."
+                : isAutoRemoving
+                  ? "Menghapus background..."
+                  : applyLabel}
             </button>
             <button
               type="button"
               onClick={onClose}
-              className="rounded-lg border border-neutral-300 px-4 py-2 text-sm font-medium text-neutral-700"
+              className="min-h-11 rounded-lg border border-neutral-300 px-4 py-2 text-sm font-medium text-neutral-700"
             >
               Batal
             </button>

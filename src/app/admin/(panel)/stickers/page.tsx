@@ -10,7 +10,7 @@ export default function AdminStickersPage() {
     <>
       <AdminPageHeader
         title="Sticker"
-        description="Kelola komponen dekorasi untuk mengedit hasil foto di booth. Sticker emoji langsung bisa dipakai; sticker gambar mendukung PNG transparan."
+        description="Kelola gambar dekorasi untuk mengedit hasil foto di booth. Hapus latar otomatis atau rapikan sendiri sebelum menyimpan."
       />
 
       <Suspense fallback={<AdminLoading label="Memuat daftar sticker..." />}>
