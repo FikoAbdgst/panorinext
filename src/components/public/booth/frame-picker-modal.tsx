@@ -74,7 +74,7 @@ export function FramePickerModal({
         if (event.target === event.currentTarget) onClose()
       }}
     >
-      <div className="relative flex max-h-[94vh] w-full max-w-4xl flex-col overflow-hidden rounded-t-[16px] border border-[#BF3131]/25 bg-[#FFFBF3] shadow-[0_-18px_50px_-30px_rgba(42,10,10,0.6)] sm:max-h-[88vh] sm:rounded-[3px] sm:shadow-[0_24px_60px_-30px_rgba(42,10,10,0.55)]">
+      <div className="booth-sheet relative flex max-h-[94vh] w-full max-w-4xl flex-col overflow-hidden rounded-t-[16px] border border-[#BF3131]/25 bg-[#FFFBF3] shadow-[0_-18px_50px_-30px_rgba(42,10,10,0.6)] sm:max-h-[88vh] sm:rounded-[3px] sm:shadow-[0_24px_60px_-30px_rgba(42,10,10,0.55)]">
         <div className="border-b border-dashed border-[#BF3131]/25 px-4 pb-3 pt-4 sm:px-6 sm:pb-4 sm:pt-5">
           <div className="flex items-start justify-between gap-4">
             <div>

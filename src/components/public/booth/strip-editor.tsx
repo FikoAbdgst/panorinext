@@ -314,7 +314,7 @@ export function StripEditor({
       aria-modal="true"
       aria-labelledby="stripEditorTitle"
     >
-      <div className="flex max-h-[96vh] w-full max-w-5xl flex-col overflow-hidden rounded-t-[16px] border border-[#BF3131]/25 bg-[#FFFBF3] shadow-[0_-18px_50px_-30px_rgba(42,10,10,0.6)] sm:my-auto sm:max-h-[calc(100vh-2rem)] sm:rounded-[3px]">
+      <div className="booth-sheet flex max-h-[96vh] w-full max-w-5xl flex-col overflow-hidden rounded-t-[16px] border border-[#BF3131]/25 bg-[#FFFBF3] shadow-[0_-18px_50px_-30px_rgba(42,10,10,0.6)] sm:my-auto sm:max-h-[calc(100vh-2rem)] sm:rounded-[3px]">
         <div className="flex items-start justify-between gap-4 border-b border-dashed border-[#BF3131]/25 px-4 py-3.5 sm:px-6">
           <div>
             <h2

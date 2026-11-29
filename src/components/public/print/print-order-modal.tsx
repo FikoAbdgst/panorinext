@@ -761,7 +761,7 @@ export function PrintOrderModal({
       aria-modal="true"
       aria-labelledby="printOrderTitle"
     >
-      <div className="relative max-h-[94vh] w-full max-w-xl overflow-y-auto rounded-t-[16px] border border-[#BF3131]/25 bg-[#FFFBF3] shadow-[0_-18px_50px_-30px_rgba(42,10,10,0.6)] sm:rounded-[3px] sm:shadow-[0_24px_60px_-30px_rgba(42,10,10,0.55)]">
+      <div className="booth-sheet relative max-h-[94vh] w-full max-w-xl overflow-y-auto rounded-t-[16px] border border-[#BF3131]/25 bg-[#FFFBF3] shadow-[0_-18px_50px_-30px_rgba(42,10,10,0.6)] sm:rounded-[3px] sm:shadow-[0_24px_60px_-30px_rgba(42,10,10,0.55)]">
         <div className="sticky top-0 z-10 border-b border-[#BF3131]/15 bg-[#FFFBF3]/95 px-5 pb-4 pt-5 backdrop-blur sm:px-7">
           <button
             type="button"

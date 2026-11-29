@@ -265,6 +265,8 @@ const SLOT_EXPORT_MIN_LONG_EDGE = 1080
 const GIF_WIDTH = 1440
 const GIF_HEIGHT = 1080
 const GIF_QUALITY = 5
+/* Tahan pointer tanpa menggeser selama ini untuk mengangkat foto ke slot lain. */
+const PHOTO_HOLD_MS = 340
 const FRAME_BACKGROUND = "#FEF3E2"
 
 function isIosDevice(): boolean {
@@ -364,19 +366,34 @@ function fileToDataUrl(blob: Blob): Promise<string> {
   })
 }
 
-export function BoothClient({
-  frame: initialFrame,
-  frames,
-  stickers,
-  orderId,
-  accessExpiresAt,
-}: {
+type BoothClientProps = {
   frame: BoothFrame
   frames: BoothFrameOption[]
   stickers: BoothSticker[]
   orderId: string | null
   accessExpiresAt: string | null
-}) {
+}
+
+/**
+ * Booth menyimpan banyak state sesi (foto, filter, overlay). Dengan Cache
+ * Components, Next mempertahankan state itu lewat <Activity> saat pengguna
+ * keluar-masuk route. `bfcacheId` berubah pada navigasi baru (mis. dari
+ * /frame ke /booth?frame_id=1) tetapi tetap sama saat ganti frame lewat
+ * search param, jadi key ini memulai sesi booth yang segar tanpa membuang
+ * foto ketika pengguna berganti frame di dalam booth.
+ */
+export function BoothClient(props: BoothClientProps) {
+  const { bfcacheId } = useRouter()
+  return <BoothSession key={bfcacheId} {...props} />
+}
+
+function BoothSession({
+  frame: initialFrame,
+  frames,
+  stickers,
+  orderId,
+  accessExpiresAt,
+}: BoothClientProps) {
   const [frame, setFrame] = useState<BoothFrame>(initialFrame)
   const [isFramePickerOpen, setIsFramePickerOpen] = useState(false)
   const [overlays, setOverlays] = useState<StripOverlay[]>([])
@@ -415,7 +432,22 @@ export function BoothClient({
   const [isPrintOpen, setIsPrintOpen] = useState(false)
   const [isComposing, setIsComposing] = useState(false)
   const [isDeveloping, setIsDeveloping] = useState(false)
+  const [developImage, setDevelopImage] = useState<string | null>(null)
+  const [panningSlot, setPanningSlot] = useState<number | null>(null)
+  /* Slot yang sedang diangkat untuk dipindah/ditukar dengan slot lain. */
+  const [movingSlot, setMovingSlot] = useState<number | null>(null)
+  const [dragPoint, setDragPoint] = useState<{
+    x: number
+    y: number
+  } | null>(null)
+  const [dropSlot, setDropSlot] = useState<number | null>(null)
   const [downloadingSlot, setDownloadingSlot] = useState<number | null>(null)
+  /* Ukuran area strip diukur dari layout supaya preview frame ikut menyempit
+   * di layar kecil dan melebar di kolom yang longgar. */
+  const [stripBox, setStripBox] = useState({
+    width: PANEL_WIDTH,
+    maxHeight: PANEL_MAX_HEIGHT,
+  })
 
   const [gifProgress, setGifProgress] = useState({
     percentage: 0,
@@ -449,6 +481,8 @@ export function BoothClient({
   const [sessionAlert, setSessionAlert] = useState<null | "takeover">(null)
 
   const videoRef = useRef<HTMLVideoElement | null>(null)
+  const frameRef = useRef<HTMLDivElement | null>(null)
+  const stripRowRef = useRef<HTMLDivElement | null>(null)
   const streamRef = useRef<MediaStream | null>(null)
   const countdownTimerRef = useRef<number | null>(null)
   const gifBlobRef = useRef<Blob | null>(null)
@@ -462,8 +496,11 @@ export function BoothClient({
     startY: number
     panX: number
     panY: number
+    rect: DOMRect
     moved: boolean
+    mode: "pan" | "move"
   } | null>(null)
+  const panHoldTimerRef = useRef<number | null>(null)
   const panMovedRef = useRef(false)
   const fileInputRef = useRef<HTMLInputElement | null>(null)
   const pendingFileRef = useRef<File | null>(null)
@@ -611,9 +648,40 @@ export function BoothClient({
     [frame.id, isCapturing, photos, showToast],
   )
 
+  useEffect(() => {
+    const node = stripRowRef.current
+    if (!node) return
+    const update = () => {
+      const width = node.clientWidth
+      if (width <= 0) return
+      const maxHeight = Math.min(
+        PANEL_MAX_HEIGHT,
+        Math.max(280, Math.round(window.innerHeight * 0.52)),
+      )
+      setStripBox((previous) =>
+        previous.width === width && previous.maxHeight === maxHeight
+          ? previous
+          : { width, maxHeight },
+      )
+    }
+    const raf = window.requestAnimationFrame(update)
+    const observer = new ResizeObserver(update)
+    observer.observe(node)
+    window.addEventListener("resize", update)
+    return () => {
+      window.cancelAnimationFrame(raf)
+      observer.disconnect()
+      window.removeEventListener("resize", update)
+    }
+  }, [])
+
   const scale = useMemo(
-    () => Math.min(PANEL_WIDTH / frame.width, PANEL_MAX_HEIGHT / frame.height),
-    [frame.height, frame.width],
+    () =>
+      Math.min(
+        Math.min(stripBox.width, 236) / frame.width,
+        stripBox.maxHeight / frame.height,
+      ),
+    [frame.height, frame.width, stripBox],
   )
   const panelWidth = Math.round(frame.width * scale)
   const panelHeight = Math.round(frame.height * scale)
@@ -932,6 +1000,71 @@ export function BoothClient({
     })
   }
 
+  /* Cari slot mana yang berada di bawah pointer saat foto diangkat. */
+  function slotIndexAtPoint(clientX: number, clientY: number): number | null {
+    const root = frameRef.current
+    if (!root) return null
+    const boxes = root.querySelectorAll<HTMLElement>("[data-slot-box]")
+    for (const box of boxes) {
+      const rect = box.getBoundingClientRect()
+      if (
+        clientX >= rect.left &&
+        clientX <= rect.right &&
+        clientY >= rect.top &&
+        clientY <= rect.bottom
+      ) {
+        const value = Number(box.dataset.slotBox)
+        if (Number.isInteger(value)) return value
+      }
+    }
+    return null
+  }
+
+  /* Tukar isi dua slot beserta posisi fokusnya, jadi framing tiap foto ikut
+   * berpindah bersama fotonya. Slot kosong berarti foto benar-benar dipindah. */
+  function swapPhotoSlots(from: number, to: number) {
+    if (from === to) return
+    const targetHadPhoto = Boolean(photos[to])
+    setPhotos((previous) => {
+      const next = [...previous]
+      const moved = next[from]
+      next[from] = next[to]
+      next[to] = moved
+      return next
+    })
+    setPhotoPans((previous) => {
+      const next = [...previous]
+      const moved = next[from]
+      next[from] = next[to]
+      next[to] = moved
+      return next
+    })
+    setRevealedSlot(null)
+    showToast(
+      targetHadPhoto
+        ? `Foto slot ${from + 1} ditukar dengan slot ${to + 1}.`
+        : `Foto slot ${from + 1} dipindah ke slot ${to + 1}.`,
+      "success",
+      2200,
+    )
+  }
+
+  function clearHoldTimer() {
+    if (panHoldTimerRef.current !== null) {
+      window.clearTimeout(panHoldTimerRef.current)
+      panHoldTimerRef.current = null
+    }
+  }
+
+  function endPhotoDrag() {
+    clearHoldTimer()
+    panDragRef.current = null
+    setPanningSlot(null)
+    setMovingSlot(null)
+    setDragPoint(null)
+    setDropSlot(null)
+  }
+
   function clearPhotoSlot(index: number) {
     setPhotos((previous) => {
       const next = [...previous]
@@ -1198,17 +1331,23 @@ export function BoothClient({
     if (isComposing) return
     setIsComposing(true)
     setIsDeveloping(true)
+    setDevelopImage(null)
+    const startedAt = Date.now()
     try {
-      /* Animasi photobox diberi durasi minimum agar tidak sekadar berkedip
-       * saat komposit selesai dalam beberapa milidetik. */
-      const [image] = await Promise.all([buildStripDataUrl(1.0), sleep(1500)])
-      if (!image) {
+      const base = await buildStripDataUrl(1.0)
+      if (!base) {
         showToast("Belum ada foto untuk dipreview.", "error")
         return
       }
-      setBaseStripImage(image)
-      setPreviewImage(await applyDecorations(image))
-      setIsDeveloping(false)
+      const image = await applyDecorations(base)
+      setBaseStripImage(base)
+      setPreviewImage(image)
+      /* Animasi photobox menampilkan hasil komposit final yang benar-benar
+       * disimpan. Setelah gambar siap, beri waktu minimum agar pengguna
+       * sempat melihat strip tersebut keluar dari mesin. */
+      setDevelopImage(image)
+      const elapsed = Date.now() - startedAt
+      await sleep(Math.max(1100, 1500 - elapsed))
       setIsPreviewOpen(true)
     } catch {
       showToast("Preview gagal dimuat. Coba lagi.", "error")
@@ -1675,7 +1814,7 @@ export function BoothClient({
             <h1 className="truncate text-sm font-semibold leading-tight text-[#2A0A0A]">
               {frame.name}
             </h1>
-            <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-[#7A5A50]">
+            <p className="truncate text-[10px] font-semibold uppercase tracking-[0.16em] text-[#7A5A50]">
               {frame.isFree ? "Gratis" : "Premium"} · {totalSlots} foto
             </p>
           </div>
@@ -1690,7 +1829,7 @@ export function BoothClient({
             Ganti frame
             <Icon
               name="chevron"
-              className="h-3.5 w-3.5 shrink-0 text-[#BF3131]/60"
+              className="hidden h-3.5 w-3.5 shrink-0 text-[#BF3131]/60 sm:block"
             />
           </button>
 
@@ -1706,7 +1845,7 @@ export function BoothClient({
         </div>
       </header>
 
-      <main className="relative z-10 mx-auto w-full max-w-6xl flex-1 px-4 pb-24 pt-5 sm:px-6 sm:pt-7 lg:pb-10">
+      <main className="relative z-10 mx-auto w-full max-w-6xl flex-1 px-4 pb-24 pt-5 sm:px-6 sm:pt-7 md:pb-10">
         {!frame.isFree ? (
           <div
             className="mb-4 flex items-start gap-2.5 border border-dashed border-[#BF3131]/30 bg-[#FFFBF3] px-3.5 py-2.5 text-xs leading-relaxed text-[#5B3A32]"
@@ -1725,10 +1864,10 @@ export function BoothClient({
           </div>
         ) : null}
 
-        <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_300px] lg:items-start lg:gap-7 xl:grid-cols-[minmax(0,1fr)_330px]">
+        <div className="grid gap-5 md:grid-cols-[minmax(0,1fr)_236px] md:items-start md:gap-6 lg:grid-cols-[minmax(0,1fr)_280px] lg:gap-7 xl:grid-cols-[minmax(0,1fr)_320px]">
           <section aria-label="Kamera" className="min-w-0">
             <div className="relative overflow-hidden rounded-[3px] border border-[#2A0A0A]/15 bg-[#1B0D0B] p-2 shadow-[0_22px_45px_-32px_rgba(42,10,10,0.85)] sm:p-3">
-              <div className="relative aspect-[4/3] w-full overflow-hidden rounded-[2px] bg-[#0F0706]">
+              <div className="relative aspect-[4/3] max-h-[64svh] w-full overflow-hidden rounded-[2px] bg-[#0F0706]">
                 <video
                   ref={videoRef}
                   autoPlay
@@ -1950,8 +2089,8 @@ export function BoothClient({
             </p>
           </section>
 
-          <aside aria-label="Strip foto" className="lg:sticky lg:top-24">
-            <div className="booth-tape relative mt-2 border border-[#BF3131]/25 bg-[#FFFBF3] p-4 shadow-[6px_6px_0_rgba(191,49,49,0.08)] sm:p-5 lg:mt-0">
+          <aside aria-label="Strip foto" className="min-w-0 md:sticky md:top-20">
+            <div className="booth-tape relative mt-2 border border-[#BF3131]/25 bg-[#FFFBF3] p-4 shadow-[6px_6px_0_rgba(191,49,49,0.08)] sm:p-5 md:mt-0">
               <span
                 aria-hidden="true"
                 className="absolute left-2 top-2 h-3 w-3 border-l border-t border-[#BF3131]/40"
@@ -1988,15 +2127,37 @@ export function BoothClient({
                 {takenCount} dari {totalSlots} foto sudah terisi.
               </p>
 
-              <div className="mt-4 flex justify-center">
+              <div ref={stripRowRef} className="mt-4 flex justify-center">
                 <div
                   className="frame-container relative"
                   style={{ width: panelWidth, height: panelHeight }}
                 >
+                  {movingSlot !== null &&
+                    dragPoint !== null &&
+                    photos[movingSlot] ? (
+                      <div
+                        aria-hidden="true"
+                        className="pointer-events-none absolute z-40 h-[74px] w-[74px] -translate-x-1/2 -translate-y-1/2 overflow-hidden rounded-[2px] shadow-[0_16px_34px_-14px_rgba(42,10,10,0.75)] ring-2 ring-[#BF3131]"
+                        style={{ left: dragPoint.x, top: dragPoint.y }}
+                      >
+                        <img
+                          src={photos[movingSlot] ?? undefined}
+                          alt=""
+                          className="h-full w-full object-cover"
+                          style={{
+                            objectPosition: getCoverObjectPosition(
+                              photoPans[movingSlot]?.x ?? 0,
+                              photoPans[movingSlot]?.y ?? 0,
+                            ),
+                          }}
+                        />
+                      </div>
+                    ) : null}
                   <div
                     id="frameTemplate"
+                    ref={frameRef}
                     className="relative h-full w-full rounded-[2px] bg-white shadow-[0_14px_30px_-22px_rgba(42,10,10,0.7)]"
-                  >
+                    >
                     {slots.map((slot, index) => {
                       const slotStyle = {
                         left: slot.x * scale,
@@ -2013,6 +2174,7 @@ export function BoothClient({
                               className="photo-overlay absolute z-10 flex items-center justify-center rounded-sm border border-dashed border-[#BF3131]/30 bg-[#FEF3E2]"
                               style={slotStyle}
                               data-slot={index}
+                              data-slot-box={index}
                             >
                               <span className="text-[11px] font-bold tabular-nums text-[#BF3131]/45">
                                 {index + 1}
@@ -2038,17 +2200,35 @@ export function BoothClient({
                         <div
                           key={`slot-${index}`}
                           className={`absolute overflow-hidden ${
-                            photo ? "cursor-move touch-none select-none" : ""
+                            photo
+                              ? "cursor-grab touch-none select-none active:cursor-grabbing"
+                              : ""
                           }`}
                           style={slotStyle}
                           data-photo-index={index}
                           data-has-photo={photo ? "true" : "false"}
+                          data-panning={
+                            panningSlot === index || movingSlot === index
+                              ? "true"
+                              : undefined
+                          }
+                          data-slot-box={index}
+                          data-moving={
+                            movingSlot === index ? "true" : undefined
+                          }
+                          data-drop-target={
+                            dropSlot === index && movingSlot !== index
+                              ? "true"
+                              : undefined
+                          }
                           title={
                             photo
-                              ? `Geser foto slot ${index + 1} untuk mengatur posisi · klik dua kali untuk ke tengah`
+                              ? `Tarik ke slot lain untuk menukar · tarik di dalam frame untuk mengatur posisi · klik dua kali untuk ke tengah`
                               : undefined
                           }
                           onDoubleClick={() => setPhotoPanAt(index, 0, 0)}
+                          onDragStart={(event) => event.preventDefault()}
+                          onContextMenu={(event) => event.preventDefault()}
                           onPointerDown={(event) => {
                             if (!photo || isCapturing) return
                             if (
@@ -2056,7 +2236,16 @@ export function BoothClient({
                             ) {
                               return
                             }
+                            if (
+                              event.pointerType === "mouse" &&
+                              event.button !== 0
+                            ) {
+                              return
+                            }
                             panMovedRef.current = false
+                            const rect =
+                              event.currentTarget.getBoundingClientRect()
+                            setPanningSlot(index)
                             panDragRef.current = {
                               index,
                               pointerId: event.pointerId,
@@ -2064,11 +2253,42 @@ export function BoothClient({
                               startY: event.clientY,
                               panX: pan.x,
                               panY: pan.y,
+                              rect,
                               moved: false,
+                              mode: "pan",
                             }
                             event.currentTarget.setPointerCapture(
                               event.pointerId,
                             )
+                            /* Tahan tanpa menggeser untuk mengangkat foto, lalu
+                             * lepaskan di slot lain untuk memindahkannya. */
+                            clearHoldTimer()
+                            panHoldTimerRef.current = window.setTimeout(() => {
+                              panHoldTimerRef.current = null
+                              const drag = panDragRef.current
+                              if (
+                                !drag ||
+                                drag.index !== index ||
+                                drag.pointerId !== event.pointerId ||
+                                drag.mode === "move"
+                              ) {
+                                return
+                              }
+                              drag.mode = "move"
+                              panMovedRef.current = true
+                              setMovingSlot(index)
+                              setDropSlot(index)
+                              const frameRect =
+                                frameRef.current?.getBoundingClientRect()
+                              setDragPoint(
+                                frameRect
+                                  ? {
+                                      x: drag.startX - frameRect.left,
+                                      y: drag.startY - frameRect.top,
+                                    }
+                                  : null,
+                              )
+                            }, PHOTO_HOLD_MS)
                           }}
                           onPointerMove={(event) => {
                             const drag = panDragRef.current
@@ -2089,19 +2309,76 @@ export function BoothClient({
                             }
                             drag.moved = true
                             panMovedRef.current = true
-                            const rect = event.currentTarget.getBoundingClientRect()
+                            clearHoldTimer()
+
+                            if (drag.mode === "pan") {
+                              const { rect } = drag
+                              /* Menggeser keluar petak slot berarti foto
+                               * dipindah ke slot lain, bukan digeser di dalam
+                               * frame. Kelonggaran kecil mencegah pan yang
+                               * mentok di tepi ikut terangkat. */
+                              const margin = Math.max(
+                                28,
+                                Math.round(rect.width * 0.35),
+                              )
+                              const outside =
+                                event.clientX < rect.left - margin ||
+                                event.clientX > rect.right + margin ||
+                                event.clientY < rect.top - margin ||
+                                event.clientY > rect.bottom + margin
+                              if (outside) {
+                                drag.mode = "move"
+                                setMovingSlot(index)
+                                setDropSlot(index)
+                              }
+                            }
+
+                            if (drag.mode === "move") {
+                              const frameRect =
+                                frameRef.current?.getBoundingClientRect()
+                              if (frameRect) {
+                                setDragPoint({
+                                  x: event.clientX - frameRect.left,
+                                  y: event.clientY - frameRect.top,
+                                })
+                              }
+                              setDropSlot(
+                                slotIndexAtPoint(
+                                  event.clientX,
+                                  event.clientY,
+                                ),
+                              )
+                              return
+                            }
+
+                            const rect = drag.rect
+                            // Kurangi pan agar isi foto ikut bergerak ke arah
+                            // tarikan cursor, bukan sebaliknya.
                             setPhotoPanAt(
                               index,
-                              drag.panX + (dx / Math.max(1, rect.width)) * 2,
-                              drag.panY + (dy / Math.max(1, rect.height)) * 2,
+                              drag.panX - (dx / Math.max(1, rect.width)) * 2,
+                              drag.panY - (dy / Math.max(1, rect.height)) * 2,
                             )
                           }}
-                          onPointerUp={() => {
-                            panDragRef.current = null
+                          onPointerUp={(event) => {
+                            const drag = panDragRef.current
+                            if (
+                              drag &&
+                              drag.pointerId === event.pointerId &&
+                              drag.mode === "move"
+                            ) {
+                              const target = slotIndexAtPoint(
+                                event.clientX,
+                                event.clientY,
+                              )
+                              if (target !== null) {
+                                swapPhotoSlots(drag.index, target)
+                              }
+                            }
+                            endPhotoDrag()
                           }}
-                          onPointerCancel={() => {
-                            panDragRef.current = null
-                          }}
+                          onPointerCancel={endPhotoDrag}
+                          onLostPointerCapture={endPhotoDrag}
                           onClick={() => {
                             if (!photo || isCapturing) return
                             if (panMovedRef.current) {
@@ -2119,6 +2396,7 @@ export function BoothClient({
                                 className="booth-photo h-full w-full bg-[#FEF3E2] object-cover"
                                 src={photo}
                                 alt={`Foto slot ${index + 1}`}
+                                draggable={false}
                                 style={{
                                   objectPosition: getCoverObjectPosition(
                                     pan.x,
@@ -2129,7 +2407,7 @@ export function BoothClient({
                             ) : null}
                             {photo ? (
                               <div
-                                className={`photo-actions absolute inset-0 mr-5 flex items-center justify-center gap-3 ${
+                                className={`photo-actions pointer-events-none absolute inset-0 flex items-center justify-center gap-3 ${
                                   revealedSlot === index ? "is-visible" : ""
                                 }`}
                               >
@@ -2222,6 +2500,9 @@ export function BoothClient({
                   <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-[#7A5A50]">
                     Unduh per slot
                   </p>
+                  <p className="mt-1 text-[10px] leading-relaxed text-[#7A5A50]">
+                    Posisi geser foto ikut tersimpan.
+                  </p>
                   <div className="mt-2 grid grid-cols-2 gap-1.5">
                     {slots.map((_, index) =>
                       photos[index] ? (
@@ -2247,7 +2528,7 @@ export function BoothClient({
 
               <p className="mt-3 text-center text-[10px] font-semibold uppercase tracking-[0.14em] text-[#7A5A50]">
                 {takenCount > 0
-                  ? "Geser foto untuk atur posisi · ketuk untuk ganti atau crop"
+                  ? "Tarik foto ke slot lain untuk menukar · tarik di dalam frame untuk atur posisi"
                   : "Slot kosong menunggu fotomu"}
               </p>
 
@@ -2288,7 +2569,7 @@ export function BoothClient({
       </main>
 
       {allPhotosTaken && !isPreviewOpen ? (
-        <div className="booth-bar fixed inset-x-0 bottom-0 z-40 border-t border-[#BF3131]/25 bg-[#FEF3E2]/95 px-4 pb-[calc(0.75rem+env(safe-area-inset-bottom))] pt-3 backdrop-blur-sm lg:hidden">
+        <div className="booth-bar fixed inset-x-0 bottom-0 z-40 border-t border-[#BF3131]/25 bg-[#FEF3E2]/95 px-4 pb-[calc(0.75rem+env(safe-area-inset-bottom))] pt-3 backdrop-blur-sm md:hidden">
           <div className="mx-auto flex max-w-md items-center gap-3">
             <div className="min-w-0 flex-1">
               <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-[#7A5A50]">
@@ -2551,6 +2832,9 @@ export function BoothClient({
                 <div className="border border-dashed border-[#BF3131]/25 bg-[#FEF3E2]/50 p-3">
                   <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-[#7A5A50]">
                     Unduh foto per slot
+                  </p>
+                  <p className="mt-1 text-[10px] leading-relaxed text-[#7A5A50]">
+                    Posisi geser foto ikut tersimpan.
                   </p>
                   <div className="mt-2 grid grid-cols-2 gap-2">
                     {slots.map((_, index) =>
@@ -3028,7 +3312,9 @@ export function BoothClient({
 
       {crop ? <CropModal request={crop} onClose={() => setCrop(null)} /> : null}
 
-      {isDeveloping ? <BoothDevelopOverlay /> : null}
+      {isDeveloping ? (
+        <BoothDevelopOverlay imageUrl={developImage} />
+      ) : null}
 
       {blocked ? (
         <div

@@ -1454,6 +1454,62 @@ body {
  * upload) sengaja tidak diporting.
  * ------------------------------------------------------------------------- */
 
+/* Cursor bertema booth. Fallback sistem tetap dipakai bila SVG gagal dimuat. */
+.page-booth {
+  cursor: url("/cursors/arrow.svg") 4 3, default;
+}
+
+.page-booth a,
+.page-booth button:not(:disabled),
+.page-booth [role="button"]:not([aria-disabled="true"]),
+.page-booth label,
+.page-booth summary,
+.page-booth select,
+.page-booth input[type="checkbox"],
+.page-booth input[type="radio"],
+.page-booth input[type="range"] {
+  cursor: url("/cursors/pointer.svg") 11 2, pointer;
+}
+
+.page-booth input[type="text"],
+.page-booth input[type="email"],
+.page-booth input[type="search"],
+.page-booth input[type="tel"],
+.page-booth input[type="url"],
+.page-booth input[type="password"],
+.page-booth textarea {
+  cursor: text;
+}
+
+.page-booth button:disabled,
+.page-booth [aria-disabled="true"] {
+  cursor: not-allowed;
+}
+
+.page-booth [data-photo-index][data-has-photo="true"],
+.page-booth .cursor-grab {
+  cursor: url("/cursors/grab.svg") 16 20, grab;
+}
+
+.page-booth [data-photo-index][data-has-photo="true"]:active,
+.page-booth [data-photo-index][data-panning="true"],
+.page-booth .cursor-grab:active {
+  cursor: url("/cursors/grabbing.svg") 16 20, grabbing;
+}
+
+/* Tombol di dalam slot foto tetap memakai cursor tangan, bukan grab. */
+.page-booth [data-photo-index][data-has-photo="true"] button:not(:disabled),
+.page-booth [data-photo-index][data-has-photo="true"] a,
+.page-booth [data-photo-index][data-has-photo="true"] [role="button"]:not([aria-disabled="true"]) {
+  cursor: url("/cursors/pointer.svg") 11 2, pointer;
+}
+
+.page-booth [data-photo-index][data-has-photo="true"] button:not(:disabled):active,
+.page-booth [data-photo-index][data-has-photo="true"] a:active,
+.page-booth [data-photo-index][data-has-photo="true"] [role="button"]:not([aria-disabled="true"]):active {
+  cursor: url("/cursors/pointer.svg") 11 2, pointer;
+}
+
 .page-booth .photo-slot-container {
   position: absolute;
   overflow: hidden;
@@ -1478,6 +1534,8 @@ body {
   object-position: center;
   image-rendering: -webkit-optimize-contrast;
   image-rendering: crisp-edges;
+  /* Posisi foto bergeser halus saat digeser, bukan melompat per event. */
+  transition: object-position 180ms ease;
 }
 
 .page-booth .photo-slot img:not([src]),
@@ -1497,26 +1555,62 @@ body {
   z-index: 20;
 }
 
+/* Petunjuk geser di dalam slot: sebelumnya tooltip diletakkan di atas slot
+ * sehingga terpotong oleh overflow-hidden dan tidak pernah terlihat. */
 .page-booth [data-has-photo="true"]:hover .photo-slot::before {
-  content: "Ketuk untuk ganti";
+  content: "Geser";
   position: absolute;
-  top: -35px;
-  left: 50%;
-  transform: translateX(-50%);
-  background-color: rgba(0, 0, 0, 0.8);
-  color: white;
-  padding: 6px 12px;
-  border-radius: 6px;
-  font-size: 12px;
-  z-index: 40;
+  top: 5px;
+  left: 5px;
+  background-color: rgba(42, 10, 10, 0.72);
+  color: #fef3e2;
+  padding: 2px 6px;
+  border-radius: 3px;
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  z-index: 30;
   white-space: nowrap;
   pointer-events: none;
 }
 
 .page-booth [data-photo-index]:hover img {
-  filter: blur(2px);
-  transform: scale(1.05);
-  transition: all 0.3s ease;
+  filter: brightness(0.92);
+  transform: scale(1.02);
+  transition:
+    filter 0.3s ease,
+    transform 0.3s ease;
+}
+
+/* Saat foto sedang digeser, jangan beri efek hover supaya posisi tetap jelas. */
+.page-booth [data-photo-index][data-panning="true"] img {
+  filter: none;
+  transform: none;
+  transition: none;
+}
+
+.page-booth [data-photo-index][data-panning="true"] .photo-slot::before,
+.page-booth [data-photo-index][data-panning="true"] .photo-slot::after {
+  display: none;
+}
+
+.page-booth [data-photo-index][data-panning="true"] .photo-actions,
+.page-booth [data-photo-index][data-panning="true"] .photo-actions button {
+  opacity: 0;
+  pointer-events: none;
+}
+
+/* Foto sedang diangkat untuk dipindah ke slot lain. */
+.page-booth [data-photo-index][data-moving="true"] img {
+  opacity: 0.3;
+}
+
+/* Slot tujuan saat foto diangkat. */
+.page-booth [data-slot-box][data-drop-target="true"] {
+  outline: 2px dashed #bf3131;
+  outline-offset: 2px;
+  background-color: rgba(191, 49, 49, 0.14);
 }
 
 .page-booth .photo-overlay {
@@ -1539,6 +1633,13 @@ body {
 .page-booth .photo-slot:focus-within .photo-actions,
 .page-booth .photo-actions.is-visible {
   opacity: 1;
+}
+
+/* Kontainer aksi tidak boleh menutup area geser; hanya tombol yang terlihat
+ * yang menerima pointer. */
+.page-booth [data-has-photo="true"]:hover .photo-actions button,
+.page-booth .photo-slot:focus-within .photo-actions button,
+.page-booth .photo-actions.is-visible button {
   pointer-events: auto;
 }
 
@@ -1688,10 +1789,47 @@ body {
   right: calc(var(--crop-handle) / -2);
 }
 
-@keyframes booth-sheet-in {
+@keyframes booth-modal-overlay-in {
   from {
     opacity: 0;
-    transform: translateY(18px);
+  }
+
+  to {
+    opacity: 1;
+  }
+}
+
+/* Kartu modal masuk dengan sedikit overshoot supaya gerakannya terasa hidup
+ * dan jelas terlihat, bukan sekadar fade. */
+@keyframes booth-sheet-in {
+  0% {
+    opacity: 0;
+    transform: translateY(46px) scale(0.92);
+  }
+
+  45% {
+    opacity: 1;
+    transform: translateY(-9px) scale(1.015);
+  }
+
+  70% {
+    transform: translateY(3px) scale(0.998);
+  }
+
+  88% {
+    transform: translateY(-1px) scale(1.002);
+  }
+
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes booth-sheet-in-mobile {
+  from {
+    opacity: 0;
+    transform: translateY(100%);
   }
 
   to {
@@ -1712,16 +1850,27 @@ body {
   }
 }
 
+.page-booth [role="dialog"] {
+  animation: booth-modal-overlay-in 260ms ease-out both;
+}
+
 .page-booth .booth-sheet {
-  animation: booth-sheet-in 240ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: booth-sheet-in 520ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
 .page-booth .booth-bar {
   animation: booth-bar-in 260ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
+@media (max-width: 639px) {
+  .page-booth .booth-sheet {
+    animation: booth-sheet-in-mobile 440ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
 
+  .page-booth [role="dialog"],
   .page-booth .booth-sheet,
   .page-booth .booth-bar {
     animation: none;
@@ -1836,30 +1985,30 @@ body {
 
 .page-booth .booth-develop-box {
   position: relative;
-  width: 148px;
-  height: 132px;
+  width: clamp(248px, 58vw, 306px);
+  height: clamp(214px, 50vw, 264px);
   /* Ruang untuk strip yang menggantung keluar dari mulut mesin. */
-  margin-bottom: 104px;
-  border-radius: 14px 14px 10px 10px;
-  border: 2px solid rgba(254, 243, 226, 0.28);
+  margin-bottom: clamp(206px, 48vw, 252px);
+  border-radius: 24px 24px 16px 16px;
+  border: 3px solid rgba(254, 243, 226, 0.28);
   background: linear-gradient(160deg, #bf3131 0%, #8f2222 55%, #7a1c1c 100%);
   box-shadow:
-    inset 0 2px 0 rgba(254, 243, 226, 0.25),
-    0 18px 40px -18px rgba(0, 0, 0, 0.8);
+    inset 0 3px 0 rgba(254, 243, 226, 0.25),
+    0 22px 50px -18px rgba(0, 0, 0, 0.8);
 }
 
 .page-booth .booth-develop-brand {
   position: absolute;
   left: 0;
   right: 0;
-  top: 18px;
+  top: 30px;
   z-index: 4;
   text-align: center;
-  font-size: 9px;
+  font-size: 12px;
   font-weight: 700;
-  letter-spacing: 0.22em;
+  letter-spacing: 0.24em;
   text-transform: uppercase;
-  color: rgba(254, 243, 226, 0.75);
+  color: rgba(254, 243, 226, 0.78);
 }
 
 /* "Muka" mesin: menutup strip yang masih di dalam box. */
@@ -1874,30 +2023,30 @@ body {
 .page-booth .booth-develop-mouth {
   position: absolute;
   left: 50%;
-  bottom: 14px;
+  bottom: 24px;
   z-index: 3;
-  width: 96px;
-  height: 12px;
+  width: clamp(168px, 40vw, 200px);
+  height: 18px;
   transform: translateX(-50%);
   border-radius: 999px;
   background: #1b0d0b;
-  box-shadow: inset 0 3px 5px rgba(0, 0, 0, 0.85);
+  box-shadow: inset 0 4px 7px rgba(0, 0, 0, 0.85);
 }
 
 .page-booth .booth-develop-strip {
   position: absolute;
   left: 50%;
-  top: 100px;
+  top: clamp(180px, 42vw, 220px);
   z-index: 1;
   display: flex;
-  width: 84px;
-  height: 124px;
+  width: clamp(142px, 33vw, 172px);
+  height: clamp(206px, 48vw, 244px);
   flex-direction: column;
-  gap: 4px;
-  padding: 5px;
-  border-radius: 2px;
+  gap: 5px;
+  padding: 6px;
+  border-radius: 3px;
   background: #fffbf3;
-  box-shadow: 0 10px 22px -10px rgba(0, 0, 0, 0.7);
+  box-shadow: 0 14px 28px -12px rgba(0, 0, 0, 0.7);
   transform-origin: top center;
   animation: booth-develop-emerge 2.1s cubic-bezier(0.33, 1, 0.68, 1)
     infinite;
@@ -1925,17 +2074,73 @@ body {
   background: linear-gradient(150deg, #dfd2e8, #9a7bb0 60%, #5b4569);
 }
 
+/* Saat komposit selesai, animasi menampilkan strip final yang benar-benar
+ * disimpan, bukan lagi empat blok warna placeholder. */
+.page-booth .booth-develop-strip.has-photo {
+  display: block;
+  padding: 3px;
+  background: #fffbf3;
+}
+
+.page-booth .booth-develop-photo {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  border-radius: 1px;
+  animation: booth-develop-wash 2.1s ease-out infinite;
+}
+
 .page-booth .booth-develop-title {
-  font-size: 15px;
+  font-size: 22px;
   font-weight: 700;
   letter-spacing: -0.01em;
   color: #fef3e2;
 }
 
+/* Titik berdenyut di bawah teks supaya jelas ini animasi loading. */
+.page-booth .booth-develop-dots {
+  display: flex;
+  justify-content: center;
+  gap: 7px;
+  margin-top: 14px;
+}
+
+.page-booth .booth-develop-dots span {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: #fef3e2;
+  animation: booth-develop-dot 1.1s ease-in-out infinite;
+}
+
+.page-booth .booth-develop-dots span:nth-child(2) {
+  animation-delay: 0.16s;
+}
+
+.page-booth .booth-develop-dots span:nth-child(3) {
+  animation-delay: 0.32s;
+}
+
+@keyframes booth-develop-dot {
+  0%,
+  100% {
+    opacity: 0.25;
+    transform: translateY(0) scale(0.8);
+  }
+
+  45% {
+    opacity: 1;
+    transform: translateY(-4px) scale(1);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .page-booth .booth-develop,
   .page-booth .booth-develop-strip,
-  .page-booth .booth-develop-strip span {
+  .page-booth .booth-develop-strip span,
+  .page-booth .booth-develop-photo,
+  .page-booth .booth-develop-dots span {
     animation: none;
   }
 }
@@ -2370,6 +2575,8 @@ body {
 .page-booth .booth-photo {
   position: relative;
   z-index: 25;
+  -webkit-user-drag: none;
+  user-select: none;
 }
 
 .page-booth .booth-overlay-image {
