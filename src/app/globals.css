@@ -1976,6 +1976,12 @@ html [data-photo-index][data-has-photo="true"] [role="button"]:not([aria-disable
     0 22px 50px -18px rgba(0, 0, 0, 0.8);
 }
 
+/* Tahap menyiapkan: tidak ada strip di bawah mesin, jadi ruang keluarnya
+ * tidak perlu disisakan. */
+.page-booth .booth-develop-box--idle {
+  margin-bottom: 18px;
+}
+
 .page-booth .booth-develop-brand {
   position: absolute;
   left: 0;

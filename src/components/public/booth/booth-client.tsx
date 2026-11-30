@@ -487,6 +487,9 @@ function BoothSession({
   const [stripFilter, setStripFilter] = useState<StripFilterValue>("none")
   const [baseStripImage, setBaseStripImage] = useState<string | null>(null)
   const [isEditorOpen, setIsEditorOpen] = useState(false)
+  /* Menandai editor dibuka dari layar hasil, supaya tombol batal kembali ke
+   * hasil alih-alih membuang strip yang sudah jadi. */
+  const [isEditingFromResult, setIsEditingFromResult] = useState(false)
   const slots = frame.slots
   const totalSlots = slots.length
 
@@ -518,7 +521,11 @@ function BoothSession({
   const [isPreviewOpen, setIsPreviewOpen] = useState(false)
   const [isPrintOpen, setIsPrintOpen] = useState(false)
   const [isComposing, setIsComposing] = useState(false)
-  const [isDeveloping, setIsDeveloping] = useState(false)
+  /* null = mesin diam, preparing = strip dasar sedang disusun sebelum diedit,
+   * printing = strip final keluar dari celah photobox. */
+  const [developMode, setDevelopMode] = useState<
+    "preparing" | "printing" | null
+  >(null)
   const [developImage, setDevelopImage] = useState<string | null>(null)
   const [developAspectRatio, setDevelopAspectRatio] = useState<number | null>(
     null,
@@ -1417,37 +1424,62 @@ function BoothSession({
     [frame.height, frame.imageUrl, frame.width, photoPans, photos, slots],
   )
 
-  async function openPreviewModal() {
+  /* --- Finalisasi strip -------------------------------------------------- */
+
+  /**
+   * Susun komposit dasar lalu buka meja edit. Animasi strip keluar baru
+   * diputar saat pengguna menekan "Keluarkan strip", jadi tidak ada lagi
+   * edit setelah strip tercetak.
+   */
+  async function openStripEditor() {
     if (isComposing) return
     setIsComposing(true)
-    setIsDeveloping(true)
-    setDevelopImage(null)
-    setDevelopAspectRatio(null)
+    setDevelopMode("preparing")
     const startedAt = Date.now()
     try {
       const base = await buildStripDataUrl(1.0)
       if (!base) {
-        showToast("Belum ada foto untuk dipreview.", "error")
+        showToast("Belum ada foto untuk disiapkan.", "error")
         return
       }
-      const image = await applyDecorations(base)
       setBaseStripImage(base)
+      /* Beri jeda singkat agar layar penyiapan terbaca sebelum lembar edit
+       * masuk; komposit resolusi penuh bisa selesai hampir instan. */
+      const elapsed = Date.now() - startedAt
+      await sleep(Math.max(500, 900 - elapsed))
+      setIsEditingFromResult(false)
+      setIsEditorOpen(true)
+    } catch {
+      showToast("Strip gagal disiapkan. Coba lagi.", "error")
+    } finally {
+      setIsComposing(false)
+      setDevelopMode(null)
+    }
+  }
+
+  /** Putar animasi mesin untuk strip final, lalu buka hasil. */
+  async function printStrip(image: string) {
+    if (isComposing) return
+    setIsComposing(true)
+    setIsEditorOpen(false)
+    setDevelopMode("printing")
+    setDevelopImage(null)
+    setDevelopAspectRatio(null)
+    try {
       setPreviewImage(image)
-      /* Animasi photobox baru mulai setelah komposit final siap, jadi yang
-       * keluar dari celah mesin langsung frame jadi. Beri waktu minimum agar
-       * strip (900ms) sempat keluar penuh dan berhenti sejenak sebelum
-       * pratinjau terbuka. */
       const trimmedImage = await trimWhiteSideMargins(image)
       setDevelopImage(trimmedImage.dataUrl)
       setDevelopAspectRatio(trimmedImage.aspectRatio)
-      const elapsed = Date.now() - startedAt
-      await sleep(Math.max(1250, 1600 - elapsed))
+      /* Jeda dihitung dari saat strip terpasang, bukan dari awal komposit:
+       * animasi keluar butuh 900ms dan tidak boleh terpotong di perangkat
+       * lambat. Tambahkan sedikit waktu agar strip sempat berhenti dulu. */
+      await sleep(1050)
       setIsPreviewOpen(true)
     } catch {
-      showToast("Preview gagal dimuat. Coba lagi.", "error")
+      showToast("Gagal mengeluarkan strip. Coba lagi.", "error")
     } finally {
       setIsComposing(false)
-      setIsDeveloping(false)
+      setDevelopMode(null)
     }
   }
 
@@ -1462,7 +1494,8 @@ function BoothSession({
         return
       }
       const image = await applyDecorations(base)
-      setBaseStripImage(base)
+      /* Jangan turunkan base full-res yang sudah dipakai meja edit. */
+      setBaseStripImage((current) => current ?? base)
       setPreviewImage(image)
       triggerDownload(image, "Panoricam-strip.png")
       showToast("PNG tersimpan.", "success", 2000)
@@ -1480,6 +1513,7 @@ function BoothSession({
     setIsPreviewOpen(false)
   }
 
+  /** Hasil edit langsung dicetak keluar mesin, bukan disimpan diam-diam. */
   function handleEditorApply(result: {
     image: string
     overlays: StripOverlay[]
@@ -1487,8 +1521,24 @@ function BoothSession({
   }) {
     setOverlays(result.overlays)
     setStripFilter(result.filter)
-    setPreviewImage(result.image)
+    setIsEditingFromResult(false)
+    void printStrip(result.image)
+  }
+
+  /** Batal mengedit: kembali ke hasil bila editor dibuka dari sana. */
+  function handleEditorClose() {
     setIsEditorOpen(false)
+    if (isEditingFromResult) {
+      setIsEditingFromResult(false)
+      setIsPreviewOpen(true)
+    }
+  }
+
+  /** Edit dari layar hasil berarti mencetak ulang strip yang baru. */
+  function handleEditAgain() {
+    setIsPreviewOpen(false)
+    setIsEditingFromResult(true)
+    setIsEditorOpen(true)
   }
 
   /* --- GIF --------------------------------------------------------------- */
@@ -2130,7 +2180,7 @@ function BoothSession({
                 disabled={isCapturing}
                 onClick={() => {
                   if (allPhotosTaken) {
-                    void openPreviewModal()
+                    void openStripEditor()
                     return
                   }
                   handleCaptureClick()
@@ -2144,7 +2194,7 @@ function BoothSession({
                 {isCapturing
                   ? "Memotret…"
                   : allPhotosTaken
-                    ? "Selesai & simpan"
+                    ? "Selesai & rapikan"
                     : "Ambil foto"}
               </button>
 
@@ -2174,7 +2224,7 @@ function BoothSession({
 
             <p className="mt-2 text-center text-xs leading-relaxed text-[#7A5A50] sm:text-left">
               {allPhotosTaken
-                ? "Semua slot terisi. Cek strip, lalu simpan hasilnya."
+                ? "Semua slot terisi. Rapikan strip dulu, lalu keluarkan hasilnya."
                 : isAutoCaptureEnabled
                   ? "Auto aktif: foto diambil berurutan sampai semua slot terisi."
                   : takenCount === 0
@@ -2632,13 +2682,13 @@ function BoothSession({
                   id="finishButton"
                   disabled={!allPhotosTaken}
                   onClick={() => {
-                    void openPreviewModal()
+                    void openStripEditor()
                   }}
                   className={`${BTN_PRIMARY} w-full`}
                 >
                   <Icon name="check" />
                   {allPhotosTaken
-                    ? "Selesai & simpan"
+                    ? "Selesai & rapikan"
                     : `Lengkapi ${totalSlots - takenCount} foto lagi`}
                 </button>
                 <button
@@ -2676,12 +2726,12 @@ function BoothSession({
             <button
               type="button"
               onClick={() => {
-                void openPreviewModal()
+                void openStripEditor()
               }}
               className={BTN_PRIMARY}
             >
               <Icon name="check" />
-              Selesai
+              Rapikan
             </button>
           </div>
         </div>
@@ -2811,8 +2861,7 @@ function BoothSession({
               Strip kamu siap.
             </h2>
             <p className="mt-1 text-xs text-[#7A5A50]">
-              PNG resolusi tinggi · edit nama, sticker, dan filter dulu · unduh
-              strip atau per slot
+              PNG resolusi tinggi · simpan strip, cetak, atau bagikan
               {frame.isFree ? " · GIF bisa dibuat di sini" : ""}.
             </p>
 
@@ -2845,34 +2894,6 @@ function BoothSession({
             </div>
 
             <div className="mt-5 space-y-2">
-              {baseStripImage ? (
-                <button
-                  type="button"
-                  id="modalEditButton"
-                  onClick={() => setIsEditorOpen(true)}
-                  className={`flex w-full items-center gap-3 rounded-[2px] border border-dashed border-[#BF3131]/45 bg-[#FEF3E2]/70 p-3 text-left transition duration-200 hover:-translate-y-0.5 hover:border-[#BF3131] hover:bg-[#FEF3E2] hover:shadow-[4px_4px_0_rgba(191,49,49,0.14)] ${FOCUS_RING}`}
-                >
-                  <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[2px] bg-[#BF3131]/10 text-[#BF3131]">
-                    <Icon name="sparkle" className="h-5 w-5" />
-                  </span>
-                  <span className="min-w-0 flex-1">
-                    <span className="block text-sm font-bold text-[#2A0A0A]">
-                      Edit strip dulu
-                    </span>
-                    <span className="mt-0.5 block text-[11px] leading-relaxed text-[#7A5A50]">
-                      Nama, tanggal, sticker, dan filter. Hasil edit ikut ke PNG,
-                      email, dan cetak.
-                    </span>
-                  </span>
-                  <span
-                    aria-hidden="true"
-                    className="shrink-0 text-lg text-[#BF3131]"
-                  >
-                    →
-                  </span>
-                </button>
-              ) : null}
-
               <p className="flex items-center justify-center gap-2 border border-dashed border-[#BF3131]/30 bg-[#FEF3E2]/60 px-3 py-2 text-center text-xs font-semibold leading-relaxed text-[#2A0A0A]">
                 <Icon
                   name="sparkle"
@@ -2991,13 +3012,26 @@ function BoothSession({
                 ) : null}
               </div>
 
-              <button
-                type="button"
-                onClick={handleClosePreview}
-                className={`${BTN_GHOST} w-full`}
-              >
-                Kembali ke kamera
-              </button>
+              <div className="grid gap-2 sm:grid-cols-2">
+                {baseStripImage ? (
+                  <button
+                    type="button"
+                    id="modalEditButton"
+                    onClick={handleEditAgain}
+                    className={BTN_GHOST}
+                  >
+                    <Icon name="sparkle" className="h-4 w-4" />
+                    Edit &amp; cetak ulang
+                  </button>
+                ) : null}
+                <button
+                  type="button"
+                  onClick={handleClosePreview}
+                  className={`${BTN_GHOST} ${baseStripImage ? "" : "sm:col-span-2"}`}
+                >
+                  Kembali ke kamera
+                </button>
+              </div>
             </div>
           </div>
         </div>
@@ -3406,10 +3440,13 @@ function BoothSession({
 
       {crop ? <CropModal request={crop} onClose={() => setCrop(null)} /> : null}
 
-      {isDeveloping ? (
+      {developMode ? (
         <BoothDevelopOverlay
-          imageUrl={developImage}
-          imageAspectRatio={developAspectRatio}
+          mode={developMode}
+          imageUrl={developMode === "printing" ? developImage : null}
+          imageAspectRatio={
+            developMode === "printing" ? developAspectRatio : null
+          }
         />
       ) : null}
 
@@ -3499,7 +3536,7 @@ function BoothSession({
           stickers={stickers}
           initialOverlays={overlays}
           initialFilter={stripFilter}
-          onClose={() => setIsEditorOpen(false)}
+          onClose={handleEditorClose}
           onApply={handleEditorApply}
         />
       ) : null}

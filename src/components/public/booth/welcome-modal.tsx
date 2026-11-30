@@ -8,8 +8,8 @@ const STEPS = [
     note: "Berdiri di depan kamera, lalu tekan Ambil foto.",
   },
   {
-    title: "Cek strip",
-    note: "Ketuk foto di strip untuk ganti atau atur potongannya.",
+    title: "Rapikan strip",
+    note: "Atur potongan foto, tambah nama dan sticker, lalu keluarkan stripnya.",
   },
   {
     title: "Simpan",

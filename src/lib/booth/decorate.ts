@@ -1,5 +1,13 @@
 import { loadImage, loadImageFromUrl } from "@/lib/frames/image";
 
+import {
+  stripFontFamily,
+  stripFontWeight,
+  type StripFont,
+} from "./strip-fonts";
+
+export type { StripFont } from "./strip-fonts";
+
 export type StripFilterValue = "none" | "warm" | "mono" | "faded" | "vivid";
 
 export const STRIP_FILTERS: {
@@ -26,26 +34,6 @@ export const STRIP_FILTERS: {
   },
 ];
 
-export type StripFont = "display" | "serif" | "mono" | "script";
-
-export const STRIP_FONTS: { value: StripFont; label: string }[] = [
-  { value: "display", label: "Poppins" },
-  { value: "serif", label: "Klasik" },
-  { value: "mono", label: "Mono" },
-  { value: "script", label: "Tulisan" },
-];
-
-export const TEXT_COLORS = [
-  "#FFFFFF",
-  "#FEF3E2",
-  "#2A0A0A",
-  "#BF3131",
-  "#FFD166",
-  "#FF8FA3",
-  "#7FD1AE",
-  "#6EA8FE",
-] as const;
-
 export type StripOverlay = {
   id: string;
   type: "text" | "sticker";
@@ -66,21 +54,40 @@ export type StripOverlay = {
   label?: string;
 };
 
-export function stripFilterCss(value: StripFilterValue): string {
-  return STRIP_FILTERS.find((item) => item.value === value)?.css ?? "none";
+/** Palet cepat untuk teks strip: netral, brand, lalu warna hangat–sejuk. */
+export const TEXT_COLORS = [
+  "#FFFFFF",
+  "#FEF3E2",
+  "#FFE8CC",
+  "#FFD166",
+  "#D4A017",
+  "#2A0A0A",
+  "#000000",
+  "#8A5A44",
+  "#BF3131",
+  "#F27059",
+  "#FF8FA3",
+  "#F7B2D9",
+  "#C77DFF",
+  "#9B8CFF",
+  "#5BC0EB",
+  "#5EC4B6",
+  "#7FD1AE",
+  "#3E7C4F",
+] as const;
+
+export function isLightColor(hex: string): boolean {
+  const value = hex.replace("#", "");
+  if (value.length !== 6) return true;
+  const red = Number.parseInt(value.slice(0, 2), 16);
+  const green = Number.parseInt(value.slice(2, 4), 16);
+  const blue = Number.parseInt(value.slice(4, 6), 16);
+  if ([red, green, blue].some((channel) => Number.isNaN(channel))) return true;
+  return 0.299 * red + 0.587 * green + 0.114 * blue > 160;
 }
 
-export function stripFontFamily(font: StripFont | undefined): string {
-  switch (font) {
-    case "serif":
-      return 'Georgia, "Times New Roman", serif';
-    case "mono":
-      return 'ui-monospace, "SFMono-Regular", "Cascadia Mono", monospace';
-    case "script":
-      return '"Brush Script MT", "Segoe Script", "Comic Sans MS", cursive';
-    default:
-      return "var(--font-sans), system-ui, sans-serif";
-  }
+export function stripFilterCss(value: StripFilterValue): string {
+  return STRIP_FILTERS.find((item) => item.value === value)?.css ?? "none";
 }
 
 function canvasFontFamily(font: StripFont | undefined): string {
@@ -91,20 +98,33 @@ function canvasFontFamily(font: StripFont | undefined): string {
     }
     return "Poppins, system-ui, sans-serif";
   }
-  return stripFontFamily(font).replace(/var\([^)]*\),\s*/, "");
+  return stripFontFamily(font);
 }
 
 function canvasFont(
   font: StripFont | undefined,
   sizePx: number,
 ): string {
-  if (font === "script") {
-    return `400 ${sizePx}px ${canvasFontFamily(font)}`;
+  return `${stripFontWeight(font)} ${sizePx}px ${canvasFontFamily(font)}`;
+}
+
+/**
+ * Pastikan font dekorasi yang dipakai sudah terunduh sebelum kanvas menggambar.
+ * Tanpa ini ekspor bisa jatuh ke font fallback saat pengguna baru memilih font.
+ */
+async function ensureTextFonts(overlays: StripOverlay[]): Promise<void> {
+  if (typeof document === "undefined" || !document.fonts) return;
+  const used = new Set<StripFont>();
+  for (const overlay of overlays) {
+    if (overlay.type === "text") used.add(overlay.font ?? "display");
   }
-  if (font === "mono") {
-    return `600 ${sizePx}px ${canvasFontFamily(font)}`;
-  }
-  return `700 ${sizePx}px ${canvasFontFamily(font)}`;
+  await Promise.all(
+    Array.from(used).map((font) =>
+      document.fonts
+        .load(`${stripFontWeight(font)} 32px ${canvasFontFamily(font)}`)
+        .catch(() => undefined),
+    ),
+  );
 }
 
 export function createOverlayId(): string {
@@ -124,6 +144,7 @@ export async function composeDecoratedStrip(
   overlays: StripOverlay[],
   filter: StripFilterValue,
 ): Promise<string> {
+  await ensureTextFonts(overlays);
   const base = await loadImage(baseImageSrc);
   const width = base.naturalWidth || base.width;
   const height = base.naturalHeight || base.height;
