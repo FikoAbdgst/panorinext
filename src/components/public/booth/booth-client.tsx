@@ -299,6 +299,93 @@ function dataUrlToBlob(dataUrl: string): Blob {
   return new Blob([bytes], { type: mime })
 }
 
+async function trimWhiteSideMargins(
+  dataUrl: string,
+): Promise<{ dataUrl: string; aspectRatio: number }> {
+  const image = await loadImage(dataUrl)
+  const sampleSize = 512
+  const scale = Math.min(
+    1,
+    sampleSize / Math.max(image.naturalWidth, image.naturalHeight),
+  )
+  const sample = document.createElement("canvas")
+  sample.width = Math.max(1, Math.round(image.naturalWidth * scale))
+  sample.height = Math.max(1, Math.round(image.naturalHeight * scale))
+  const sampleContext = sample.getContext("2d", { willReadFrequently: true })
+  if (!sampleContext) {
+    throw new Error("Gagal membaca gambar strip.")
+  }
+  sampleContext.drawImage(image, 0, 0, sample.width, sample.height)
+  const pixels = sampleContext.getImageData(
+    0,
+    0,
+    sample.width,
+    sample.height,
+  ).data
+  const minContentPixels = Math.max(2, Math.ceil(sample.height * 0.005))
+
+  function hasVisibleContent(x: number): boolean {
+    let contentPixels = 0
+    for (let y = 0; y < sample.height; y += 1) {
+      const offset = (y * sample.width + x) * 4
+      if (
+        pixels[offset] < 242 ||
+        pixels[offset + 1] < 242 ||
+        pixels[offset + 2] < 242
+      ) {
+        contentPixels += 1
+        if (contentPixels >= minContentPixels) return true
+      }
+    }
+    return false
+  }
+
+  let left = 0
+  while (left < sample.width && !hasVisibleContent(left)) left += 1
+  let right = sample.width - 1
+  while (right >= left && !hasVisibleContent(right)) right -= 1
+
+  const cropLeft = Math.floor((left / sample.width) * image.naturalWidth)
+  const cropRight = Math.ceil(((right + 1) / sample.width) * image.naturalWidth)
+  const margin = Math.ceil(image.naturalWidth * 0.003)
+  const sourceX = Math.max(0, cropLeft - margin)
+  const sourceWidth = Math.min(
+    image.naturalWidth - sourceX,
+    cropRight + margin - sourceX,
+  )
+
+  if (sourceWidth <= 0 || sourceWidth >= image.naturalWidth) {
+    return {
+      dataUrl,
+      aspectRatio: image.naturalWidth / image.naturalHeight,
+    }
+  }
+
+  const cropped = document.createElement("canvas")
+  cropped.width = sourceWidth
+  cropped.height = image.naturalHeight
+  const croppedContext = cropped.getContext("2d")
+  if (!croppedContext) {
+    throw new Error("Gagal memotong sisi putih pada strip.")
+  }
+  croppedContext.drawImage(
+    image,
+    sourceX,
+    0,
+    sourceWidth,
+    image.naturalHeight,
+    0,
+    0,
+    sourceWidth,
+    image.naturalHeight,
+  )
+
+  return {
+    dataUrl: cropped.toDataURL("image/png"),
+    aspectRatio: sourceWidth / image.naturalHeight,
+  }
+}
+
 function triggerDownload(href: string, filename: string): void {
   const link = document.createElement("a")
   link.href = href
@@ -433,6 +520,9 @@ function BoothSession({
   const [isComposing, setIsComposing] = useState(false)
   const [isDeveloping, setIsDeveloping] = useState(false)
   const [developImage, setDevelopImage] = useState<string | null>(null)
+  const [developAspectRatio, setDevelopAspectRatio] = useState<number | null>(
+    null,
+  )
   const [panningSlot, setPanningSlot] = useState<number | null>(null)
   /* Slot yang sedang diangkat untuk dipindah/ditukar dengan slot lain. */
   const [movingSlot, setMovingSlot] = useState<number | null>(null)
@@ -1332,6 +1422,7 @@ function BoothSession({
     setIsComposing(true)
     setIsDeveloping(true)
     setDevelopImage(null)
+    setDevelopAspectRatio(null)
     const startedAt = Date.now()
     try {
       const base = await buildStripDataUrl(1.0)
@@ -1346,7 +1437,9 @@ function BoothSession({
        * keluar dari celah mesin langsung frame jadi. Beri waktu minimum agar
        * strip (900ms) sempat keluar penuh dan berhenti sejenak sebelum
        * pratinjau terbuka. */
-      setDevelopImage(image)
+      const trimmedImage = await trimWhiteSideMargins(image)
+      setDevelopImage(trimmedImage.dataUrl)
+      setDevelopAspectRatio(trimmedImage.aspectRatio)
       const elapsed = Date.now() - startedAt
       await sleep(Math.max(1250, 1600 - elapsed))
       setIsPreviewOpen(true)
@@ -3314,7 +3407,10 @@ function BoothSession({
       {crop ? <CropModal request={crop} onClose={() => setCrop(null)} /> : null}
 
       {isDeveloping ? (
-        <BoothDevelopOverlay imageUrl={developImage} />
+        <BoothDevelopOverlay
+          imageUrl={developImage}
+          imageAspectRatio={developAspectRatio}
+        />
       ) : null}
 
       {blocked ? (

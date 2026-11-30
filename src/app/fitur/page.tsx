@@ -18,7 +18,9 @@ export default function FiturPage() {
         <div className="relative mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
           <BackButton />
 
-          <div className="mx-auto mt-10 max-w-2xl text-center sm:mt-12">
+          <div
+            className="feature-intro-enter mx-auto mt-10 max-w-2xl text-center sm:mt-12"
+          >
             <span className="inline-flex items-center gap-1.5 border border-[#BF3131]/30 bg-[#FFFBF3] px-2.5 py-1 text-[9px] font-bold uppercase tracking-[0.2em] text-[#BF3131]">
               <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-[#BF3131]" />
               Pilih pengalaman

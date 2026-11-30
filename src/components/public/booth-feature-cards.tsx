@@ -128,66 +128,71 @@ export function BoothFeatureCards() {
       id="pilih-fitur"
       className="mt-8 grid scroll-mt-28 gap-4 sm:mt-10 md:grid-cols-2 md:gap-5"
     >
-      {FEATURES.map((feature) => (
-        <Link
+      {FEATURES.map((feature, index) => (
+        <div
           key={feature.href}
-          href={feature.href}
-          className={`group relative flex flex-col overflow-hidden rounded-[3px] border border-[#BF3131]/20 bg-[#FFFBF3] shadow-[0_26px_60px_-42px_rgba(42,10,10,0.75)] transition duration-300 hover:-translate-y-1 hover:border-[#BF3131]/50 hover:shadow-[8px_8px_0_rgba(191,49,49,0.14)] ${FOCUS_RING}`}
+          className="feature-card-enter flex"
+          style={{ animationDelay: `${120 + index * 120}ms` }}
         >
-          <div className="relative aspect-[4/3] overflow-hidden">
-            {feature.href === "/frame" ? (
-              <FrameStripPreview />
-            ) : (
-              <FlipbookPreview />
-            )}
+          <Link
+            href={feature.href}
+            className={`group relative flex h-full w-full flex-col overflow-hidden rounded-[3px] border border-[#BF3131]/20 bg-[#FFFBF3] shadow-[0_26px_60px_-42px_rgba(42,10,10,0.75)] transition duration-300 hover:-translate-y-1 hover:border-[#BF3131]/50 hover:shadow-[8px_8px_0_rgba(191,49,49,0.14)] ${FOCUS_RING}`}
+          >
+            <div className="relative aspect-[4/3] overflow-hidden">
+              {feature.href === "/frame" ? (
+                <FrameStripPreview />
+              ) : (
+                <FlipbookPreview />
+              )}
 
-            <div className="absolute left-3 top-3 flex items-center gap-2">
-              <span className="bg-[#FEF3E2] px-2 py-1 text-[9px] font-extrabold uppercase tracking-[0.18em] text-[#BF3131]">
-                {feature.number}
-              </span>
-              <span className="border border-[#FEF3E2]/35 bg-[#2A0A0A]/45 px-2 py-1 text-[8px] font-bold uppercase tracking-[0.18em] text-[#FEF3E2] backdrop-blur">
-                {feature.badge}
-              </span>
+              <div className="absolute left-3 top-3 flex items-center gap-2">
+                <span className="bg-[#FEF3E2] px-2 py-1 text-[9px] font-extrabold uppercase tracking-[0.18em] text-[#BF3131]">
+                  {feature.number}
+                </span>
+                <span className="border border-[#FEF3E2]/35 bg-[#2A0A0A]/45 px-2 py-1 text-[8px] font-bold uppercase tracking-[0.18em] text-[#FEF3E2] backdrop-blur">
+                  {feature.badge}
+                </span>
+              </div>
             </div>
-          </div>
 
-          <div className="flex flex-1 flex-col p-5 sm:p-6">
-            <div className="flex items-start justify-between gap-3">
-              <h2 className="text-2xl font-extrabold leading-tight tracking-[-0.04em] text-[#2A0A0A]">
-                {feature.title}
-              </h2>
-              <span
-                aria-hidden="true"
-                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[#BF3131]/30 text-[#BF3131] transition duration-300 group-hover:border-[#BF3131] group-hover:bg-[#BF3131] group-hover:text-[#FEF3E2]"
-              >
-                <svg
-                  viewBox="0 0 24 24"
-                  className="h-4 w-4"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
+            <div className="flex flex-1 flex-col p-5 sm:p-6">
+              <div className="flex items-start justify-between gap-3">
+                <h2 className="text-2xl font-extrabold leading-tight tracking-[-0.04em] text-[#2A0A0A]">
+                  {feature.title}
+                </h2>
+                <span
+                  aria-hidden="true"
+                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-[#BF3131]/30 text-[#BF3131] transition duration-300 group-hover:border-[#BF3131] group-hover:bg-[#BF3131] group-hover:text-[#FEF3E2]"
                 >
-                  <path d="M5 12h14M13 6l6 6-6 6" />
-                </svg>
-              </span>
-            </div>
+                  <svg
+                    viewBox="0 0 24 24"
+                    className="h-4 w-4"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  >
+                    <path d="M5 12h14M13 6l6 6-6 6" />
+                  </svg>
+                </span>
+              </div>
 
-            <p className="mb-5 mt-2 text-sm leading-relaxed text-[#5B3A32]">
-              {feature.description}
-            </p>
+              <p className="mb-5 mt-2 text-sm leading-relaxed text-[#5B3A32]">
+                {feature.description}
+              </p>
 
-            <div className="mt-auto flex items-center justify-between gap-3 border-t border-dashed border-[#BF3131]/20 pt-3">
-              <span className="text-[9px] font-bold uppercase tracking-[0.16em] text-[#7A5A50]">
-                {feature.meta}
-              </span>
-              <span className="whitespace-nowrap text-xs font-bold text-[#BF3131]">
-                Mulai →
-              </span>
+              <div className="mt-auto flex items-center justify-between gap-3 border-t border-dashed border-[#BF3131]/20 pt-3">
+                <span className="text-[9px] font-bold uppercase tracking-[0.16em] text-[#7A5A50]">
+                  {feature.meta}
+                </span>
+                <span className="whitespace-nowrap text-xs font-bold text-[#BF3131]">
+                  Mulai →
+                </span>
+              </div>
             </div>
-          </div>
-        </Link>
+          </Link>
+        </div>
       ))}
     </div>
   )

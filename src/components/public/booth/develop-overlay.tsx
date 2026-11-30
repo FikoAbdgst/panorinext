@@ -4,19 +4,20 @@
  * Animasi "mencuci foto": strip keluar dari celah photobox selama strip final
  * disusun. Ditampilkan saat pengguna menekan Selesai & simpan.
  *
- * `imageUrl` adalah hasil komposit final yang benar-benar akan disimpan. Strip
- * baru dirender setelah gambar itu siap, jadi yang keluar dari celah mesin
- * selalu frame yang sudah jadi — tidak ada placeholder yang berganti di tengah
- * animasi.
+ * `imageUrl` adalah salinan animasi dari komposit final; margin putih di
+ * sampingnya sudah dipangkas tanpa mengubah file yang disimpan. Strip baru
+ * dirender setelah gambar siap, jadi frame yang keluar selalu hasil akhir.
  */
 export function BoothDevelopOverlay({
   title = "Mencuci foto…",
   hint = "Strip kamu sedang keluar dari photobox.",
   imageUrl = null,
+  imageAspectRatio = null,
 }: {
   title?: string
   hint?: string
   imageUrl?: string | null
+  imageAspectRatio?: number | null
 }) {
   return (
     <div
@@ -27,7 +28,14 @@ export function BoothDevelopOverlay({
       <div className="booth-develop-box shrink-0" aria-hidden="true">
         <span className="booth-develop-brand">PanoriCam</span>
         {imageUrl ? (
-          <div className="booth-develop-slot">
+          <div
+            className="booth-develop-slot"
+            style={
+              imageAspectRatio
+                ? { aspectRatio: String(imageAspectRatio) }
+                : undefined
+            }
+          >
             <div className="booth-develop-strip">
               <img
                 src={imageUrl}
