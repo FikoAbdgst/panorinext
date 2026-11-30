@@ -81,6 +81,8 @@ const BTN_PRIMARY = `inline-flex min-h-12 items-center justify-center gap-2 roun
 
 const BTN_SECONDARY = `inline-flex min-h-12 items-center justify-center gap-2 rounded-[2px] border border-[#BF3131]/35 bg-[#FFFBF3]/70 px-5 py-3 text-sm font-semibold text-[#BF3131] transition duration-200 hover:bg-[#FFFBF3] disabled:pointer-events-none disabled:opacity-40 ${FOCUS_RING}`
 
+const BTN_SLOT_DOWNLOAD = `inline-flex min-h-11 items-center justify-center gap-2 rounded-[2px] border border-[#7A1C1C] bg-[#BF3131] px-3 py-2 text-xs font-bold text-[#FEF3E2] shadow-[2px_2px_0_#7A1C1C] transition duration-200 hover:-translate-y-0.5 hover:bg-[#A02828] hover:shadow-[3px_3px_0_#7A1C1C] active:translate-y-0 disabled:pointer-events-none disabled:opacity-50 ${FOCUS_RING}`
+
 const BTN_GHOST = `inline-flex min-h-11 items-center justify-center gap-2 rounded-[2px] px-4 py-2.5 text-sm font-semibold text-[#7A3E32] transition duration-200 hover:bg-[#BF3131]/8 hover:text-[#2A0A0A] disabled:pointer-events-none disabled:opacity-40 ${FOCUS_RING}`
 
 const MODAL_OVERLAY =
@@ -772,20 +774,20 @@ function BoothSession({
     }
   }, [])
 
+  const takenCount = photos.filter(Boolean).length
+  const allPhotosTaken = takenCount === totalSlots
+  const nextEmptySlot = photos.findIndex((photo) => !photo)
+
   const scale = useMemo(
     () =>
       Math.min(
-        Math.min(stripBox.width, 236) / frame.width,
+        Math.max(0, Math.min(stripBox.width - 88, 264)) / frame.width,
         stripBox.maxHeight / frame.height,
       ),
     [frame.height, frame.width, stripBox],
   )
   const panelWidth = Math.round(frame.width * scale)
   const panelHeight = Math.round(frame.height * scale)
-
-  const takenCount = photos.filter(Boolean).length
-  const allPhotosTaken = takenCount === totalSlots
-  const nextEmptySlot = photos.findIndex((photo) => !photo)
   const showFlashToggle =
     facingMode === "user" || (isMobile && facingMode === "environment")
   /* Flash hanya berlaku saat tombolnya tampil: di Laravel, menyembunyikan tombol
@@ -1843,9 +1845,12 @@ function BoothSession({
     try {
       let photoPath: string | null = null
       if (testimoniConsent && previewImage) {
-        const uploadTargetResponse = await fetch("/api/testimonials/upload-url", {
-          method: "POST",
-        })
+        const uploadTargetResponse = await fetch(
+          "/api/testimonials/upload-url",
+          {
+            method: "POST",
+          },
+        )
         const uploadTarget = (await uploadTargetResponse.json()) as {
           success?: boolean
           message?: string
@@ -1943,8 +1948,8 @@ function BoothSession({
         />
       ) : null}
 
-      <header className="relative z-30 border-b border-dashed border-[#BF3131]/25 bg-[#FEF3E2]/90 backdrop-blur-sm">
-        <div className="mx-auto flex h-16 w-full max-w-6xl items-center gap-2 px-4 sm:gap-3 sm:px-6">
+      <header className="sticky top-0 z-30 border-b border-[#BF3131]/20 bg-[#FEF3E2]/95 backdrop-blur-md">
+        <div className="mx-auto flex h-14 w-full max-w-6xl items-center gap-2 px-4 sm:h-16 sm:gap-3 sm:px-6">
           <Link
             href="/frame"
             aria-label="Kembali pilih frame"
@@ -1954,12 +1959,17 @@ function BoothSession({
             <span className="hidden sm:inline">Kembali</span>
           </Link>
 
-          <div className="ml-1 min-w-0 flex-1">
-            <h1 className="truncate text-sm font-semibold leading-tight text-[#2A0A0A]">
-              {frame.name}
-            </h1>
-            <p className="truncate text-[10px] font-semibold uppercase tracking-[0.16em] text-[#7A5A50]">
-              {frame.isFree ? "Gratis" : "Premium"} · {totalSlots} foto
+          <div className="ml-0.5 min-w-0 flex-1 sm:ml-1">
+            <div className="flex items-center gap-2">
+              <h1 className="truncate text-[15px] font-semibold leading-tight tracking-[-0.01em] text-[#2A0A0A]">
+                {frame.name}
+              </h1>
+              <span className="shrink-0 border border-[#BF3131]/35 px-1.5 py-0.5 text-[9px] font-bold uppercase leading-tight tracking-[0.12em] text-[#BF3131]">
+                {frame.isFree ? "Gratis" : "Premium"}
+              </span>
+            </div>
+            <p className="truncate text-[10px] font-medium leading-tight text-[#7A5A50]">
+              {totalSlots} foto · {takenCount} terisi
             </p>
           </div>
 
@@ -1989,17 +1999,17 @@ function BoothSession({
         </div>
       </header>
 
-      <main className="relative z-10 mx-auto w-full max-w-6xl flex-1 px-4 pb-24 pt-5 sm:px-6 sm:pt-7 md:pb-10">
+      <main className="relative z-10 mx-auto w-full max-w-6xl flex-1 px-4 pb-28 pt-4 sm:px-6 sm:pt-5 md:pb-10">
         {!frame.isFree ? (
           <div
-            className="mb-4 flex items-start gap-2.5 border border-dashed border-[#BF3131]/30 bg-[#FFFBF3] px-3.5 py-2.5 text-xs leading-relaxed text-[#5B3A32]"
+            className="mb-3 flex items-center gap-2 border border-[#BF3131]/25 bg-[#FFFBF3] px-3 py-2 text-[11px] leading-relaxed text-[#5B3A32]"
             role="note"
           >
             <Icon
               name="sparkle"
-              className="mt-0.5 h-4 w-4 shrink-0 text-[#BF3131]"
+              className="h-3.5 w-3.5 shrink-0 text-[#BF3131]"
             />
-            <p>
+            <p className="min-w-0">
               <span className="font-semibold text-[#2A0A0A]">
                 Frame premium.
               </span>{" "}
@@ -2008,7 +2018,7 @@ function BoothSession({
           </div>
         ) : null}
 
-        <div className="grid gap-5 md:grid-cols-[minmax(0,1fr)_236px] md:items-start md:gap-6 lg:grid-cols-[minmax(0,1fr)_280px] lg:gap-7 xl:grid-cols-[minmax(0,1fr)_320px]">
+        <div className="grid gap-4 md:grid-cols-[minmax(0,1fr)_284px] md:items-start lg:grid-cols-[minmax(0,1fr)_320px] lg:gap-6">
           <section aria-label="Kamera" className="min-w-0">
             <div className="relative overflow-hidden rounded-[3px] border border-[#2A0A0A]/15 bg-[#1B0D0B] p-2 shadow-[0_22px_45px_-32px_rgba(42,10,10,0.85)] sm:p-3">
               <div className="relative aspect-[4/3] max-h-[64svh] w-full overflow-hidden rounded-[2px] bg-[#0F0706]">
@@ -2060,15 +2070,15 @@ function BoothSession({
               </div>
             </div>
 
-            <div className="mt-3 space-y-3">
-              <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
-                <span className="mr-0.5 text-[10px] font-bold uppercase tracking-[0.18em] text-[#7A5A50]">
+            <div className="mt-3 border border-[#BF3131]/25 bg-[#FFFBF3]">
+              <div className="flex items-stretch border-b border-dashed border-[#BF3131]/20">
+                <span className="flex w-14 shrink-0 items-center justify-center border-r border-dashed border-[#BF3131]/20 px-1 text-center text-[9px] font-bold uppercase leading-[1.2] tracking-[0.12em] text-[#7A5A50] sm:w-16">
                   Filter
                 </span>
                 <div
                   role="group"
                   aria-label="Filter kamera"
-                  className="flex flex-wrap gap-1.5"
+                  className="flex min-w-0 flex-1 gap-1 overflow-x-auto p-1.5 [scrollbar-width:none] sm:flex-wrap sm:overflow-visible"
                 >
                   {FILTER_OPTIONS.map((option) => (
                     <button
@@ -2076,10 +2086,10 @@ function BoothSession({
                       type="button"
                       aria-pressed={filter === option.value}
                       onClick={() => setFilter(option.value)}
-                      className={`min-h-11 rounded-[2px] border px-2.5 py-1 text-xs font-semibold transition ${
+                      className={`min-h-9 shrink-0 rounded-[2px] border px-2.5 text-[11px] font-semibold transition ${
                         filter === option.value
                           ? "border-[#BF3131] bg-[#BF3131] text-[#FEF3E2]"
-                          : "border-[#BF3131]/25 bg-[#FFFBF3]/60 text-[#7A3E32] hover:border-[#BF3131]/50 hover:text-[#2A0A0A]"
+                          : "border-[#BF3131]/20 bg-[#FFFBF3] text-[#7A3E32] hover:border-[#BF3131]/45 hover:bg-[#FEF3E2]"
                       } ${FOCUS_RING}`}
                     >
                       {option.label}
@@ -2088,153 +2098,167 @@ function BoothSession({
                 </div>
               </div>
 
-              <div className="flex flex-nowrap items-center gap-1.5 overflow-x-auto border-t border-dashed border-[#BF3131]/25 pb-1 pt-2.5 [scrollbar-width:none] sm:flex-wrap sm:overflow-visible sm:pb-0">
-                <button
-                  type="button"
-                  aria-pressed={isMirrored}
-                  onClick={() => setIsMirrored((mirrored) => !mirrored)}
-                  className={`inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-[2px] border px-2.5 py-1.5 text-xs font-semibold transition ${
-                    isMirrored
-                      ? "border-[#BF3131] bg-[#BF3131]/10 text-[#BF3131]"
-                      : "border-transparent text-[#7A3E32] hover:bg-[#BF3131]/8"
-                  } ${FOCUS_RING}`}
-                >
-                  <Icon name="mirror" className="h-4 w-4" />
-                  Cermin
-                  {isMirrored ? <span className="sr-only">aktif</span> : null}
-                </button>
-
-                <button
-                  type="button"
-                  aria-pressed={countdownSetting !== 0}
-                  onClick={() => {
-                    const currentIndex =
-                      COUNTDOWN_OPTIONS.indexOf(countdownSetting)
-                    const nextIndex =
-                      (currentIndex + 1) % COUNTDOWN_OPTIONS.length
-                    setCountdownSetting(COUNTDOWN_OPTIONS[nextIndex])
-                  }}
-                  className={`inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-[2px] border px-2.5 py-1.5 text-xs font-semibold tabular-nums transition ${
-                    countdownSetting !== 0
-                      ? "border-[#BF3131] bg-[#BF3131]/10 text-[#BF3131]"
-                      : "border-transparent text-[#7A3E32] hover:bg-[#BF3131]/8"
-                  } ${FOCUS_RING}`}
-                >
-                  <Icon name="timer" className="h-4 w-4" />
-                  {countdownSetting === 0
-                    ? "Tanpa timer"
-                    : `Timer ${countdownSetting}s`}
-                </button>
-
-                {showFlashToggle ? (
+              <div className="flex items-stretch border-b border-dashed border-[#BF3131]/20">
+                <span className="flex w-14 shrink-0 items-center justify-center border-r border-dashed border-[#BF3131]/20 px-1 text-center text-[9px] font-bold uppercase leading-[1.2] tracking-[0.12em] text-[#7A5A50] sm:w-16">
+                  Alat
+                </span>
+                <div className="grid min-w-0 flex-1 grid-cols-2 gap-1 p-1.5 sm:grid-cols-4">
                   <button
                     type="button"
-                    aria-pressed={flashEnabled}
-                    onClick={() => setIsFlashEnabled((enabled) => !enabled)}
-                    className={`inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-[2px] border px-2.5 py-1.5 text-xs font-semibold transition ${
-                      flashEnabled
-                        ? "border-[#BF3131] bg-[#BF3131]/10 text-[#BF3131]"
-                        : "border-transparent text-[#7A3E32] hover:bg-[#BF3131]/8"
+                    aria-pressed={isMirrored}
+                    onClick={() => setIsMirrored((mirrored) => !mirrored)}
+                    className={`inline-flex min-h-9 items-center justify-center gap-1.5 rounded-[2px] border px-2 text-[11px] font-semibold transition ${
+                      isMirrored
+                        ? "border-[#BF3131] bg-[#BF3131]/[0.1] text-[#BF3131]"
+                        : "border-[#BF3131]/20 bg-[#FFFBF3] text-[#7A3E32] hover:border-[#BF3131]/45 hover:bg-[#FEF3E2]"
                     } ${FOCUS_RING}`}
                   >
-                    <Icon name="flash" className="h-4 w-4" />
-                    Flash
+                    <Icon name="mirror" className="h-4 w-4 shrink-0" />
+                    Mirror
+                    {isMirrored ? <span className="sr-only">aktif</span> : null}
                   </button>
-                ) : null}
 
-                <button
-                  type="button"
-                  aria-pressed={isAutoCaptureEnabled}
-                  onClick={() => setIsAutoCaptureEnabled((enabled) => !enabled)}
-                  className={`inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-[2px] border px-2.5 py-1.5 text-xs font-semibold transition ${
-                    isAutoCaptureEnabled
-                      ? "border-[#BF3131] bg-[#BF3131]/10 text-[#BF3131]"
-                      : "border-transparent text-[#7A3E32] hover:bg-[#BF3131]/8"
-                  } ${FOCUS_RING}`}
-                >
-                  <Icon name="auto" className="h-4 w-4" />
-                  Auto
-                </button>
-
-                {isMobile ? (
                   <button
                     type="button"
+                    aria-pressed={countdownSetting !== 0}
                     onClick={() => {
-                      void startWebcam(
-                        facingMode === "user" ? "environment" : "user",
-                      )
+                      const currentIndex =
+                        COUNTDOWN_OPTIONS.indexOf(countdownSetting)
+                      const nextIndex =
+                        (currentIndex + 1) % COUNTDOWN_OPTIONS.length
+                      setCountdownSetting(COUNTDOWN_OPTIONS[nextIndex])
                     }}
-                    className={`inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-[2px] border border-transparent px-2.5 py-1.5 text-xs font-semibold text-[#7A3E32] transition hover:bg-[#BF3131]/8 ${FOCUS_RING}`}
+                    className={`inline-flex min-h-9 items-center justify-center gap-1.5 rounded-[2px] border px-2 text-[11px] font-semibold tabular-nums transition ${
+                      countdownSetting !== 0
+                        ? "border-[#BF3131] bg-[#BF3131]/[0.1] text-[#BF3131]"
+                        : "border-[#BF3131]/20 bg-[#FFFBF3] text-[#7A3E32] hover:border-[#BF3131]/45 hover:bg-[#FEF3E2]"
+                    } ${FOCUS_RING}`}
                   >
-                    <Icon name="camera" className="h-4 w-4" />
-                    Balik kamera
+                    <Icon name="timer" className="h-4 w-4 shrink-0" />
+                    {countdownSetting === 0
+                      ? "No timer"
+                      : `Timer ${countdownSetting}s`}
                   </button>
-                ) : null}
+
+                  {showFlashToggle ? (
+                    <button
+                      type="button"
+                      aria-pressed={flashEnabled}
+                      onClick={() => setIsFlashEnabled((enabled) => !enabled)}
+                      className={`inline-flex min-h-9 items-center justify-center gap-1.5 rounded-[2px] border px-2 text-[11px] font-semibold transition ${
+                        flashEnabled
+                          ? "border-[#BF3131] bg-[#BF3131]/[0.1] text-[#BF3131]"
+                          : "border-[#BF3131]/20 bg-[#FFFBF3] text-[#7A3E32] hover:border-[#BF3131]/45 hover:bg-[#FEF3E2]"
+                      } ${FOCUS_RING}`}
+                    >
+                      <Icon name="flash" className="h-4 w-4 shrink-0" />
+                      Flash
+                    </button>
+                  ) : null}
+
+                  <button
+                    type="button"
+                    aria-pressed={isAutoCaptureEnabled}
+                    onClick={() =>
+                      setIsAutoCaptureEnabled((enabled) => !enabled)
+                    }
+                    className={`inline-flex min-h-9 items-center justify-center gap-1.5 rounded-[2px] border px-2 text-[11px] font-semibold transition ${
+                      isAutoCaptureEnabled
+                        ? "border-[#BF3131] bg-[#BF3131]/[0.1] text-[#BF3131]"
+                        : "border-[#BF3131]/20 bg-[#FFFBF3] text-[#7A3E32] hover:border-[#BF3131]/45 hover:bg-[#FEF3E2]"
+                    } ${FOCUS_RING}`}
+                  >
+                    <Icon name="auto" className="h-4 w-4 shrink-0" />
+                    Auto Take
+                  </button>
+
+                  {isMobile ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void startWebcam(
+                          facingMode === "user" ? "environment" : "user",
+                        )
+                      }}
+                      className={`inline-flex min-h-9 items-center justify-center gap-1.5 rounded-[2px] border border-[#BF3131]/20 bg-[#FFFBF3] px-2 text-[11px] font-semibold text-[#7A3E32] transition hover:border-[#BF3131]/45 hover:bg-[#FEF3E2] ${FOCUS_RING}`}
+                    >
+                      <Icon name="camera" className="h-4 w-4 shrink-0" />
+                      Balik kamera
+                    </button>
+                  ) : null}
+                </div>
+              </div>
+
+              <div className="space-y-2 p-2">
+                <div className="flex flex-col gap-2 sm:flex-row">
+                  <button
+                    type="button"
+                    id="captureButton"
+                    disabled={isCapturing}
+                    onClick={() => {
+                      if (allPhotosTaken) {
+                        void openStripEditor()
+                        return
+                      }
+                      handleCaptureClick()
+                    }}
+                    className={`${BTN_PRIMARY} w-full sm:flex-1`}
+                  >
+                    <Icon
+                      name={allPhotosTaken ? "check" : "camera"}
+                      className={
+                        isCapturing ? "h-5 w-5 animate-pulse" : "h-5 w-5"
+                      }
+                    />
+                    {isCapturing
+                      ? "Memotret…"
+                      : allPhotosTaken
+                        ? "Rapikan strip"
+                        : "Ambil foto"}
+                  </button>
+
+                  <button
+                    type="button"
+                    id="uploadButton"
+                    onClick={handleUploadClick}
+                    className={`${BTN_SECONDARY} w-full sm:w-auto`}
+                  >
+                    <Icon name="upload" />
+                    Unggah foto
+                  </button>
+
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept="image/*,.heic,.heif"
+                    className="hidden"
+                    onChange={(event) => {
+                      const file = event.target.files?.[0]
+                      if (file) {
+                        handleFileSelected(file)
+                      }
+                    }}
+                  />
+                </div>
+
+                <p className="px-0.5 text-[11px] leading-relaxed text-[#7A5A50]">
+                  {allPhotosTaken
+                    ? "Semua slot terisi. Rapikan strip dulu, lalu keluarkan hasilnya."
+                    : isAutoCaptureEnabled
+                      ? "Auto aktif: foto diambil berurutan sampai semua slot terisi."
+                      : takenCount === 0
+                        ? `Tekan Ambil foto untuk mulai. Sesi ini butuh ${totalSlots} jepretan.`
+                        : `Sisa ${totalSlots - takenCount} foto · lanjut slot ${nextEmptySlot + 1}. Ketuk foto di strip untuk menggantinya.`}
+                </p>
               </div>
             </div>
-
-            <div className="mt-4 flex flex-col gap-2.5 sm:flex-row">
-              <button
-                type="button"
-                id="captureButton"
-                disabled={isCapturing}
-                onClick={() => {
-                  if (allPhotosTaken) {
-                    void openStripEditor()
-                    return
-                  }
-                  handleCaptureClick()
-                }}
-                className={`${BTN_PRIMARY} w-full sm:flex-1`}
-              >
-                <Icon
-                  name={allPhotosTaken ? "check" : "camera"}
-                  className={isCapturing ? "h-5 w-5 animate-pulse" : "h-5 w-5"}
-                />
-                {isCapturing
-                  ? "Memotret…"
-                  : allPhotosTaken
-                    ? "Selesai & rapikan"
-                    : "Ambil foto"}
-              </button>
-
-              <button
-                type="button"
-                id="uploadButton"
-                onClick={handleUploadClick}
-                className={`${BTN_SECONDARY} w-full sm:w-auto`}
-              >
-                <Icon name="upload" />
-                Unggah foto
-              </button>
-
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept="image/*,.heic,.heif"
-                className="hidden"
-                onChange={(event) => {
-                  const file = event.target.files?.[0]
-                  if (file) {
-                    handleFileSelected(file)
-                  }
-                }}
-              />
-            </div>
-
-            <p className="mt-2 text-center text-xs leading-relaxed text-[#7A5A50] sm:text-left">
-              {allPhotosTaken
-                ? "Semua slot terisi. Rapikan strip dulu, lalu keluarkan hasilnya."
-                : isAutoCaptureEnabled
-                  ? "Auto aktif: foto diambil berurutan sampai semua slot terisi."
-                  : takenCount === 0
-                    ? `Tekan Ambil foto untuk mulai. Sesi ini butuh ${totalSlots} jepretan.`
-                    : `Sisa ${totalSlots - takenCount} foto · lanjut slot ${nextEmptySlot + 1}. Ketuk foto di strip untuk menggantinya.`}
-            </p>
           </section>
 
-          <aside aria-label="Strip foto" className="min-w-0 md:sticky md:top-20">
-            <div className="booth-tape relative mt-2 border border-[#BF3131]/25 bg-[#FFFBF3] p-4 shadow-[6px_6px_0_rgba(191,49,49,0.08)] sm:p-5 md:mt-0">
+          <aside
+            aria-label="Strip foto"
+            className="min-w-0 md:sticky md:top-20"
+          >
+            <div className="booth-tape relative mt-2 border border-[#BF3131]/25 bg-[#FFFBF3] p-3.5 shadow-[0_18px_40px_-34px_rgba(42,10,10,0.5)] sm:p-4 md:mt-0">
               <span
                 aria-hidden="true"
                 className="absolute left-2 top-2 h-3 w-3 border-l border-t border-[#BF3131]/40"
@@ -2252,56 +2276,78 @@ function BoothSession({
                 className="absolute bottom-2 right-2 h-3 w-3 border-b border-r border-[#BF3131]/40"
               />
 
-              <div className="flex items-start justify-between gap-3 border-b border-dashed border-[#BF3131]/25 pb-3">
+              <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0">
                   <h2 className="text-[11px] font-bold uppercase tracking-[0.18em] text-[#2A0A0A]">
                     Strip kamu
                   </h2>
-                  <p className="mt-1 text-[9px] font-semibold uppercase tracking-[0.16em] text-[#7A5A50]">
+                  <p className="mt-0.5 text-[10px] font-medium leading-relaxed text-[#7A5A50]">
                     {frame.isFree ? "Gratis" : "Premium"} · {totalSlots} foto ·
                     siap cetak
                   </p>
                 </div>
-                <span className="shrink-0 rounded-[2px] bg-[#BF3131] px-2 py-1 text-[10px] font-bold tabular-nums text-[#FEF3E2]">
+                <span className="shrink-0 border border-[#BF3131]/35 px-2 py-[3px] text-[10px] font-bold leading-none tabular-nums text-[#BF3131]">
                   {String(takenCount).padStart(2, "0")}/
                   {String(totalSlots).padStart(2, "0")}
                 </span>
+              </div>
+
+              <div
+                aria-hidden="true"
+                className="mt-2.5 flex items-center gap-1 pb-3"
+              >
+                {slots.map((_, index) => (
+                  <span
+                    key={`tick-${index}`}
+                    className={`h-1.5 flex-1 rounded-full transition-colors duration-300 ${
+                      photos[index]
+                        ? "bg-[#BF3131]"
+                        : index === nextEmptySlot
+                          ? "bg-[#BF3131]/35"
+                          : "bg-[#BF3131]/12"
+                    }`}
+                  />
+                ))}
               </div>
               <p className="sr-only" aria-live="polite">
                 {takenCount} dari {totalSlots} foto sudah terisi.
               </p>
 
-              <div ref={stripRowRef} className="mt-4 flex justify-center">
+              <div ref={stripRowRef} className="flex justify-center">
                 <div
                   className="frame-container relative"
-                  style={{ width: panelWidth, height: panelHeight }}
+                  style={{
+                    width: panelWidth + 88,
+                    height: panelHeight,
+                  }}
                 >
                   {movingSlot !== null &&
-                    dragPoint !== null &&
-                    photos[movingSlot] ? (
-                      <div
-                        aria-hidden="true"
-                        className="pointer-events-none absolute z-40 h-[74px] w-[74px] -translate-x-1/2 -translate-y-1/2 overflow-hidden rounded-[2px] shadow-[0_16px_34px_-14px_rgba(42,10,10,0.75)] ring-2 ring-[#BF3131]"
-                        style={{ left: dragPoint.x, top: dragPoint.y }}
-                      >
-                        <img
-                          src={photos[movingSlot] ?? undefined}
-                          alt=""
-                          className="h-full w-full object-cover"
-                          style={{
-                            objectPosition: getCoverObjectPosition(
-                              photoPans[movingSlot]?.x ?? 0,
-                              photoPans[movingSlot]?.y ?? 0,
-                            ),
-                          }}
-                        />
-                      </div>
-                    ) : null}
+                  dragPoint !== null &&
+                  photos[movingSlot] ? (
+                    <div
+                      aria-hidden="true"
+                      className="pointer-events-none absolute z-40 h-[74px] w-[74px] -translate-x-1/2 -translate-y-1/2 overflow-hidden rounded-[2px] shadow-[0_16px_34px_-14px_rgba(42,10,10,0.75)] ring-2 ring-[#BF3131]"
+                      style={{ left: 44 + dragPoint.x, top: dragPoint.y }}
+                    >
+                      <img
+                        src={photos[movingSlot] ?? undefined}
+                        alt=""
+                        className="h-full w-full object-cover"
+                        style={{
+                          objectPosition: getCoverObjectPosition(
+                            photoPans[movingSlot]?.x ?? 0,
+                            photoPans[movingSlot]?.y ?? 0,
+                          ),
+                        }}
+                      />
+                    </div>
+                  ) : null}
                   <div
                     id="frameTemplate"
                     ref={frameRef}
-                    className="relative h-full w-full rounded-[2px] bg-white shadow-[0_14px_30px_-22px_rgba(42,10,10,0.7)]"
-                    >
+                    className="absolute left-11 top-0 rounded-[2px] bg-white shadow-[0_14px_30px_-22px_rgba(42,10,10,0.7)]"
+                    style={{ width: panelWidth, height: panelHeight }}
+                  >
                     {slots.map((slot, index) => {
                       const slotStyle = {
                         left: slot.x * scale,
@@ -2487,10 +2533,7 @@ function BoothSession({
                                 })
                               }
                               setDropSlot(
-                                slotIndexAtPoint(
-                                  event.clientX,
-                                  event.clientY,
-                                ),
+                                slotIndexAtPoint(event.clientX, event.clientY),
                               )
                               return
                             }
@@ -2557,19 +2600,6 @@ function BoothSession({
                               >
                                 <button
                                   type="button"
-                                  aria-label={`Ganti foto slot ${index + 1}`}
-                                  className={`retake-button booth-retake-button flex h-8 w-8 items-center justify-center rounded-full bg-[#FFFBF3] text-[#BF3131] shadow-md transition hover:bg-white ${FOCUS_RING}`}
-                                  data-index={index}
-                                  data-has-photo="true"
-                                  onClick={(event) => {
-                                    event.stopPropagation()
-                                    if (!isCapturing) setRetakeIndex(index)
-                                  }}
-                                >
-                                  <Icon name="reset" className="h-4 w-4" />
-                                </button>
-                                <button
-                                  type="button"
                                   aria-label={`Atur ulang potongan foto slot ${index + 1}`}
                                   className={`recrop-button booth-recrop-button flex h-8 w-8 items-center justify-center rounded-full bg-[#FFFBF3] text-[#BF3131] shadow-md transition hover:bg-white ${FOCUS_RING}`}
                                   data-index={index}
@@ -2604,7 +2634,13 @@ function BoothSession({
                             data-slot={index}
                           >
                             <div className="flex h-full items-center justify-center rounded-lg p-2">
-                              <Image src="/logo.png" alt="" width={666} height={375} className="h-24 w-auto" />
+                              <Image
+                                src="/logo.png"
+                                alt=""
+                                width={666}
+                                height={375}
+                                className="h-24 w-auto"
+                              />
                             </div>
                           </div>
                         ))
@@ -2618,65 +2654,51 @@ function BoothSession({
                       />
                     ) : null}
                   </div>
+                  {slots.map((slot, index) => (
+                    <button
+                      key={`retake-slot-${index}`}
+                      type="button"
+                      aria-label={`Ganti foto slot ${index + 1}`}
+                      title={`Ganti foto slot ${index + 1}`}
+                      disabled={!photos[index] || isCapturing}
+                      className={`group absolute left-0 z-40 flex h-10 w-10 items-center justify-center rounded-[3px] text-[#BF3131] transition-colors hover:bg-[#BF3131]/10 hover:text-[#A02828] active:bg-[#BF3131]/15 disabled:cursor-not-allowed disabled:pointer-events-none disabled:opacity-30 ${FOCUS_RING}`}
+                      style={{
+                        top: (slot.y + slot.h / 2) * scale - 20,
+                      }}
+                      onClick={() => setRetakeIndex(index)}
+                    >
+                      <Icon name="reset" className="h-4 w-4" />
+                    </button>
+                  ))}
+                  {slots.map((slot, index) => (
+                    <button
+                      key={`download-slot-${index}`}
+                      type="button"
+                      aria-label={`Unduh slot ${index + 1}`}
+                      title={`Unduh slot ${index + 1}`}
+                      disabled={!photos[index] || downloadingSlot !== null}
+                      className={`group absolute z-40 flex h-10 w-10 items-center justify-center rounded-[3px] text-[#BF3131] transition-colors hover:bg-[#BF3131]/10 hover:text-[#A02828] active:bg-[#BF3131]/15 disabled:cursor-not-allowed disabled:pointer-events-none disabled:opacity-30 ${FOCUS_RING}`}
+                      style={{
+                        left: panelWidth + 48,
+                        top: (slot.y + slot.h / 2) * scale - 20,
+                      }}
+                      onClick={() => {
+                        void downloadSlotPhoto(index)
+                      }}
+                    >
+                      <Icon name="download" className="h-4 w-4" />
+                    </button>
+                  ))}
                 </div>
               </div>
 
-              <div
-                aria-hidden="true"
-                className="mx-auto mt-3 flex max-w-[240px] items-center gap-1.5"
-              >
-                {slots.map((_, index) => (
-                  <span
-                    key={`tick-${index}`}
-                    className={`h-1.5 flex-1 rounded-full transition-colors duration-300 ${
-                      photos[index]
-                        ? "bg-[#BF3131]"
-                        : index === nextEmptySlot
-                          ? "bg-[#BF3131]/35"
-                          : "bg-[#BF3131]/12"
-                    }`}
-                  />
-                ))}
-              </div>
-
-              {takenCount > 0 ? (
-                <div className="mt-3 border border-dashed border-[#BF3131]/25 bg-[#FEF3E2]/50 p-2.5">
-                  <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-[#7A5A50]">
-                    Unduh per slot
-                  </p>
-                  <p className="mt-1 text-[10px] leading-relaxed text-[#7A5A50]">
-                    Posisi geser foto ikut tersimpan.
-                  </p>
-                  <div className="mt-2 grid grid-cols-2 gap-1.5">
-                    {slots.map((_, index) =>
-                      photos[index] ? (
-                        <button
-                          key={`download-slot-${index}`}
-                          type="button"
-                          disabled={downloadingSlot !== null}
-                          onClick={() => {
-                            void downloadSlotPhoto(index)
-                          }}
-                          className={`inline-flex min-h-9 items-center justify-center gap-1.5 rounded-[2px] border border-[#BF3131]/30 bg-[#FFFBF3]/80 px-2 py-1.5 text-[11px] font-semibold text-[#BF3131] transition hover:bg-[#FFFBF3] disabled:pointer-events-none disabled:opacity-50 ${FOCUS_RING}`}
-                        >
-                          <Icon name="download" className="h-3.5 w-3.5" />
-                          {downloadingSlot === index
-                            ? "Menyiapkan…"
-                            : `Slot ${index + 1}`}
-                        </button>
-                      ) : null,
-                    )}
-                  </div>
-                </div>
-              ) : null}
-
-              <p className="mt-3 text-center text-[10px] font-semibold uppercase tracking-[0.14em] text-[#7A5A50]">
+              <p className="mt-2.5 text-center text-[10px] leading-relaxed text-[#7A5A50]">
                 {takenCount > 0
                   ? "Tarik foto ke slot lain untuk menukar · tarik di dalam frame untuk atur posisi"
                   : "Slot kosong menunggu fotomu"}
               </p>
 
-              <div className="mt-4 space-y-1.5 border-t border-dashed border-[#BF3131]/25 pt-4">
+              <div className="mt-3 space-y-1.5 border-t border-dashed border-[#BF3131]/20 pt-3">
                 <button
                   type="button"
                   id="finishButton"
@@ -2684,9 +2706,13 @@ function BoothSession({
                   onClick={() => {
                     void openStripEditor()
                   }}
-                  className={`${BTN_PRIMARY} w-full`}
+                  className={`inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-[2px] px-5 py-3 text-sm font-semibold transition ${
+                    allPhotosTaken
+                      ? "bg-[#BF3131] text-[#FEF3E2] shadow-[3px_3px_0_#7A1C1C] hover:-translate-y-0.5 hover:bg-[#A02828]"
+                      : "border border-dashed border-[#BF3131]/25 text-[#7A5A50]"
+                  } ${FOCUS_RING}`}
                 >
-                  <Icon name="check" />
+                  <Icon name={allPhotosTaken ? "check" : "camera"} />
                   {allPhotosTaken
                     ? "Selesai & rapikan"
                     : `Lengkapi ${totalSlots - takenCount} foto lagi`}
@@ -2696,7 +2722,7 @@ function BoothSession({
                   id="resetButton"
                   disabled={takenCount === 0 || isCapturing}
                   onClick={() => setIsResetOpen(true)}
-                  className={`${BTN_GHOST} w-full`}
+                  className={`${BTN_GHOST} w-full text-xs`}
                 >
                   <Icon name="reset" className="h-4 w-4" />
                   Ulangi semua
@@ -2901,7 +2927,8 @@ function BoothSession({
                 />
                 <span>
                   Jangan lupa tag IG{" "}
-                  <span className="text-[#BF3131]">@panoricam</span> ya temantimun!{" "}
+                  <span className="text-[#BF3131]">@panoricam</span> ya
+                  temantimun!{" "}
                 </span>
               </p>
 
@@ -2944,11 +2971,14 @@ function BoothSession({
               </button>
 
               {takenCount > 0 ? (
-                <div className="border border-dashed border-[#BF3131]/25 bg-[#FEF3E2]/50 p-3">
-                  <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-[#7A5A50]">
+                <div className="border-2 border-[#BF3131]/35 bg-[#FFF1E7] p-3 shadow-[3px_3px_0_rgba(122,28,28,0.12)]">
+                  <p className="flex items-center gap-2 text-xs font-bold text-[#2A0A0A]">
+                    <span className="flex h-7 w-7 items-center justify-center rounded-[2px] bg-[#BF3131] text-[#FEF3E2]">
+                      <Icon name="download" className="h-4 w-4" />
+                    </span>
                     Unduh foto per slot
                   </p>
-                  <p className="mt-1 text-[10px] leading-relaxed text-[#7A5A50]">
+                  <p className="mt-2 text-[10px] leading-relaxed text-[#7A5A50]">
                     Posisi geser foto ikut tersimpan.
                   </p>
                   <div className="mt-2 grid grid-cols-2 gap-2">
@@ -2961,12 +2991,9 @@ function BoothSession({
                           onClick={() => {
                             void downloadSlotPhoto(index)
                           }}
-                          className={BTN_SECONDARY}
+                          className={BTN_SLOT_DOWNLOAD}
                         >
                           <Icon name="download" className="h-4 w-4" />
-                          {downloadingSlot === index
-                            ? "Menyiapkan…"
-                            : `Slot ${index + 1}`}
                         </button>
                       ) : null,
                     )}

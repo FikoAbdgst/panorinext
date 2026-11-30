@@ -56,6 +56,9 @@ type EditorTab = "teks" | "sticker"
 
 const MIN_SIZE = 0.02
 const MAX_SIZE = 0.6
+const MIN_PREVIEW_ZOOM = 1
+const MAX_PREVIEW_ZOOM = 3
+const PREVIEW_ZOOM_STEP = 0.25
 
 /** Offset untuk objek baru supaya tidak selalu menumpuk di tengah strip. */
 const TEXT_DROP_OFFSETS = [0, 0.13, -0.13, 0.25, -0.25]
@@ -216,6 +219,7 @@ export function StripEditor({
   const [tab, setTab] = useState<EditorTab>("teks")
   const [fontGroup, setFontGroup] = useState<StripFontGroup | "all">("all")
   const [aspectRatio, setAspectRatio] = useState(4 / 5)
+  const [previewZoom, setPreviewZoom] = useState(MIN_PREVIEW_ZOOM)
   const [isSaving, setIsSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -579,8 +583,8 @@ export function StripEditor({
                 Rapikan strip dulu
               </h2>
               <p className="mt-0.5 max-w-md text-xs leading-relaxed text-[#7A5A50]">
-                Satu klik, satu objek. Pilih font dan warnanya, atur letaknya,
-                lalu keluarkan strip.
+                Pilih objek untuk mengatur letak, font, dan warna. Perbesar
+                pratinjau untuk mengedit objek kecil.
               </p>
             </div>
             <button
@@ -625,7 +629,81 @@ export function StripEditor({
                   <span className="h-1.5 w-1.5 rounded-full bg-[#2F7D5B]" />
                   Pratinjau strip
                 </p>
-                <div className="flex items-center gap-1.5">
+                <div className="flex flex-wrap items-center justify-end gap-1.5">
+                  <div
+                    role="group"
+                    aria-label="Zoom pratinjau"
+                    className="inline-flex items-center border border-[#BF3131]/20 bg-[#FFFBF3]"
+                  >
+                    <span className="pl-2 text-[9px] font-bold uppercase tracking-[0.12em] text-[#7A5A50]">
+                      Zoom
+                    </span>
+                    <button
+                      type="button"
+                      aria-label="Perkecil pratinjau"
+                      title="Perkecil pratinjau"
+                      disabled={previewZoom <= MIN_PREVIEW_ZOOM}
+                      onClick={() =>
+                        setPreviewZoom((zoom) =>
+                          Math.max(
+                            MIN_PREVIEW_ZOOM,
+                            Number((zoom - PREVIEW_ZOOM_STEP).toFixed(2)),
+                          ),
+                        )
+                      }
+                      className={`flex h-11 w-10 items-center justify-center text-[#7A3E32] transition hover:bg-[#BF3131]/8 disabled:cursor-not-allowed disabled:opacity-40 ${FOCUS_RING}`}
+                    >
+                      <svg
+                        aria-hidden="true"
+                        viewBox="0 0 24 24"
+                        className="h-4 w-4"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="2"
+                        strokeLinecap="round"
+                      >
+                        <circle cx="10.5" cy="10.5" r="6.5" />
+                        <path d="M8 10.5h5M15.5 15.5 21 21" />
+                      </svg>
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={`Zoom ${Math.round(previewZoom * 100)} persen, atur ulang ke 100 persen`}
+                      title="Atur ulang zoom"
+                      onClick={() => setPreviewZoom(MIN_PREVIEW_ZOOM)}
+                      className={`min-h-11 min-w-12 px-1 text-[10px] font-semibold tabular-nums text-[#7A5A50] transition hover:bg-[#BF3131]/8 ${FOCUS_RING}`}
+                    >
+                      {Math.round(previewZoom * 100)}%
+                    </button>
+                    <button
+                      type="button"
+                      aria-label="Perbesar pratinjau"
+                      title="Perbesar pratinjau"
+                      disabled={previewZoom >= MAX_PREVIEW_ZOOM}
+                      onClick={() =>
+                        setPreviewZoom((zoom) =>
+                          Math.min(
+                            MAX_PREVIEW_ZOOM,
+                            Number((zoom + PREVIEW_ZOOM_STEP).toFixed(2)),
+                          ),
+                        )
+                      }
+                      className={`flex h-11 w-10 items-center justify-center text-[#7A3E32] transition hover:bg-[#BF3131]/8 disabled:cursor-not-allowed disabled:opacity-40 ${FOCUS_RING}`}
+                    >
+                      <svg
+                        aria-hidden="true"
+                        viewBox="0 0 24 24"
+                        className="h-4 w-4"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="2"
+                        strokeLinecap="round"
+                      >
+                        <circle cx="10.5" cy="10.5" r="6.5" />
+                        <path d="M8 10.5h5M10.5 8v5M15.5 15.5 21 21" />
+                      </svg>
+                    </button>
+                  </div>
                   <span className="rounded-full border border-[#BF3131]/20 bg-[#FFFBF3] px-2 py-0.5 text-[10px] font-semibold tabular-nums text-[#7A5A50]">
                     {aspectRatio >= 1
                       ? `${aspectRatio.toFixed(2)} : 1`
@@ -641,8 +719,22 @@ export function StripEditor({
               </div>
 
               <div
-                className="relative mx-auto w-full max-w-[calc(56dvh*var(--strip-ratio))] overflow-hidden rounded-[3px] border border-[#BF3131]/20 bg-[#FEF3E2]/50 p-2.5"
-                style={{ "--strip-ratio": aspectRatio } as CSSProperties}
+                role="region"
+                aria-label={
+                  previewZoom > 1
+                    ? "Pratinjau strip diperbesar. Geser untuk melihat bagian lain."
+                    : "Pratinjau strip"
+                }
+                tabIndex={0}
+                className={`relative mx-auto min-h-0 w-full max-h-[calc(56dvh+1.5rem)] max-w-[calc(56dvh*var(--strip-ratio))] overflow-auto rounded-[3px] border border-[#BF3131]/20 bg-[#FEF3E2]/50 p-2.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BF3131] ${
+                  previewZoom > 1 ? "overscroll-contain" : ""
+                }`}
+                style={
+                  {
+                    "--strip-ratio": aspectRatio,
+                    aspectRatio: String(aspectRatio),
+                  } as CSSProperties
+                }
               >
                 <div
                   aria-hidden="true"
@@ -670,11 +762,13 @@ export function StripEditor({
                   className="pointer-events-none absolute bottom-2 right-2 h-3 w-3 border-b border-r border-[#BF3131]/35"
                 />
 
-                <div className="relative z-10 flex justify-center">
-                  {/* Bingkai kertas putih, seperti cetakan yang baru keluar mesin.
-                   * Lebar dibatasi di wrapper ini supaya stage (yang lebarnya
-                   * 100% dan tidak punya konten berukuran) tetap punya ruang. */}
-                  <div className="w-full rounded-[2px] bg-[#FFFBF3] p-1.5 shadow-[0_18px_40px_-18px_rgba(42,10,10,0.55)] ring-1 ring-[#2A0A0A]/15">
+                <div className="relative z-10 w-full">
+                  {/* Zoom hanya memperbesar area kerja; hasil ekspor tetap
+                   * memakai koordinat dan ukuran asli strip. */}
+                  <div
+                    className="rounded-[2px] bg-[#FFFBF3] p-1.5 shadow-[0_18px_40px_-18px_rgba(42,10,10,0.55)] ring-1 ring-[#2A0A0A]/15"
+                    style={{ width: `${previewZoom * 100}%` }}
+                  >
                     <div
                       ref={stageRef}
                       className="relative w-full select-none overflow-visible rounded-[1px] bg-white"

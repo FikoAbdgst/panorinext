@@ -1632,7 +1632,7 @@ html [data-photo-index][data-has-photo="true"] [role="button"]:not([aria-disable
   pointer-events: none;
 }
 
-/* Tombol retake/recrop hanya muncul saat slot foto di-hover. */
+/* Tombol atur ulang potongan hanya muncul saat slot foto di-hover. */
 .page-booth .photo-actions {
   opacity: 0;
   pointer-events: none;
@@ -2549,7 +2549,6 @@ html [data-photo-index][data-has-photo="true"] [role="button"]:not([aria-disable
   user-select: none;
 }
 
-.page-booth .booth-retake-button,
 .page-booth .booth-recrop-button {
   position: relative;
   z-index: 35;
