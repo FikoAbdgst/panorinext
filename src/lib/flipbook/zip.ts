@@ -1,7 +1,7 @@
 /**
  * ZIP writer minimal (store / tanpa kompresi) yang berjalan di browser.
  *
- * Dipakai untuk mengemas 18 halaman foto flipbook menjadi satu file supaya
+ * Dipakai untuk mengemas 20 halaman foto flipbook menjadi satu file supaya
  * pengguna tidak perlu mengunduh satu per satu (browser juga sering memblokir
  * banyak unduhan sekaligus). Format ZIP "store" tetap valid dan bisa dibuka
  * oleh Windows Explorer, macOS Archive Utility, 7-Zip, dan Google Drive.

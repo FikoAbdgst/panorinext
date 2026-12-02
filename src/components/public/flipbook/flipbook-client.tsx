@@ -2,7 +2,7 @@
 
 /* eslint-disable @next/next/no-img-element */
 
-import { useCallback, useEffect, useRef, useState } from "react"
+import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useSearchParams } from "next/navigation"
 
 import { StripEditor } from "@/components/public/booth/strip-editor"
@@ -12,6 +12,7 @@ import {
 } from "@/components/public/booth/booth-toast"
 import { FlipbookAssembleOverlay } from "@/components/public/flipbook/flipbook-assemble-overlay"
 import { FlipbookFramePickerModal } from "@/components/public/flipbook/flipbook-frame-picker-modal"
+import { FlipbookTutorial } from "@/components/public/flipbook/flipbook-tutorial"
 import { useFlipbookStage } from "@/components/public/flipbook/flipbook-stage"
 import { FlipbookViewer } from "@/components/public/flipbook/flipbook-viewer"
 import { FlipbookWizard } from "@/components/public/flipbook/flipbook-wizard"
@@ -28,7 +29,12 @@ import {
   FLIPBOOK_FRAME_WIDTH,
 } from "@/lib/flipbook/constants"
 import { buildMeta, createCoverEditBase } from "@/lib/flipbook/export"
-import { pageAssetAt, type FlipbookFrame } from "@/lib/flipbook/types"
+import {
+  overlayIndexFor,
+  pageAssetAt,
+  type FlipbookFrame,
+} from "@/lib/flipbook/types"
+import type { BoothSticker } from "@/lib/stickers/types"
 
 type FacingMode = "user" | "environment"
 
@@ -83,8 +89,8 @@ function emptyPhotos(): Array<string | null> {
 const FRAME_PARAM = "frame_id"
 
 /**
- * Membaca frame awal dari URL. Id yang tidak dikenal (mis. frame sudah
- * dihapus) jatuh ke frame pertama.
+ * Membaca frame awal dari URL. Tanpa id yang valid tidak ada frame terpilih,
+ * jadi kamera baru bisa dinyalakan setelah pengguna memilih satu frame.
  */
 function frameIdFromParam(
   value: string | null,
@@ -94,7 +100,7 @@ function frameIdFromParam(
   if (Number.isInteger(id) && frames.some((frame) => frame.id === id)) {
     return id
   }
-  return frames[0]?.id ?? null
+  return null
 }
 
 /**
@@ -221,7 +227,13 @@ function FrameIcon() {
   )
 }
 
-export function FlipbookClient({ frames }: { frames: FlipbookFrame[] }) {
+export function FlipbookClient({
+  frames,
+  stickers,
+}: {
+  frames: FlipbookFrame[]
+  stickers: BoothSticker[]
+}) {
   const searchParams = useSearchParams()
   const { stage, setStage } = useFlipbookStage()
   const [countdownSetting, setCountdownSetting] = useState<number>(3)
@@ -260,8 +272,11 @@ export function FlipbookClient({ frames }: { frames: FlipbookFrame[] }) {
   const resultDialogRef = useRef<HTMLDivElement | null>(null)
   const bookTriggerRef = useRef<HTMLButtonElement | null>(null)
   const assemblyTimerRef = useRef<number | null>(null)
+  /** Selesai saat semua overlay frame aktif sudah di-decode browser. */
+  const overlayReadyRef = useRef<Promise<void>>(Promise.resolve())
   const framePickerOpenRef = useRef(false)
   const retakeConfirmRef = useRef(false)
+  const coverEditorOpenRef = useRef(false)
 
   useEffect(() => {
     photosRef.current = photos
@@ -270,6 +285,10 @@ export function FlipbookClient({ frames }: { frames: FlipbookFrame[] }) {
   useEffect(() => {
     retakeConfirmRef.current = isRetakeConfirmOpen
   }, [isRetakeConfirmOpen])
+
+  useEffect(() => {
+    coverEditorOpenRef.current = Boolean(coverEditBase)
+  }, [coverEditBase])
 
   /**
    * URL baru mencerminkan frame saat mode kamera aktif, bukan saat masih
@@ -315,7 +334,8 @@ export function FlipbookClient({ frames }: { frames: FlipbookFrame[] }) {
       if (
         event.key === "Escape" &&
         !framePickerOpenRef.current &&
-        !retakeConfirmRef.current
+        !retakeConfirmRef.current &&
+        !coverEditorOpenRef.current
       ) {
         setStage("capture")
       }
@@ -444,11 +464,21 @@ export function FlipbookClient({ frames }: { frames: FlipbookFrame[] }) {
 
   const takenCount = photos.filter(Boolean).length
   const allFilled = takenCount === photos.length
+  /** Daftar foto terisi yang stabil, supaya viewer tidak memuat ulang aset
+   * setiap render. */
+  const takenPhotos = useMemo(
+    () => photos.filter((photo): photo is string => Boolean(photo)),
+    [photos],
+  )
   /** Ada rekaman tersimpan: tombol rekam berhenti dipakai, ganti lewat dialog rekam ulang. */
   const hasRecording = takenCount > 0
   const selectedFrame =
     frames.find((frame) => frame.id === selectedFrameId) ?? null
-  const activePageAsset = pageAssetAt(selectedFrame?.pages ?? [], activeIndex)
+  const activePages = selectedFrame?.pages ?? []
+  const activePageAsset = pageAssetAt(activePages, activeIndex)
+  /** Overlay yang sedang tampil. Semua overlay sudah terpasang di layar,
+   * jadi pergantian halaman saat merekam tidak menunggu gambar dimuat. */
+  const activeAssetIndex = overlayIndexFor(activeIndex, activePages.length)
   const activeFrameRatio =
     activePageAsset && activePageAsset.width > 0 && activePageAsset.height > 0
       ? activePageAsset.width / activePageAsset.height
@@ -459,27 +489,39 @@ export function FlipbookClient({ frames }: { frames: FlipbookFrame[] }) {
     photosRef.current = empty
     setPhotos(empty)
     setActiveIndex(0)
-    /* Sampul lama tidak boleh menempel ke rekaman atau frame yang baru. */
+    /* Cover lama tidak boleh menempel ke rekaman atau frame yang baru. */
     setCoverImage(null)
     setCoverEditBase(null)
   }, [])
 
   /**
-   * Semua overlay frame aktif dimuat lebih dulu. Tanpa ini, gambar lama masih
-   * terlihat sesaat ketika frame atau halaman berganti karena browser belum
-   * selesai meng-decode aset yang baru.
+   * Semua overlay frame aktif diunduh dan di-decode lebih dulu, memakai URL
+   * asli yang sama persis dengan yang dipasang di atas video. Dengan begini
+   * overlay tinggal dilukis dari cache browser: tidak ada permintaan gambar
+   * baru di tengah rekaman, jadi tidak ada frame yang kosong sesaat.
+   *
+   * `decode()` dipanggil setelah `src` dipasang. Tanpa itu browser hanya
+   * menyelesaikan unduhannya dan menunda decode sampai gambar benar-benar
+   * dilukis; overlay yang masih `opacity: 0` dilewati, jadi saat halaman itu
+   * tiba-tiba tampil di tengah rekaman gambarnya belum siap (berkedip).
    */
   useEffect(() => {
-    const assets = [
-      selectedFrame?.cover ?? null,
-      selectedFrame?.back ?? null,
-      ...(selectedFrame?.pages ?? []),
-    ].filter((asset): asset is NonNullable<typeof asset> => Boolean(asset))
-    for (const asset of assets) {
+    const urls = [
+      selectedFrame?.cover?.imageUrl ?? null,
+      selectedFrame?.back?.imageUrl ?? null,
+      ...(selectedFrame?.pages ?? []).map((asset) => asset?.imageUrl ?? null),
+    ].filter((url): url is string => Boolean(url))
+    const images = urls.map((url) => {
       const image = new window.Image()
       image.decoding = "async"
-      image.src = asset.imageUrl
-    }
+      image.src = url
+      return image
+    })
+    /* Rekaman menunggu promise ini sebentar supaya frame pertama tidak
+     * diambil sebelum overlay siap dilukis. */
+    overlayReadyRef.current = Promise.all(
+      images.map((image) => image.decode().catch(() => undefined)),
+    ).then(() => undefined)
   }, [selectedFrame])
 
   const waitCountdown = useCallback(
@@ -582,6 +624,13 @@ export function FlipbookClient({ frames }: { frames: FlipbookFrame[] }) {
     try {
       const ready = await waitCountdown(token)
       if (!ready) {
+        return
+      }
+
+      /* Tunggu overlay selesai di-decode, tapi jangan menggantung rekaman
+       * bila browser lambat: setelah 4 detik tetap jalan. */
+      await Promise.race([overlayReadyRef.current, sleep(4000)])
+      if (token !== captureRunRef.current) {
         return
       }
 
@@ -699,7 +748,7 @@ export function FlipbookClient({ frames }: { frames: FlipbookFrame[] }) {
     setIsFramePickerOpen(false)
   }, [])
 
-  /** Ganti frame tanpa membuang foto. Sampul lama ikut direset. */
+  /** Ganti frame tanpa membuang foto. Cover lama ikut direset. */
   const handleSelectFrame = useCallback((id: number) => {
     setSelectedFrameId(id)
     setCoverImage(null)
@@ -707,7 +756,7 @@ export function FlipbookClient({ frames }: { frames: FlipbookFrame[] }) {
   }, [])
 
   /**
-   * Langkah setelah rekaman: ratakan sampul menjadi satu gambar, lalu buka
+   * Langkah setelah rekaman: ratakan cover menjadi satu gambar, lalu buka
    * meja edit. Halaman foto tetap memakai frame aslinya.
    */
   const handleOpenCoverEditor = async () => {
@@ -719,7 +768,7 @@ export function FlipbookClient({ frames }: { frames: FlipbookFrame[] }) {
       showToast("Rekam dulu semua halaman sebelum lanjut.", "warning")
       return
     }
-    /* Bila sampul sudah pernah diedit, lanjutkan dari hasil itu supaya
+    /* Bila cover sudah pernah diedit, lanjutkan dari hasil itu supaya
      * dekorasi sebelumnya tidak hilang saat modal dibuka lagi. */
     if (coverImage) {
       setCoverEditBase(coverImage)
@@ -730,13 +779,13 @@ export function FlipbookClient({ frames }: { frames: FlipbookFrame[] }) {
       const base = await createCoverEditBase(taken, buildMeta(), selectedFrame)
       setCoverEditBase(base)
     } catch {
-      showToast("Sampul gagal disiapkan. Coba lagi.", "error")
+      showToast("Cover gagal disiapkan. Coba lagi.", "error")
     } finally {
       setIsPreparingCover(false)
     }
   }
 
-  /** Sampul hasil edit disimpan, lalu animasi susun berjalan singkat. */
+  /** Cover hasil edit disimpan, lalu animasi susun berjalan singkat. */
   const handleCoverApply = (result: { image: string }) => {
     setCoverImage(result.image)
     setCoverEditBase(null)
@@ -827,16 +876,42 @@ export function FlipbookClient({ frames }: { frames: FlipbookFrame[] }) {
                   }}
                 />
 
-                {!cameraError && activePageAsset ? (
-                  <img
-                    key={activePageAsset.imageUrl}
-                    src={activePageAsset.imageUrl}
-                    alt=""
-                    draggable={false}
-                    decoding="async"
-                    className="pointer-events-none absolute inset-0 z-10 h-full w-full object-cover"
-                  />
-                ) : null}
+                {/* Semua overlay halaman ditumpuk dan hanya satu yang terlihat.
+                 * Dengan cara ini overlay halaman berikutnya sudah tergambar
+                 * sebelum halaman itu terekam, jadi tidak ada frame yang telat
+                 * muncul di video.
+                 *
+                 * URL asli dipakai langsung (bukan lewat optimizer Next) dan
+                 * gambarnya sudah diunduh + di-decode di awal oleh efek di atas.
+                 * Permintaan optimizer untuk PNG besar butuh waktu berbeda-beda
+                 * tiap ukuran layar, dan itulah yang membuat overlay kadang
+                 * tampil, kadang tidak. Dengan URL yang sama seperti hasil
+                 * preload, browser tinggal melukis dari cache.
+                 *
+                 * `decoding="sync"` penting di sini: overlay yang masih
+                 * transparan bisa belum di-decode browser, lalu tampil kosong
+                 * sesaat ketika diaktifkan (terlihat seperti frame telat
+                 * terender pada rekaman pertama). */}
+                {!cameraError
+                  ? activePages.map((asset, assetIndex) =>
+                      asset ? (
+                        <img
+                          key={asset.id}
+                          src={asset.imageUrl}
+                          alt=""
+                          draggable={false}
+                          decoding={
+                            assetIndex === activeAssetIndex ? "sync" : "auto"
+                          }
+                          className={`pointer-events-none absolute inset-0 z-10 h-full w-full object-cover ${
+                            assetIndex === activeAssetIndex
+                              ? "opacity-100"
+                              : "opacity-0"
+                          }`}
+                        />
+                      ) : null,
+                    )
+                  : null}
 
                 {cameraError ? (
                   <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-[#2A0A0A] p-6 text-center text-[#FEF3E2]">
@@ -1029,6 +1104,13 @@ export function FlipbookClient({ frames }: { frames: FlipbookFrame[] }) {
           </div>
 
           <aside className="min-w-0 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 border border-dashed border-[#BF3131]/25 bg-[#FFFBF3]/70 px-3 py-2">
+              <span className="text-[10px] font-bold uppercase tracking-[0.16em] text-[#7A5A50]">
+                Panduan
+              </span>
+              <FlipbookTutorial />
+            </div>
+
             <div className="border border-[#BF3131]/25 bg-[#FFFBF3] p-3 sm:p-4">
               <h3 className="text-[10px] font-bold uppercase tracking-[0.2em] text-[#7A5A50]">
                 Hasil
@@ -1077,7 +1159,7 @@ export function FlipbookClient({ frames }: { frames: FlipbookFrame[] }) {
                     disabled={isPreparingCover}
                     className={BTN_PRIMARY}
                   >
-                    {isPreparingCover ? "Menyiapkan sampul..." : "Selanjutnya"}
+                    {isPreparingCover ? "Menyiapkan cover..." : "Selanjutnya"}
                   </button>
                   <button
                     type="button"
@@ -1146,12 +1228,13 @@ export function FlipbookClient({ frames }: { frames: FlipbookFrame[] }) {
             <div className="flex-1 overflow-y-auto overscroll-contain">
               <div className="mx-auto w-full max-w-6xl px-4 pb-8 pt-4 sm:px-6 sm:pb-10 sm:pt-5">
                 <FlipbookViewer
-                  photos={photos.filter((photo): photo is string =>
-                    Boolean(photo),
-                  )}
+                  photos={takenPhotos}
                   frame={selectedFrame}
                   coverImage={coverImage}
                   onRetake={requestRetake}
+                  onEdit={() => {
+                    void handleOpenCoverEditor()
+                  }}
                 />
               </div>
             </div>
@@ -1171,18 +1254,19 @@ export function FlipbookClient({ frames }: { frames: FlipbookFrame[] }) {
       {coverEditBase ? (
         <StripEditor
           baseImage={coverEditBase}
-          stickers={[]}
+          stickers={stickers}
           initialOverlays={[]}
           initialFilter="none"
           onClose={() => setCoverEditBase(null)}
           onApply={handleCoverApply}
-          eyebrow="Meja sampul"
-          title="Rapikan sampul dulu"
-          description="Atur teks dan filter di sampul. Halaman foto lain tetap memakai frame aslinya, jadi susunan flipbook tidak berubah."
-          previewLabel="Pratinjau sampul"
+          eyebrow="Meja cover"
+          title="Rapikan cover dulu"
+          description="Tambah stiker dan teks, atur letak, lalu selesai. Halaman lain tetap memakai frame aslinya."
+          previewLabel="Pratinjau cover"
           applyLabel="Selesai & susun"
           applyBusyLabel="Menyusun…"
-          showStickers={false}
+          showStickers={stickers.length > 0}
+          showFilters={false}
           initialAspectRatio={FLIPBOOK_FRAME_ASPECT}
         />
       ) : null}
@@ -1190,7 +1274,7 @@ export function FlipbookClient({ frames }: { frames: FlipbookFrame[] }) {
       {isAssembling ? (
         <FlipbookAssembleOverlay
           coverImage={coverImage}
-          photos={photos.filter((photo): photo is string => Boolean(photo))}
+          photos={takenPhotos}
           frame={selectedFrame}
           pageCount={photos.length}
         />
@@ -1291,7 +1375,7 @@ export function FlipbookClient({ frames }: { frames: FlipbookFrame[] }) {
                   id="flipbookRetakeBody"
                   className="mt-1.5 text-[13px] leading-relaxed text-[#7A5A50]"
                 >
-                  {photos.length} frame dan edit sampul saat ini akan dibuang.
+                  {photos.length} frame dan edit cover saat ini akan dibuang.
                   Kamu perlu merekam video {FLIPBOOK_CLIP_SECONDS} detik lagi dari
                   awal.
                 </p>

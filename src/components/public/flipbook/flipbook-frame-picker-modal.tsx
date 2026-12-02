@@ -87,7 +87,7 @@ export function FlipbookFramePickerModal({
               </h2>
               <p className="mt-1 text-xs leading-relaxed text-[#7A5A50]">
                 Foto yang sudah direkam tetap dipakai. Memilih frame lain akan
-                mengatur ulang edit sampul.
+                mengatur ulang edit cover.
               </p>
             </div>
             <button
@@ -137,7 +137,7 @@ export function FlipbookFramePickerModal({
 
         <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-4 sm:px-6">
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-            {filtered.map((frame, index) => {
+            {filtered.map((frame) => {
               const active = frame.id === selectedFrameId
               return (
                 <button
@@ -156,7 +156,7 @@ export function FlipbookFramePickerModal({
                   } ${FOCUS_RING}`}
                 >
                   <span className="relative flex h-28 w-full items-center justify-center overflow-hidden bg-[#FFFBF3]">
-                    <FramePickerThumb frame={frame} priority={index < 3} />
+                    <FramePickerThumb frame={frame} />
                   </span>
                   <span className="mt-2 w-full truncate text-center text-[10px] font-bold uppercase tracking-[0.1em] text-[#7A3E32]">
                     {frame.name}

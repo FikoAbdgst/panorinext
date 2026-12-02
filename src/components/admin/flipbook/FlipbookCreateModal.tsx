@@ -29,7 +29,7 @@ export function FlipbookCreateModal() {
         size="md"
       >
         <p className="mb-4 text-sm text-neutral-600">
-          Satu tipe frame berisi 12 overlay PNG: 1 sampul, 10 halaman, dan 1
+          Satu tipe frame berisi 12 overlay PNG: 1 cover, 10 halaman, dan 1
           penutup. Setelah dibuat, unggah overlay di halaman edit.
         </p>
         <FlipbookFrameForm

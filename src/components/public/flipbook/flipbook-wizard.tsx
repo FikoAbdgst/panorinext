@@ -7,25 +7,6 @@ import type { FlipbookFrame } from "@/lib/flipbook/types"
 const FOCUS_RING =
   "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BF3131] focus-visible:ring-offset-2 focus-visible:ring-offset-[#FEF3E2]"
 
-const BTN_PRIMARY = `inline-flex min-h-12 items-center justify-center gap-2 rounded-[2px] bg-[#BF3131] px-5 py-3 text-sm font-semibold text-[#FEF3E2] shadow-[3px_3px_0_#7A1C1C] transition duration-200 hover:-translate-y-0.5 hover:bg-[#A02828] hover:shadow-[4px_4px_0_#7A1C1C] active:translate-y-0 disabled:pointer-events-none disabled:opacity-40 ${FOCUS_RING}`
-
-function ArrowRightIcon() {
-  return (
-    <svg
-      aria-hidden="true"
-      viewBox="0 0 24 24"
-      className="h-5 w-5"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.9"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    >
-      <path d="M14 5l7 7-7 7M21 12H3" />
-    </svg>
-  )
-}
-
 function CheckIcon() {
   return (
     <svg
@@ -63,22 +44,25 @@ export function FlipbookWizard({
         Pilih frame flipbook.
       </h2>
       <p className="mt-3 max-w-xl text-sm leading-relaxed text-[#5B3A32]">
-        Frame PNG dipakai di setiap halaman. Setelah dipilih, rekam video{" "}
-        {FLIPBOOK_CLIP_SECONDS} detik. Videonya otomatis jadi{" "}
-        {FLIPBOOK_PAGE_COUNT} foto, lalu diputar sebagai flipbook.
+        Frame PNG dipakai di setiap halaman. Ketuk satu frame untuk langsung
+        membuka kamera, lalu rekam video {FLIPBOOK_CLIP_SECONDS} detik. Videonya
+        otomatis jadi {FLIPBOOK_PAGE_COUNT} foto, lalu diputar sebagai flipbook.
       </p>
 
       {frames.length > 0 ? (
         <div className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
-          {frames.map((frame, index) => {
+          {frames.map((frame) => {
             const active = frame.id === selectedFrameId
             return (
               <button
                 key={frame.id}
                 type="button"
                 aria-pressed={active}
-                onClick={() => onSelectFrame(frame.id)}
-                title={frame.name}
+                onClick={() => {
+                  onSelectFrame(frame.id)
+                  onStartCapture()
+                }}
+                title={`Pakai frame ${frame.name}`}
                 className={`relative flex flex-col overflow-hidden rounded-[2px] border-2 bg-[#FEF3E2]/50 p-2 transition ${
                   active
                     ? "border-[#BF3131] bg-[#FEF3E2] shadow-[3px_3px_0_#BF3131]"
@@ -86,11 +70,9 @@ export function FlipbookWizard({
                 } ${FOCUS_RING}`}
               >
                 <span className="relative flex h-28 w-full items-center justify-center overflow-hidden bg-[#FFFBF3] sm:h-32">
-                  <FramePickerThumb frame={frame} priority={index < 4} />
+                  <FramePickerThumb frame={frame} />
                 </span>
-                <span className="mt-2 w-full truncate text-center text-[10px] font-bold uppercase tracking-[0.1em] text-[#7A3E32]">
-                  {frame.name}
-                </span>
+
                 {active ? (
                   <span className="absolute right-1.5 top-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-[#BF3131] text-[#FEF3E2]">
                     <CheckIcon />
@@ -111,17 +93,12 @@ export function FlipbookWizard({
         </div>
       )}
 
-      <div className="mt-6 flex justify-end border-t border-[#BF3131]/20 pt-4">
-        <button
-          type="button"
-          onClick={onStartCapture}
-          disabled={frames.length === 0}
-          className={`${BTN_PRIMARY} w-full sm:w-auto`}
-        >
-          Nyalakan kamera
-          <ArrowRightIcon />
-        </button>
-      </div>
+      {frames.length > 0 ? (
+        <p className="mt-4 text-xs leading-relaxed text-[#7A5A50]">
+          Ketuk salah satu frame untuk langsung membuka kamera. Kamera butuh
+          izin browser saat pertama kali dipakai.
+        </p>
+      ) : null}
     </div>
   )
 }

@@ -20,8 +20,8 @@ const FEATURES = [
     badge: "Buku 3D",
     title: "Flipbook",
     description:
-      "Rekam 18 frame berurutan, pilih frame PNG khusus flipbook, lalu putar hasilnya seperti buku sungguhan.",
-    meta: "18 frame · Frame PNG · GIF",
+      "Rekam 20 frame berurutan, pilih frame PNG khusus flipbook, lalu putar hasilnya seperti buku sungguhan.",
+    meta: "20 frame · Frame PNG · GIF",
   },
 ] as const
 
@@ -116,7 +116,7 @@ function FlipbookPreview() {
       </div>
 
       <span className="absolute bottom-3 left-3 inline-flex items-center gap-1 rounded-full border border-[#FEF3E2]/25 bg-[#2A0A0A]/60 px-2 py-1 text-[8px] font-bold uppercase tracking-[0.18em] text-[#FEF3E2]/85 backdrop-blur">
-        18 frame
+        20 frame
       </span>
     </div>
   )

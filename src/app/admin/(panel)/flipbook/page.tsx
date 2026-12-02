@@ -10,7 +10,7 @@ export default function AdminFlipbookPage() {
     <>
       <AdminPageHeader
         title="Flipbook"
-        description="Kelola tipe frame flipbook. Setiap tipe berisi 12 overlay PNG: 1 sampul, 10 halaman, dan 1 penutup."
+        description="Kelola tipe frame flipbook. Setiap tipe berisi 12 overlay PNG: 1 cover, 10 halaman, dan 1 penutup."
       />
 
       <Suspense fallback={<AdminLoading label="Memuat tipe frame flipbook..." />}>

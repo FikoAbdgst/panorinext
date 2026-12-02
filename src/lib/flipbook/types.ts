@@ -5,7 +5,7 @@ import type { FrameSlot } from "@/lib/frames/types";
 export type FlipbookAssetKind = "cover" | "page" | "back";
 
 /**
- * Satu area bolong pada sampul.
+ * Satu area bolong pada cover.
  *
  * `x`/`y`/`w`/`h` adalah kotak pembungkus dalam piksel PNG asli. `mask`
  * menyimpan bentuk aslinya (hasil magic wand) sebagai bitmask run-length, jadi
@@ -19,7 +19,7 @@ export type FlipbookCutout = FrameSlot & {
 /**
  * Satu overlay PNG di dalam tipe frame flipbook.
  *
- * `pageIndex` bernilai 0 untuk sampul/penutup, dan 1..10 untuk overlay halaman.
+ * `pageIndex` bernilai 0 untuk cover/penutup, dan 1..10 untuk overlay halaman.
  * `slots` opsional; bila kosong, foto mengisi penuh area overlay.
  */
 export type FlipbookAsset = {
@@ -31,7 +31,7 @@ export type FlipbookAsset = {
   height: number;
   slots: FrameSlot[];
   /**
-   * Area kosong pada sampul. Koordinat memakai piksel PNG asli. Area ini
+   * Area kosong pada cover. Koordinat memakai piksel PNG asli. Area ini
    * ditampilkan kosong di layar dan dibuat transparan saat PNG diekspor,
    * supaya bisa dilubangi saat dicetak.
    */
@@ -40,7 +40,7 @@ export type FlipbookAsset = {
 
 /**
  * Satu TIPE frame flipbook berisi 12 overlay:
- * 1 sampul + 10 halaman + 1 penutup.
+ * 1 cover + 10 halaman + 1 penutup.
  *
  * `pages` selalu berurutan halaman 1..10. Nilai `null` berarti aset belum
  * diunggah (hanya mungkin terlihat di panel admin).
@@ -64,7 +64,7 @@ export function isFlipbookFrameComplete(frame: FlipbookFrame): boolean {
 /**
  * Menentukan overlay mana yang dipakai foto ke-`index` (mulai dari 0).
  *
- * Foto lebih banyak dari overlay (18 foto, 10 overlay): overlay dibagi rata
+ * Foto lebih banyak dari overlay (20 foto, 10 overlay): overlay dibagi rata
  * sepanjang klip, jadi overlay 1 dipakai foto paling awal dan overlay
  * terakhir dipakai foto paling akhir. Jika jumlahnya sama, pemetaannya
  * satu-satu.
@@ -98,7 +98,7 @@ export function flipbookAssetLabel(
   pageIndex: number,
 ): string {
   if (kind === "cover") {
-    return "Sampul";
+    return "Cover";
   }
   if (kind === "back") {
     return "Penutup";

@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 
-import { FLIPBOOK_PAGE_COUNT, STORAGE_BUCKETS } from "@/lib/constants";
+import { FLIPBOOK_OVERLAY_PAGE_COUNT, STORAGE_BUCKETS } from "@/lib/constants";
 import { isCutoutMaskString } from "@/lib/flipbook/cutout-mask";
 import type {
   FlipbookAssetKind,
@@ -46,7 +46,7 @@ function parsePageIndex(
     return null;
   }
   if (kind === "page") {
-    return value >= 1 && value <= FLIPBOOK_PAGE_COUNT ? value : null;
+    return value >= 1 && value <= FLIPBOOK_OVERLAY_PAGE_COUNT ? value : null;
   }
   return value === 0 ? 0 : null;
 }
@@ -332,7 +332,7 @@ export async function deleteFlipbookFrameAction(
 }
 
 /**
- * Signed upload URL untuk satu overlay (sampul/halaman/penutup). Browser
+ * Signed upload URL untuk satu overlay (cover/halaman/penutup). Browser
  * mengunggah langsung ke Supabase agar tidak kena batas body Server Action.
  */
 export async function createFlipbookAssetUploadUrlAction(
@@ -493,7 +493,7 @@ export async function saveFlipbookAssetAction(input: {
 
 /**
  * Menyimpan area bolong pada overlay yang sudah ada tanpa mengunggah ulang
- * PNG. Hanya dipakai editor sampul di panel admin.
+ * PNG. Hanya dipakai editor cover di panel admin.
  */
 export async function saveFlipbookAssetCutoutsAction(input: {
   frameId: number;

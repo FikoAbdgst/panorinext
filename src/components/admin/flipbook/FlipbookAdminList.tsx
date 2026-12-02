@@ -102,7 +102,7 @@ export function FlipbookAdminList({ frames }: { frames: FlipbookFrame[] }) {
           <table>
             <thead>
               <tr>
-                <th className="px-4 py-3">Sampul</th>
+                <th className="px-4 py-3">Cover</th>
                 <th className="px-4 py-3">Nama</th>
                 <th className="px-4 py-3">Overlay</th>
                 <th className="px-4 py-3">Status</th>

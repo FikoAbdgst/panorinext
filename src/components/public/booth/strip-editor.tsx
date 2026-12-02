@@ -206,6 +206,7 @@ export function StripEditor({
   applyLabel = "Keluarkan strip",
   applyBusyLabel = "Menyiapkan…",
   showStickers = true,
+  showFilters = true,
   initialAspectRatio,
 }: {
   baseImage: string
@@ -232,6 +233,8 @@ export function StripEditor({
   applyBusyLabel?: string
   /** Sembunyikan tab sticker bila katalog sticker tidak dimuat. */
   showStickers?: boolean
+  /** Sembunyikan seluruh pilihan filter foto (mis. edit cover flipbook). */
+  showFilters?: boolean
   /**
    * Rasio gambar dasar bila sudah diketahui sebelum modal dibuka. Tanpa ini
    * pratinjau sempat memakai rasio bawaan strip lalu meloncat ke rasio asli
@@ -600,7 +603,8 @@ export function StripEditor({
 
   return (
     <div
-      className="fixed inset-0 z-[80] flex items-end justify-center bg-[#2A0A0A]/70 backdrop-blur-[2px] sm:items-stretch sm:p-4"
+      className="fixed inset-0 z-[80] flex items-end justify-center overscroll-contain bg-[#2A0A0A]/70 backdrop-blur-[2px] sm:items-stretch sm:p-4"
+      data-lenis-prevent
       role="dialog"
       aria-modal="true"
       aria-labelledby="stripEditorTitle"
@@ -619,15 +623,19 @@ export function StripEditor({
                 <span className="text-[10px] font-semibold uppercase tracking-[0.16em] text-[#7A5A50]">
                   {overlays.length} objek
                 </span>
-                <span
-                  aria-hidden="true"
-                  className="text-[10px] text-[#BF3131]/40"
-                >
-                  /
-                </span>
-                <span className="text-[10px] font-semibold uppercase tracking-[0.16em] text-[#7A5A50]">
-                  {activeFilterLabel}
-                </span>
+                {showFilters ? (
+                  <>
+                    <span
+                      aria-hidden="true"
+                      className="text-[10px] text-[#BF3131]/40"
+                    >
+                      /
+                    </span>
+                    <span className="text-[10px] font-semibold uppercase tracking-[0.16em] text-[#7A5A50]">
+                      {activeFilterLabel}
+                    </span>
+                  </>
+                ) : null}
               </div>
               <h2
                 id="stripEditorTitle"
@@ -764,9 +772,11 @@ export function StripEditor({
                   <span className="rounded-full border border-[#BF3131]/20 bg-[#FFFBF3] px-2 py-0.5 text-[10px] font-semibold tabular-nums text-[#7A5A50]">
                     {overlays.length} objek
                   </span>
-                  <span className="rounded-full bg-[#2A0A0A]/85 px-2 py-0.5 text-[10px] font-semibold text-[#FEF3E2]">
-                    {activeFilterLabel}
-                  </span>
+                  {showFilters ? (
+                    <span className="rounded-full bg-[#2A0A0A]/85 px-2 py-0.5 text-[10px] font-semibold text-[#FEF3E2]">
+                      {activeFilterLabel}
+                    </span>
+                  ) : null}
                 </div>
               </div>
 
@@ -969,7 +979,11 @@ export function StripEditor({
               className="min-w-0 space-y-3 lg:flex lg:h-full lg:min-h-0 lg:flex-col lg:overflow-hidden"
             >
               {/* Filter selalu tampil di atas tab; hanya baris ini yang menggeser. */}
-              <div className="shrink-0 rounded-[3px] border border-[#BF3131]/25 bg-[#FFFBF3] p-2.5">
+              <div
+                className={`shrink-0 rounded-[3px] border border-[#BF3131]/25 bg-[#FFFBF3] p-2.5 ${
+                  showFilters ? "" : "hidden"
+                }`}
+              >
                 <div className="flex items-center justify-between gap-2">
                   <p className={EYEBROW}>
                     Filter foto

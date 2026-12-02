@@ -27,26 +27,24 @@ export const STORAGE_BUCKETS = {
 /** Durasi video rekaman flipbook, dalam detik. */
 export const FLIPBOOK_CLIP_SECONDS = 6;
 
-/** Jumlah foto yang diambil dari video per detik. */
-export const FLIPBOOK_FPS = 3;
-
-/** Satu sesi flipbook = 6 detik x 3 foto/detik = 18 halaman foto. */
-export const FLIPBOOK_PAGE_COUNT = FLIPBOOK_CLIP_SECONDS * FLIPBOOK_FPS;
+/** Satu sesi flipbook = 20 halaman foto, di luar cover (21 lembar total). */
+export const FLIPBOOK_PAGE_COUNT = 20;
 
 /**
- * Jumlah overlay halaman per tipe frame di admin. Foto ke-11 dan seterusnya
- * dibagi rata ke overlay yang ada (lihat `overlayIndexFor`).
+ * Jumlah overlay halaman per tipe frame di admin. Foto lebih banyak dari
+ * overlay, jadi 20 foto dibagi rata ke overlay yang ada (lihat
+ * `overlayIndexFor`).
  */
 export const FLIPBOOK_OVERLAY_PAGE_COUNT = 10;
-
-/** Jarak antar foto (ms) saat merekam. */
-export const FLIPBOOK_FRAME_INTERVAL_MS = 1000 / FLIPBOOK_FPS;
 
 /** Total durasi rekaman (ms). */
 export const FLIPBOOK_CLIP_MS = FLIPBOOK_CLIP_SECONDS * 1000;
 
+/** Jarak antar foto (ms) saat merekam: 20 foto dibagi rata sepanjang klip. */
+export const FLIPBOOK_FRAME_INTERVAL_MS = FLIPBOOK_CLIP_MS / FLIPBOOK_PAGE_COUNT;
+
 /** Total durasi putar flipbook (detik): seluruh foto diputar dalam waktu ini. */
-export const FLIPBOOK_PLAYBACK_SECONDS = 4;
+export const FLIPBOOK_PLAYBACK_SECONDS = 2;
 
 /** Durasi tampil tiap foto saat diputar (ms). */
 export const FLIPBOOK_PLAYBACK_INTERVAL_MS =

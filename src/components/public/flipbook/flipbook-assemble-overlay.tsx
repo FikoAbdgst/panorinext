@@ -12,7 +12,7 @@ import {
 const PREVIEW_PAGE_COUNT = 4
 
 /**
- * Jeda singkat setelah edit sampul: flipbook tipis disusun halaman demi
+ * Jeda singkat setelah edit cover: flipbook tipis disusun halaman demi
  * halaman sebelum hasil akhir dibuka di modal putar.
  */
 export function FlipbookAssembleOverlay({

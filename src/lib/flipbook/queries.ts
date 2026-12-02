@@ -143,7 +143,7 @@ async function loadFrames(options: {
 
 /**
  * Tipe frame flipbook yang siap dipakai user: aktif dan 12 overlay lengkap
- * (1 sampul + 10 halaman + 1 penutup).
+ * (1 cover + 10 halaman + 1 penutup).
  * Dipakai halaman `/flipbook` untuk pemilih frame.
  */
 export async function listFlipbookFrames(): Promise<FlipbookFrame[]> {

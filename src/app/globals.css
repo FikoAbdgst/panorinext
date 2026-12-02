@@ -3945,6 +3945,85 @@ html[data-flipbook-capture="true"] #flipbook-studio {
   animation: flipbook-turn-prev var(--flip-ms, 430ms) both;
 }
 
+/* Thumbnail di pemilih frame: seluruh halaman sudah ditumpuk, lalu dibalik
+ * satu per satu saat di-hover seperti flipbook mini. Animasi sengaja 2D
+ * (scaleX) dan tanpa backface-visibility: tumpukan banyak gambar dengan
+ * transform 3D membuat sebagian lembar kadang hilang saat animasi berjalan.
+ * Latar krem memastikan tiap lembar tidak tembus pandang ke lembar di bawahnya. */
+.page-flipbook .thumb-leaf {
+  transform-origin: left center;
+  background: #fffbf3;
+}
+
+.page-flipbook .thumb-live .thumb-leaf {
+  animation: flipbook-thumb-turn var(--thumb-cycle, 3s) linear infinite;
+  animation-delay: calc(var(--thumb-index, 0) * 0.22s);
+  will-change: transform, opacity;
+}
+
+@keyframes flipbook-thumb-turn {
+  0%,
+  5% {
+    transform: scaleX(1);
+    opacity: 1;
+  }
+
+  15% {
+    opacity: 1;
+  }
+
+  20%,
+  100% {
+    transform: scaleX(0.01);
+    opacity: 0;
+  }
+}
+
+/* Lembar contoh di panduan flipbook: dibalik pelan berulang supaya terlihat
+ * seperti buku yang sedang diputar. */
+.page-flipbook .tutorial-leaf {
+  transform-origin: left center;
+  -webkit-backface-visibility: hidden;
+  backface-visibility: hidden;
+  animation: flipbook-tutorial-turn 3.4s ease-in-out infinite;
+}
+
+@keyframes flipbook-tutorial-turn {
+  0%,
+  12% {
+    transform: rotateY(0deg);
+    opacity: 1;
+  }
+
+  46% {
+    transform: rotateY(-172deg);
+    opacity: 1;
+  }
+
+  52% {
+    transform: rotateY(-172deg);
+    opacity: 0;
+  }
+
+  53% {
+    transform: rotateY(0deg);
+    opacity: 0;
+  }
+
+  64%,
+  100% {
+    transform: rotateY(0deg);
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .page-flipbook .tutorial-leaf,
+  .page-flipbook .thumb-live .thumb-leaf {
+    animation: none;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .page-flipbook .flipbook-leaf--next {
     animation: flipbook-fade-out 130ms ease-out both;
@@ -4137,6 +4216,15 @@ html[data-flipbook-capture="true"] #flipbook-studio {
 .page-flipbook .flipbook-assemble-cover {
   animation-name: flipbook-assemble-cover;
   animation-duration: 820ms;
+  /* Cover hasil edit menyimpan area bolong sebagai piksel transparan. Pola
+   * krem kemerahan di belakangnya membuat area itu tetap terlihat "bolong"
+   * (tembus pandang), bukan kotak putih polos. */
+  background-color: rgba(254, 243, 226, 0.62);
+  background-image: repeating-linear-gradient(
+    45deg,
+    rgba(191, 49, 49, 0.22) 0 1.5px,
+    rgba(254, 243, 226, 0) 1.5px 7px
+  );
 }
 
 .page-flipbook .flipbook-assemble-ring {

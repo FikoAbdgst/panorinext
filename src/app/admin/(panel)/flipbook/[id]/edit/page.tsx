@@ -15,7 +15,7 @@ export default function EditFlipbookFramePage({
     <>
       <AdminPageHeader
         title="Edit tipe frame flipbook"
-        description="Unggah 1 sampul, 10 halaman, dan 1 penutup. Slot foto dideteksi otomatis dari area transparan PNG."
+        description="Unggah 1 cover, 10 halaman, dan 1 penutup. Slot foto dideteksi otomatis dari area transparan PNG."
         backHref="/admin/flipbook"
         backLabel="Daftar tipe frame"
       />

@@ -57,10 +57,10 @@ export function FlipbookFrameEditor({ frame }: { frame: FlipbookFrame }) {
         <div className="mb-3">
           <h2 className="text-base font-bold text-neutral-800">12 Overlay PNG</h2>
           <p className="text-xs text-neutral-500">
-            Unggah 1 sampul, 10 halaman, dan 1 penutup. Gunakan kanvas{" "}
+            Unggah 1 cover, 10 halaman, dan 1 penutup. Gunakan kanvas{" "}
             {FLIPBOOK_FRAME_SIZE_LABEL} agar frame pas dengan kamera. Setelah
             PNG dipilih, editor terbuka: hapus area putih dengan Magic Wand agar
-            area itu menjadi slot foto transparan. Khusus sampul, tombol{" "}
+            area itu menjadi slot foto transparan. Khusus cover, tombol{" "}
             <strong>Atur area bolong</strong> menandai bagian yang nanti
             dilubangi saat dicetak.
           </p>

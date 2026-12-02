@@ -66,7 +66,7 @@ type BookPage =
 const FLIP_MS = 430
 
 /** Saat autoplay, tiap halaman dibalik secepat interval putar (dikurangi jeda render). */
-const AUTOPLAY_FLIP_MS = Math.max(100, Math.round(FLIPBOOK_PLAYBACK_INTERVAL_MS) - 20)
+const AUTOPLAY_FLIP_MS = Math.max(90, Math.round(FLIPBOOK_PLAYBACK_INTERVAL_MS) - 10)
 
 const FOCUS_RING =
   "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BF3131] focus-visible:ring-offset-2 focus-visible:ring-offset-[#FEF3E2]"
@@ -80,7 +80,7 @@ function pad(value: number): string {
 }
 
 /**
- * Sampul/penutup dengan overlay PNG dari admin. Foto pertama/terakhir
+ * Cover/penutup dengan overlay PNG dari admin. Foto pertama/terakhir
  * digambar di belakang overlay; area transparan PNG memperlihatkannya.
  */
 function OverlayCoverPage({
@@ -116,7 +116,7 @@ function OverlayCoverPage({
         decoding="async"
         className="absolute inset-0 z-10 h-full w-full object-cover"
       />
-      <FlipbookCutouts asset={asset} className="z-20" />
+      <FlipbookCutouts asset={asset} photo={photo} className="z-20" />
       <span className="sr-only">
         {meta.dateLabel} · {total} halaman
       </span>
@@ -124,16 +124,42 @@ function OverlayCoverPage({
   )
 }
 
-function FlatCoverPage({ image }: { image: string }) {
+/**
+ * Cover hasil edit yang sudah diratakan. Area bolongnya transparan, jadi foto
+ * pertama dipasang di belakangnya supaya pratinjau tidak terlihat putih polos.
+ * Area bolong tetap ditandai arsir tipis dari geometri cover aslinya, seperti
+ * di layar loading, supaya jelas bagian mana yang akan dilubangi saat dicetak.
+ */
+function FlatCoverPage({
+  image,
+  photo,
+  cutoutAsset,
+}: {
+  image: string
+  photo: string | null
+  cutoutAsset: FlipbookAsset | null
+}) {
   return (
     <div className="relative h-full w-full overflow-hidden bg-[#FFFBF3]">
+      {photo ? (
+        <img
+          key={photo}
+          src={photo}
+          alt=""
+          draggable={false}
+          className="absolute inset-0 h-full w-full object-cover"
+        />
+      ) : null}
       <img
         key={image}
         src={image}
         alt=""
         draggable={false}
-        className="absolute inset-0 h-full w-full object-cover"
+        className="absolute inset-0 z-10 h-full w-full object-cover"
       />
+      {cutoutAsset ? (
+        <FlipbookCutouts asset={cutoutAsset} className="z-20" />
+      ) : null}
     </div>
   )
 }
@@ -152,7 +178,9 @@ function CoverPage({
   flatImage: string | null
 }) {
   if (flatImage) {
-    return <FlatCoverPage image={flatImage} />
+    return (
+      <FlatCoverPage image={flatImage} photo={photo} cutoutAsset={asset} />
+    )
   }
 
   if (asset) {
@@ -314,12 +342,18 @@ function PageVisual({
   )
 }
 
-function ArrowIcon({ direction }: { direction: FlipDirection }) {
+function ArrowIcon({
+  direction,
+  className = "h-5 w-5",
+}: {
+  direction: FlipDirection
+  className?: string
+}) {
   return (
     <svg
       aria-hidden="true"
       viewBox="0 0 24 24"
-      className={`h-5 w-5 ${direction === "prev" ? "rotate-180" : ""}`}
+      className={`${className} ${direction === "prev" ? "rotate-180" : ""}`}
       fill="none"
       stroke="currentColor"
       strokeWidth="1.9"
@@ -336,12 +370,15 @@ export function FlipbookViewer({
   frame,
   coverImage = null,
   onRetake,
+  onEdit,
 }: {
   photos: string[]
   frame: FlipbookFrame | null
-  /** Sampul yang sudah diedit (overlay + dekorasi sudah menyatu). */
+  /** Cover yang sudah diedit (overlay + dekorasi sudah menyatu). */
   coverImage?: string | null
   onRetake: () => void
+  /** Kembali ke meja edit untuk mengubah cover lagi. */
+  onEdit: () => void
 }) {
   const meta = useMemo(() => buildMeta(), [])
   const bookPages = useMemo<BookPage[]>(
@@ -356,6 +393,8 @@ export function FlipbookViewer({
   const [current, setCurrent] = useState(0)
   const [flip, setFlip] = useState<FlipState | null>(null)
   const [autoplay, setAutoplay] = useState(false)
+  /** False sampai semua foto dan overlay selesai di-decode. */
+  const [isReady, setIsReady] = useState(false)
   const [toast, setToast] = useState<ToastState | null>(null)
   const [busy, setBusy] = useState<BusyState | null>(null)
 
@@ -373,6 +412,44 @@ export function FlipbookViewer({
   )
 
   const dismissToast = useCallback(() => setToast(null), [])
+
+  /**
+   * Semua foto dan overlay di-decode lebih dulu. Tanpa ini halaman yang baru
+   * dibalik sempat tampil kosong beberapa frame saat putar cepat.
+   */
+  useEffect(() => {
+    let cancelled = false
+    const urls = new Set<string>()
+    for (const photo of photos) {
+      urls.add(photo)
+    }
+    if (coverImage) {
+      urls.add(coverImage)
+    }
+    if (frame) {
+      for (const asset of [frame.cover, ...frame.pages]) {
+        if (asset) {
+          urls.add(asset.imageUrl)
+        }
+      }
+    }
+    const images = Array.from(urls, (url) => {
+      const image = new window.Image()
+      image.decoding = "async"
+      image.src = url
+      return image
+    })
+    void Promise.all(
+      images.map((image) => image.decode().catch(() => undefined)),
+    ).then(() => {
+      if (!cancelled) {
+        setIsReady(true)
+      }
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [coverImage, frame, photos])
 
   const commitFlip = useCallback((target: FlipState) => {
     if (committedRef.current === target.nonce) {
@@ -423,12 +500,15 @@ export function FlipbookViewer({
       setAutoplay(false)
       return
     }
+    if (!isReady) {
+      return
+    }
     if (photos.length === 0) {
       return
     }
     setCurrent((value) => (value === 0 || value >= photos.length ? 1 : value))
     setAutoplay(true)
-  }, [autoplay, photos.length])
+  }, [autoplay, isReady, photos.length])
 
   useEffect(() => {
     if (!flip) {
@@ -443,7 +523,7 @@ export function FlipbookViewer({
    * balikan selesai (flip === null), balikan berikutnya langsung dimulai.
    * Berhenti di foto terakhir; tombol putar dipakai lagi untuk mengulang. */
   useEffect(() => {
-    if (!autoplay || flip || photos.length === 0) {
+    if (!autoplay || flip || !isReady || photos.length === 0) {
       return
     }
     const timer = window.setTimeout(() => {
@@ -461,7 +541,7 @@ export function FlipbookViewer({
       })
     }, 0)
     return () => window.clearTimeout(timer)
-  }, [autoplay, current, flip, photos.length])
+  }, [autoplay, current, flip, isReady, photos.length])
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -519,7 +599,7 @@ export function FlipbookViewer({
   }
 
   const currentLabel =
-    current === 0 ? "Sampul" : `Halaman ${current} dari ${photos.length}`
+    current === 0 ? "Cover" : `Halaman ${current} dari ${photos.length}`
 
   const handleDownloadPage = async () => {
     if (busy) return
@@ -529,7 +609,7 @@ export function FlipbookViewer({
         current === 0
           ? await createCoverPng(photos, meta, frame, coverImage)
           : await createPhotoPagePng(photos, meta, current - 1, frame)
-      const suffix = current === 0 ? "sampul" : `halaman-${pad(current)}`
+      const suffix = current === 0 ? "cover" : `halaman-${pad(current)}`
       downloadBlob(blob, flipbookFilename(suffix))
       showToast("Halaman flipbook tersimpan.", "success", 2500)
     } catch {
@@ -611,9 +691,20 @@ export function FlipbookViewer({
       <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_320px] lg:items-start">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
-            <h2 className="text-2xl font-extrabold leading-tight tracking-[-0.03em] text-[#2A0A0A] sm:text-3xl">
-              Siap diputar.
-            </h2>
+            <div className="flex min-w-0 items-center gap-2">
+              <button
+                type="button"
+                onClick={onEdit}
+                aria-label="Kembali untuk edit cover"
+                className={`inline-flex min-h-9 shrink-0 items-center gap-1 rounded-full border border-[#BF3131]/30 bg-[#FFFBF3] px-2.5 text-[10px] font-bold uppercase tracking-[0.12em] text-[#BF3131] transition hover:bg-[#BF3131] hover:text-[#FEF3E2] ${FOCUS_RING}`}
+              >
+                <ArrowIcon direction="prev" className="h-4 w-4" />
+                Edit
+              </button>
+              <h2 className="text-2xl font-extrabold leading-tight tracking-[-0.03em] text-[#2A0A0A] sm:text-3xl">
+                Siap diputar.
+              </h2>
+            </div>
             <div className="flex flex-wrap items-center justify-end gap-1.5">
               {frame ? (
                 <span className="border border-[#BF3131]/25 bg-[#FEF3E2] px-2.5 py-1 text-[10px] font-bold uppercase tracking-[0.16em] text-[#BF3131]">
@@ -664,6 +755,14 @@ export function FlipbookViewer({
                 />
                 <span aria-hidden="true" className="flipbook-gutter" />
               </div>
+
+              {!isReady ? (
+                <div className="absolute inset-0 z-[4] flex items-center justify-center rounded-[3px] bg-[#FEF3E2]/90">
+                  <span className="text-[10px] font-bold uppercase tracking-[0.18em] text-[#7A5A50]">
+                    Menyiapkan halaman…
+                  </span>
+                </div>
+              ) : null}
 
               {flip ? (
                 <div aria-hidden="true" className="flipbook-cast-shadow" />
@@ -728,6 +827,7 @@ export function FlipbookViewer({
             <button
               type="button"
               onClick={toggleAutoplay}
+              disabled={!isReady}
               className={BTN_SECONDARY}
             >
               {autoplay ? (
@@ -753,7 +853,11 @@ export function FlipbookViewer({
                   >
                     <path d="M8 5.5v13l11-6.5z" />
                   </svg>
-                  {current >= photos.length ? "Putar ulang" : "Putar otomatis"}
+                  {!isReady
+                    ? "Menyiapkan…"
+                    : current >= photos.length
+                      ? "Putar ulang"
+                      : "Putar otomatis"}
                 </>
               )}
             </button>

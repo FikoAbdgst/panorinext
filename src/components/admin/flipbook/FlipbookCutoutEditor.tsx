@@ -333,7 +333,7 @@ export function FlipbookCutoutEditor({
             Klik sekali di area yang mau dilubangi. Magic wand mendeteksi
             bentuk areanya (bebas, tidak harus kotak) dan menandainya dengan
             garis merah putus-putus. Klik tanda area untuk menghapusnya. Area
-            ini tampil kosong di layar dan transparan saat PNG sampul diunduh,
+            ini tampil kosong di layar dan transparan saat PNG cover diunduh,
             supaya bisa dilubangi saat dicetak.
           </p>
         </div>
@@ -346,7 +346,7 @@ export function FlipbookCutoutEditor({
           <div className="relative mx-auto w-full max-w-md overflow-hidden rounded-xl border border-neutral-300 bg-[linear-gradient(45deg,#f1f1f1_25%,transparent_25%,transparent_75%,#f1f1f1_75%,#f1f1f1),linear-gradient(45deg,#f1f1f1_25%,transparent_25%,transparent_75%,#f1f1f1_75%,#f1f1f1)] bg-[length:16px_16px] bg-[position:0_0,8px_8px]">
             <img
               src={imageUrl}
-              alt="Preview overlay sampul"
+              alt="Preview overlay cover"
               className={`block w-full select-none ${
                 image ? "cursor-crosshair" : "cursor-wait"
               }`}
@@ -393,7 +393,7 @@ export function FlipbookCutoutEditor({
           </div>
         ) : (
           <p className="text-xs text-neutral-500">
-            Overlay belum ada. Unggah PNG sampul terlebih dahulu.
+            Overlay belum ada. Unggah PNG cover terlebih dahulu.
           </p>
         )}
 

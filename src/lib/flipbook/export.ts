@@ -122,7 +122,7 @@ async function loadAsset(
 }
 
 /**
- * Mengosongkan area bolong pada kanvas. Dipakai setelah overlay sampul
+ * Mengosongkan area bolong pada kanvas. Dipakai setelah overlay cover
  * digambar supaya area yang ditandai admin menjadi transparan di PNG akhir.
  * Area bermask mengikuti bentuk aslinya lewat kanvas mask, sedangkan cutout
  * lama tanpa mask tetap dikosongkan sebagai kotak.
@@ -606,7 +606,7 @@ function drawCover(
   total: number,
   asset: LoadedAsset | null,
 ): void {
-  /* Overlay sampul adalah desain final: foto pertama digambar penuh di
+  /* Overlay cover adalah desain final: foto pertama digambar penuh di
    * belakangnya, lalu PNG overlay menutup halaman. Area transparan overlay
    * memperlihatkan foto. */
   if (asset) {
@@ -654,7 +654,7 @@ function renderPageCanvas(
         FLIPBOOK_PAGE_WIDTH,
         FLIPBOOK_PAGE_HEIGHT,
       );
-      /* Jaga-jaga bila sampul diedit sebelum area bolong diatur. */
+      /* Jaga-jaga bila cover diedit sebelum area bolong diatur. */
       if (assets?.cover) {
         clearCutouts(
           ctx,
@@ -767,8 +767,8 @@ export async function createCoverPng(
 }
 
 /**
- * Menyiapkan gambar sampul (foto + overlay + area bolong) sebagai kanvas
- * datar untuk modal edit dekorasi. Hasil edit hanya dipakai sampul, halaman
+ * Menyiapkan gambar cover (foto + overlay + area bolong) sebagai kanvas
+ * datar untuk modal edit dekorasi. Hasil edit hanya dipakai cover, halaman
  * lain tetap memakai foto dan overlay aslinya.
  */
 export async function createCoverEditBase(
@@ -973,14 +973,16 @@ export async function createContactSheetPng(
   return canvasToPngBlob(canvas);
 }
 
+/* GIF memakai rasio halaman (16:9). Sebelumnya 640x480 (4:3) sehingga
+ * foto 16:9 tampak gepeng setelah diunduh. */
 const GIF_WIDTH = 640;
-const GIF_HEIGHT = 480;
+const GIF_HEIGHT = 360;
 /** Jumlah gambar GIF per balikan halaman. */
 const GIF_FLIP_STEPS = 3;
 
 /**
  * GIF flipbook: semua foto berframe diputar berurutan dalam 4 detik, tiap
- * foto datang lewat satu balikan halaman cepat, tanpa sampul/penutup. Foto
+ * foto datang lewat satu balikan halaman cepat, tanpa cover/penutup. Foto
  * pertama juga datang lewat balikan dari foto terakhir supaya loop mulus.
  */
 export async function createFlipbookGif({

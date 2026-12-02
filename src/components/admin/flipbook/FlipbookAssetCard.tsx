@@ -250,8 +250,8 @@ export function FlipbookAssetCard({
             {kind === "page"
               ? `Halaman ${pageIndex}`
               : kind === "cover"
-                ? "Sampul depan"
-                : "Sampul belakang"}
+                ? "Cover depan"
+                : "Cover belakang"}
           </p>
         </div>
         {previewUrl ? (

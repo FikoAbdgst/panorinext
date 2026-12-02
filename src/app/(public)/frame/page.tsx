@@ -56,39 +56,42 @@ export default function FramePage({ searchParams }: PageProps<"/frame">) {
                 <br />
                 <span className="text-[#BF3131]">Mulai pose.</span>
               </h1>
+            </div>
 
+            <div className="mt-5 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between sm:gap-8">
               <p
                 suppressHydrationWarning
                 data-aos="lab-focus"
                 data-aos-duration="1000"
                 data-aos-delay="140"
-                className="mt-5 max-w-xl text-pretty text-sm leading-relaxed text-[#5B3A32] sm:text-base"
+                className="max-w-xl text-pretty text-sm leading-relaxed text-[#5B3A32] sm:text-base"
               >
                 Preview frame langsung di kamera sebelum mulai sesi. Semua
                 frame di katalog ini gratis dipakai yaaa.
               </p>
-            </div>
 
-            <div
-              suppressHydrationWarning
-              data-aos="lab-focus"
-              data-aos-duration="900"
-              data-aos-delay="220"
-              className="mt-6 flex flex-wrap items-center gap-x-3 gap-y-3 text-[10px] font-bold uppercase tracking-[0.16em] text-[#7A5A50] sm:mt-8"
-            >
-              <span>Browser</span>
-              <span aria-hidden="true" className="h-1 w-1 rounded-full bg-[#BF3131]/50" />
-              <span>PNG / GIF</span>
-              <span aria-hidden="true" className="h-1 w-1 rounded-full bg-[#BF3131]/50" />
-              <span>Katalog gratis</span>
-              {PREMIUM_PUBLIC_ENABLED ? (
+              <div
+                suppressHydrationWarning
+                data-aos="lab-focus"
+                data-aos-duration="900"
+                data-aos-delay="220"
+                className="flex flex-wrap items-center gap-2 text-[10px] font-bold uppercase tracking-[0.16em]"
+              >
                 <Link
-                  href="/premium"
-                  className="inline-flex min-h-10 items-center border border-[#BF3131]/30 px-2.5 text-[#BF3131] transition hover:border-[#BF3131] hover:bg-[#BF3131] hover:text-[#FEF3E2] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BF3131] focus-visible:ring-offset-2 focus-visible:ring-offset-[#FEF3E2] sm:ml-auto"
+                  href="/flipbook"
+                  className="inline-flex min-h-10 items-center border border-[#BF3131]/30 px-2.5 text-[#BF3131] transition hover:border-[#BF3131] hover:bg-[#BF3131] hover:text-[#FEF3E2] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BF3131] focus-visible:ring-offset-2 focus-visible:ring-offset-[#FEF3E2]"
                 >
-                  Lihat paket premium
+                  Mau flipbook? Pilih frame
                 </Link>
-              ) : null}
+                {PREMIUM_PUBLIC_ENABLED ? (
+                  <Link
+                    href="/premium"
+                    className="inline-flex min-h-10 items-center border border-[#BF3131]/30 px-2.5 text-[#BF3131] transition hover:border-[#BF3131] hover:bg-[#BF3131] hover:text-[#FEF3E2] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BF3131] focus-visible:ring-offset-2 focus-visible:ring-offset-[#FEF3E2]"
+                  >
+                    Lihat paket premium
+                  </Link>
+                ) : null}
+              </div>
             </div>
           </div>
 
