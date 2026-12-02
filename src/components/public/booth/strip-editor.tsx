@@ -199,6 +199,14 @@ export function StripEditor({
   initialFilter,
   onClose,
   onApply,
+  eyebrow = "Meja cetak",
+  title = "Rapikan strip dulu",
+  description = "Pilih objek untuk mengatur letak, font, dan warna. Perbesar pratinjau untuk mengedit objek kecil.",
+  previewLabel = "Pratinjau strip",
+  applyLabel = "Keluarkan strip",
+  applyBusyLabel = "Menyiapkan…",
+  showStickers = true,
+  initialAspectRatio,
 }: {
   baseImage: string
   stickers: BoothSticker[]
@@ -210,6 +218,26 @@ export function StripEditor({
     overlays: StripOverlay[]
     filter: StripFilterValue
   }) => void
+  /** Label kecil di atas judul editor. */
+  eyebrow?: string
+  /** Judul panel edit. */
+  title?: string
+  /** Penjelasan singkat di bawah judul. */
+  description?: string
+  /** Label area pratinjau. */
+  previewLabel?: string
+  /** Label tombol simpan. */
+  applyLabel?: string
+  /** Label tombol simpan saat sedang memproses. */
+  applyBusyLabel?: string
+  /** Sembunyikan tab sticker bila katalog sticker tidak dimuat. */
+  showStickers?: boolean
+  /**
+   * Rasio gambar dasar bila sudah diketahui sebelum modal dibuka. Tanpa ini
+   * pratinjau sempat memakai rasio bawaan strip lalu meloncat ke rasio asli
+   * setelah gambar selesai dimuat.
+   */
+  initialAspectRatio?: number
 }) {
   const [overlays, setOverlays] = useState<StripOverlay[]>(() =>
     initialOverlays.map((overlay) => ({ ...overlay })),
@@ -218,7 +246,11 @@ export function StripEditor({
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [tab, setTab] = useState<EditorTab>("teks")
   const [fontGroup, setFontGroup] = useState<StripFontGroup | "all">("all")
-  const [aspectRatio, setAspectRatio] = useState(4 / 5)
+  const [aspectRatio, setAspectRatio] = useState(() =>
+    initialAspectRatio && Number.isFinite(initialAspectRatio) && initialAspectRatio > 0
+      ? initialAspectRatio
+      : 4 / 5,
+  )
   const [previewZoom, setPreviewZoom] = useState(MIN_PREVIEW_ZOOM)
   const [isSaving, setIsSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -256,6 +288,27 @@ export function StripEditor({
     window.addEventListener("keydown", handleKeyDown)
     return () => window.removeEventListener("keydown", handleKeyDown)
   }, [onClose])
+
+  /* Kunci gulir halaman di belakang editor. Tanpa ini, roda tetikus yang
+   * mentok di panel edit merambat ke halaman utama. */
+  useEffect(() => {
+    const body = document.body
+    const root = document.documentElement
+    const previousOverflow = body.style.overflow
+    const previousPaddingRight = body.style.paddingRight
+    const previousRootOverflow = root.style.overflow
+    const scrollbarWidth = window.innerWidth - root.clientWidth
+    root.style.overflow = "hidden"
+    body.style.overflow = "hidden"
+    if (scrollbarWidth > 0) {
+      body.style.paddingRight = `${scrollbarWidth}px`
+    }
+    return () => {
+      root.style.overflow = previousRootOverflow
+      body.style.overflow = previousOverflow
+      body.style.paddingRight = previousPaddingRight
+    }
+  }, [])
 
   useEffect(() => {
     return () => dragCleanupRef.current?.()
@@ -561,7 +614,7 @@ export function StripEditor({
               <div className="flex flex-wrap items-center gap-2">
                 <span className="inline-flex items-center gap-1.5 rounded-full bg-[#BF3131] px-2 py-0.5 text-[9px] font-bold uppercase tracking-[0.18em] text-[#FEF3E2]">
                   <span className="h-1.5 w-1.5 rounded-full bg-[#FFD166]" />
-                  Meja cetak
+                  {eyebrow}
                 </span>
                 <span className="text-[10px] font-semibold uppercase tracking-[0.16em] text-[#7A5A50]">
                   {overlays.length} objek
@@ -580,11 +633,10 @@ export function StripEditor({
                 id="stripEditorTitle"
                 className="mt-1.5 text-lg font-bold tracking-[-0.02em] text-[#2A0A0A] sm:text-xl"
               >
-                Rapikan strip dulu
+                {title}
               </h2>
               <p className="mt-0.5 max-w-md text-xs leading-relaxed text-[#7A5A50]">
-                Pilih objek untuk mengatur letak, font, dan warna. Perbesar
-                pratinjau untuk mengedit objek kecil.
+                {description}
               </p>
             </div>
             <button
@@ -618,16 +670,16 @@ export function StripEditor({
           />
         </header>
 
-        <div className="min-h-0 flex-1 overflow-y-auto lg:overflow-hidden">
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain lg:overflow-hidden">
           <div className="grid grid-cols-1 gap-5 p-4 sm:p-6 lg:h-full lg:grid-cols-[minmax(0,1fr)_340px] lg:items-stretch">
             <section
-              aria-label="Pratinjau strip"
+              aria-label={previewLabel}
               className="min-w-0 space-y-3 lg:flex lg:flex-col lg:justify-center lg:overflow-hidden"
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <p className="flex items-center gap-1.5 text-[9px] font-bold uppercase tracking-[0.28em] text-[#BF3131]">
                   <span className="h-1.5 w-1.5 rounded-full bg-[#2F7D5B]" />
-                  Pratinjau strip
+                  {previewLabel}
                 </p>
                 <div className="flex flex-wrap items-center justify-end gap-1.5">
                   <div
@@ -722,17 +774,16 @@ export function StripEditor({
                 role="region"
                 aria-label={
                   previewZoom > 1
-                    ? "Pratinjau strip diperbesar. Geser untuk melihat bagian lain."
-                    : "Pratinjau strip"
+                    ? `${previewLabel} diperbesar. Geser untuk melihat bagian lain.`
+                    : previewLabel
                 }
                 tabIndex={0}
-                className={`relative mx-auto min-h-0 w-full max-h-[calc(56dvh+1.5rem)] max-w-[calc(56dvh*var(--strip-ratio))] overflow-auto rounded-[3px] border border-[#BF3131]/20 bg-[#FEF3E2]/50 p-2.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BF3131] ${
-                  previewZoom > 1 ? "overscroll-contain" : ""
+                className={`relative mx-auto min-h-0 w-full max-h-[calc(56dvh+1.5rem)] max-w-[calc(56dvh*var(--strip-ratio))] overscroll-contain rounded-[3px] border border-[#BF3131]/20 bg-[#FEF3E2]/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BF3131] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden ${
+                  previewZoom > 1 ? "overflow-auto" : "overflow-hidden"
                 }`}
                 style={
                   {
                     "--strip-ratio": aspectRatio,
-                    aspectRatio: String(aspectRatio),
                   } as CSSProperties
                 }
               >
@@ -747,43 +798,50 @@ export function StripEditor({
                 />
                 <span
                   aria-hidden="true"
-                  className="pointer-events-none absolute left-2 top-2 h-3 w-3 border-l border-t border-[#BF3131]/35"
+                  className="pointer-events-none absolute left-1 top-1 z-20 h-3 w-3 border-l border-t border-[#BF3131]/35"
                 />
                 <span
                   aria-hidden="true"
-                  className="pointer-events-none absolute right-2 top-2 h-3 w-3 border-r border-t border-[#BF3131]/35"
+                  className="pointer-events-none absolute right-1 top-1 z-20 h-3 w-3 border-r border-t border-[#BF3131]/35"
                 />
                 <span
                   aria-hidden="true"
-                  className="pointer-events-none absolute bottom-2 left-2 h-3 w-3 border-b border-l border-[#BF3131]/35"
+                  className="pointer-events-none absolute bottom-1 left-1 z-20 h-3 w-3 border-b border-l border-[#BF3131]/35"
                 />
                 <span
                   aria-hidden="true"
-                  className="pointer-events-none absolute bottom-2 right-2 h-3 w-3 border-b border-r border-[#BF3131]/35"
+                  className="pointer-events-none absolute bottom-1 right-1 z-20 h-3 w-3 border-b border-r border-[#BF3131]/35"
                 />
 
-                <div className="relative z-10 w-full">
-                  {/* Zoom hanya memperbesar area kerja; hasil ekspor tetap
-                   * memakai koordinat dan ukuran asli strip. */}
+                <div className="relative p-2.5">
+                  {/* Rasio dipisah dari padding supaya pratinjau pas di
+                   * dalam bingkai dan tidak memunculkan scrollbar. */}
                   <div
-                    className="rounded-[2px] bg-[#FFFBF3] p-1.5 shadow-[0_18px_40px_-18px_rgba(42,10,10,0.55)] ring-1 ring-[#2A0A0A]/15"
-                    style={{ width: `${previewZoom * 100}%` }}
+                    className="relative w-full"
+                    style={{ aspectRatio: String(aspectRatio) }}
                   >
+                    {/* Zoom hanya memperbesar area kerja; hasil ekspor tetap
+                     * memakai koordinat dan ukuran asli strip. */}
                     <div
-                      ref={stageRef}
-                      className="relative w-full select-none overflow-visible rounded-[1px] bg-white"
-                      style={{
-                        aspectRatio: String(aspectRatio),
-                        /* Ukuran teks & sticker memakai satuan cqw, jadi selalu
-                         * mengikuti lebar stage tanpa perlu diukur lewat JS. */
-                        containerType: "inline-size",
-                      }}
-                      onPointerDown={() => setSelectedId(null)}
+                      className="relative z-10 rounded-[2px] bg-[#FFFBF3] p-1.5 shadow-[0_18px_40px_-18px_rgba(42,10,10,0.55)] ring-1 ring-[#2A0A0A]/15"
+                      style={{ width: `${previewZoom * 100}%` }}
                     >
+                      <div
+                        ref={stageRef}
+                        className="relative w-full select-none overflow-visible rounded-[1px] bg-white"
+                        style={{
+                          aspectRatio: String(aspectRatio),
+                          /* Ukuran teks & sticker memakai satuan cqw, jadi selalu
+                           * mengikuti lebar stage tanpa perlu diukur lewat JS. */
+                          containerType: "inline-size",
+                        }}
+                        onPointerDown={() => setSelectedId(null)}
+                      >
                       <img
                         src={baseImage}
                         alt="Strip yang akan diedit"
-                        className="pointer-events-none absolute inset-0 h-full w-full"
+                        decoding="sync"
+                        className="pointer-events-none absolute inset-0 h-full w-full object-cover"
                         style={{ filter: stripFilterCss(filter) }}
                       />
 
@@ -899,6 +957,7 @@ export function StripEditor({
                           </div>
                         )
                       })}
+                      </div>
                     </div>
                   </div>
                 </div>
@@ -980,20 +1039,21 @@ export function StripEditor({
                 </div>
               </div>
 
-              <div className="min-h-0 space-y-3 lg:flex-1 lg:overflow-y-auto lg:pr-1">
-                <div
-                  className="flex gap-1 rounded-[3px] border border-[#BF3131]/20 bg-[#FEF3E2]/70 p-1"
-                  role="tablist"
-                  aria-label="Panel edit"
-                >
-                  {(
-                    [
-                      { value: "teks", label: "Teks & nama" },
-                      { value: "sticker", label: "Sticker" },
-                    ] as const
-                  ).map((option) => {
-                    const active = tab === option.value
-                    return (
+              <div className="min-h-0 space-y-3 overscroll-contain lg:flex-1 lg:overflow-y-auto lg:pr-1 [scrollbar-color:rgba(191,49,49,0.35)_transparent] [scrollbar-width:thin]">
+                {showStickers ? (
+                  <div
+                    className="flex gap-1 rounded-[3px] border border-[#BF3131]/20 bg-[#FEF3E2]/70 p-1"
+                    role="tablist"
+                    aria-label="Panel edit"
+                  >
+                    {(
+                      [
+                        { value: "teks", label: "Teks & nama" },
+                        { value: "sticker", label: "Sticker" },
+                      ] as const
+                    ).map((option) => {
+                      const active = tab === option.value
+                      return (
                       <button
                         key={option.value}
                         type="button"
@@ -1037,10 +1097,11 @@ export function StripEditor({
                         {option.label}
                       </button>
                     )
-                  })}
-                </div>
+                    })}
+                  </div>
+                ) : null}
 
-                {tab === "teks" ? (
+                {tab === "teks" || !showStickers ? (
                   <div className="rounded-[3px] border border-[#BF3131]/25 bg-[#FFFBF3] p-3">
                     <div className="flex items-center justify-between gap-2">
                       <p className={EYEBROW}>
@@ -1411,7 +1472,7 @@ export function StripEditor({
               disabled={isSaving}
               className={BTN_PRIMARY}
             >
-              {isSaving ? "Menyiapkan…" : "Keluarkan strip"}
+              {isSaving ? applyBusyLabel : applyLabel}
               <svg
                 viewBox="0 0 24 24"
                 className="h-4 w-4"

@@ -159,7 +159,7 @@ export function FlipbookPromo() {
                 ))}
               </div>
               <p className="mt-2 text-center text-[9px] font-bold uppercase tracking-[0.2em] text-[#7A5A50]">
-                Sampul · 18 frame · Sampul belakang
+                Sampul · 18 halaman foto
               </p>
             </div>
           </div>

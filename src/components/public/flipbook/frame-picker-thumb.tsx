@@ -1,6 +1,7 @@
 /* eslint-disable @next/next/no-img-element */
 
 import { AspectFit } from "@/components/public/flipbook/aspect-fit";
+import { FrameAssetImage } from "@/components/public/flipbook/frame-asset-image";
 import {
   FLIPBOOK_FRAME_HEIGHT,
   FLIPBOOK_FRAME_WIDTH,
@@ -11,7 +12,13 @@ import { getSlotTransform } from "@/lib/frames/rotation";
 const FRAME_SAMPLE_PHOTO = "/images/m1.jpeg";
 
 /** Thumbnail overlay sampul frame flipbook dengan contoh foto di belakangnya. */
-export function FramePickerThumb({ frame }: { frame: FlipbookFrame }) {
+export function FramePickerThumb({
+  frame,
+  priority = false,
+}: {
+  frame: FlipbookFrame;
+  priority?: boolean;
+}) {
   const asset: FlipbookAsset | null = frame.cover ?? frame.pages[0] ?? null;
 
   if (!asset) {
@@ -45,6 +52,7 @@ export function FramePickerThumb({ frame }: { frame: FlipbookFrame }) {
               src={FRAME_SAMPLE_PHOTO}
               alt=""
               draggable={false}
+              decoding="async"
               className="h-full w-full object-cover"
             />
           </span>
@@ -54,15 +62,17 @@ export function FramePickerThumb({ frame }: { frame: FlipbookFrame }) {
           src={FRAME_SAMPLE_PHOTO}
           alt=""
           draggable={false}
+          decoding="async"
           className="absolute inset-0 h-full w-full object-cover"
         />
       )}
-      <img
-        src={asset.imageUrl}
-        alt=""
-        loading="lazy"
-        draggable={false}
-        className="absolute inset-0 z-10 h-full w-full object-cover"
+      <FrameAssetImage
+        key={asset.imageUrl}
+        asset={asset}
+        sizes="(min-width: 640px) 220px, 44vw"
+        quality={60}
+        priority={priority}
+        className="z-10 object-cover"
       />
     </AspectFit>
   );

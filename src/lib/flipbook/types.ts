@@ -5,6 +5,18 @@ import type { FrameSlot } from "@/lib/frames/types";
 export type FlipbookAssetKind = "cover" | "page" | "back";
 
 /**
+ * Satu area bolong pada sampul.
+ *
+ * `x`/`y`/`w`/`h` adalah kotak pembungkus dalam piksel PNG asli. `mask`
+ * menyimpan bentuk aslinya (hasil magic wand) sebagai bitmask run-length, jadi
+ * areanya bebas dan tidak harus kotak. Cutout lama tanpa `mask` dianggap kotak
+ * penuh.
+ */
+export type FlipbookCutout = FrameSlot & {
+  mask?: string;
+};
+
+/**
  * Satu overlay PNG di dalam tipe frame flipbook.
  *
  * `pageIndex` bernilai 0 untuk sampul/penutup, dan 1..10 untuk overlay halaman.
@@ -18,6 +30,12 @@ export type FlipbookAsset = {
   width: number;
   height: number;
   slots: FrameSlot[];
+  /**
+   * Area kosong pada sampul. Koordinat memakai piksel PNG asli. Area ini
+   * ditampilkan kosong di layar dan dibuat transparan saat PNG diekspor,
+   * supaya bisa dilubangi saat dicetak.
+   */
+  cutouts: FlipbookCutout[];
 };
 
 /**

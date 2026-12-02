@@ -7,6 +7,7 @@ import {
   FlipbookHeroGate,
   FlipbookStageProvider,
 } from "@/components/public/flipbook/flipbook-stage";
+import { FlipbookTutorial } from "@/components/public/flipbook/flipbook-tutorial";
 import { listFlipbookFrames } from "@/lib/flipbook/queries";
 import type { FlipbookFrame } from "@/lib/flipbook/types";
 
@@ -81,12 +82,15 @@ export default function FlipbookPage() {
                   <span>Putar 3D</span>
                   <span aria-hidden="true" className="h-1 w-1 rounded-full bg-[#BF3131]/50" />
                   <span>Tanpa install</span>
-                  <Link
-                    href="/frame"
-                    className="inline-flex min-h-10 items-center border border-[#BF3131]/30 px-2.5 text-[#BF3131] transition hover:border-[#BF3131] hover:bg-[#BF3131] hover:text-[#FEF3E2] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BF3131] focus-visible:ring-offset-2 focus-visible:ring-offset-[#FEF3E2] sm:ml-auto"
-                  >
-                    Mau photostrip? Pilih frame
-                  </Link>
+                  <div className="flex w-full flex-wrap items-center gap-2 sm:ml-auto sm:w-auto">
+                    <FlipbookTutorial />
+                    <Link
+                      href="/frame"
+                      className="inline-flex min-h-10 items-center border border-[#BF3131]/30 px-2.5 text-[#BF3131] transition hover:border-[#BF3131] hover:bg-[#BF3131] hover:text-[#FEF3E2] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BF3131] focus-visible:ring-offset-2 focus-visible:ring-offset-[#FEF3E2]"
+                    >
+                      Mau photostrip? Pilih frame
+                    </Link>
+                  </div>
                 </div>
               </div>
             </div>

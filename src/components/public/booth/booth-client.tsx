@@ -3,7 +3,6 @@
 /* eslint-disable @next/next/no-img-element */
 
 import Image from "next/image"
-import Link from "next/link"
 import { useRouter } from "next/navigation"
 import {
   useCallback,
@@ -518,6 +517,8 @@ function BoothSession({
   const [retakeIndex, setRetakeIndex] = useState<number | null>(null)
   const [revealedSlot, setRevealedSlot] = useState<number | null>(null)
   const [isResetOpen, setIsResetOpen] = useState(false)
+  /* Konfirmasi sebelum kembali ke daftar frame; foto sesi ini akan dibuang. */
+  const [isBackConfirmOpen, setIsBackConfirmOpen] = useState(false)
 
   const [previewImage, setPreviewImage] = useState<string | null>(null)
   const [isPreviewOpen, setIsPreviewOpen] = useState(false)
@@ -1180,6 +1181,21 @@ function BoothSession({
       return next
     })
     setPhotoPanAt(index, 0, 0)
+  }
+
+  /** Kembali ke daftar frame; foto yang sudah diambil dibuang bila disetujui. */
+  function requestBackToFrames() {
+    if (takenCount > 0) {
+      setIsBackConfirmOpen(true)
+      return
+    }
+    router.push("/frame")
+  }
+
+  function confirmBackToFrames() {
+    setIsBackConfirmOpen(false)
+    resetPhotos()
+    router.push("/frame")
   }
 
   function resetPhotos() {
@@ -1950,14 +1966,15 @@ function BoothSession({
 
       <header className="sticky top-0 z-30 border-b border-[#BF3131]/20 bg-[#FEF3E2]/95 backdrop-blur-md">
         <div className="mx-auto flex h-14 w-full max-w-6xl items-center gap-2 px-4 sm:h-16 sm:gap-3 sm:px-6">
-          <Link
-            href="/frame"
+          <button
+            type="button"
             aria-label="Kembali pilih frame"
+            onClick={requestBackToFrames}
             className={`inline-flex h-11 shrink-0 items-center gap-1.5 rounded-[2px] px-2 text-sm font-semibold text-[#7A3E32] transition hover:bg-[#BF3131]/8 hover:text-[#2A0A0A] sm:px-3 ${FOCUS_RING}`}
           >
             <Icon name="back" />
             <span className="hidden sm:inline">Kembali</span>
-          </Link>
+          </button>
 
           <div className="ml-0.5 min-w-0 flex-1 sm:ml-1">
             <div className="flex items-center gap-2">
@@ -2807,6 +2824,58 @@ function BoothSession({
               >
                 <Icon name="camera" />
                 Ganti foto
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {isBackConfirmOpen ? (
+        <div
+          className={MODAL_OVERLAY}
+          role="alertdialog"
+          aria-modal="true"
+          aria-labelledby="backConfirmTitle"
+          aria-describedby="backConfirmBody"
+        >
+          <div className={MODAL_CARD}>
+            <button
+              type="button"
+              aria-label="Tutup"
+              className={MODAL_CLOSE}
+              onClick={() => setIsBackConfirmOpen(false)}
+            >
+              <Icon name="close" />
+            </button>
+            <h2
+              id="backConfirmTitle"
+              className="pr-10 text-xl font-bold tracking-[-0.02em]"
+            >
+              Hapus foto yang sudah diambil?
+            </h2>
+            <p
+              id="backConfirmBody"
+              className="mt-2 max-w-sm text-sm leading-relaxed text-[#5B3A32]"
+            >
+              {takenCount} dari {totalSlots} foto sudah terisi. Kalau kembali
+              sekarang, semua foto di sesi ini dibuang dan kamu harus memfoto
+              ulang dari awal.
+            </p>
+            <div className="mt-6 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+              <button
+                type="button"
+                className={BTN_SECONDARY}
+                onClick={() => setIsBackConfirmOpen(false)}
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                className={BTN_PRIMARY}
+                onClick={confirmBackToFrames}
+              >
+                <Icon name="back" />
+                Ya, kembali
               </button>
             </div>
           </div>

@@ -9,15 +9,16 @@ import {
   useRef,
   useState,
   type AnimationEvent,
+  type CSSProperties,
   type PointerEvent as ReactPointerEvent,
 } from "react"
 
 import { BoothToast, type ToastType } from "@/components/public/booth/booth-toast"
+import { FlipbookCutouts } from "@/components/public/flipbook/flipbook-cutouts"
 import { FramedPhoto } from "@/components/public/flipbook/framed-photo"
 import { FLIPBOOK_PLAYBACK_INTERVAL_MS } from "@/lib/constants"
 import {
   buildMeta,
-  createBackCoverPng,
   createCoverPng,
   createFlipbookGif,
   createPhotoPagesZip,
@@ -60,10 +61,9 @@ type BusyState = {
 type BookPage =
   | { kind: "cover" }
   | { kind: "photo"; index: number }
-  | { kind: "back" }
 
 /** Durasi animasi balik halaman manual (klik/swipe). Autoplay tidak memakainya. */
-const FLIP_MS = 350
+const FLIP_MS = 430
 
 /** Saat autoplay, tiap halaman dibalik secepat interval putar (dikurangi jeda render). */
 const AUTOPLAY_FLIP_MS = Math.max(100, Math.round(FLIPBOOK_PLAYBACK_INTERVAL_MS) - 20)
@@ -98,21 +98,42 @@ function OverlayCoverPage({
     <div className="relative h-full w-full overflow-hidden bg-[#FFFBF3]">
       {photo ? (
         <img
+          key={photo}
           src={photo}
           alt=""
           draggable={false}
+          decoding="async"
           className="absolute inset-0 h-full w-full object-cover"
         />
       ) : null}
+      {/* Key per URL mencegah overlay frame lama tertinggal tergambar saat
+       * halaman atau frame berganti. */}
       <img
+        key={asset.imageUrl}
         src={asset.imageUrl}
         alt=""
         draggable={false}
+        decoding="async"
         className="absolute inset-0 z-10 h-full w-full object-cover"
       />
+      <FlipbookCutouts asset={asset} className="z-20" />
       <span className="sr-only">
         {meta.dateLabel} · {total} halaman
       </span>
+    </div>
+  )
+}
+
+function FlatCoverPage({ image }: { image: string }) {
+  return (
+    <div className="relative h-full w-full overflow-hidden bg-[#FFFBF3]">
+      <img
+        key={image}
+        src={image}
+        alt=""
+        draggable={false}
+        className="absolute inset-0 h-full w-full object-cover"
+      />
     </div>
   )
 }
@@ -122,12 +143,18 @@ function CoverPage({
   asset,
   meta,
   total,
+  flatImage,
 }: {
   photo: string | null
   asset: FlipbookAsset | null
   meta: FlipbookMeta
   total: number
+  flatImage: string | null
 }) {
+  if (flatImage) {
+    return <FlatCoverPage image={flatImage} />
+  }
+
   if (asset) {
     return (
       <OverlayCoverPage
@@ -146,9 +173,11 @@ function CoverPage({
   return (
     <div className="relative h-full w-full overflow-hidden bg-[#2A0A0A]">
       <img
+        key={photo}
         src={photo}
         alt=""
         draggable={false}
+        decoding="async"
         className="absolute inset-0 h-full w-full object-cover"
       />
       <div className="absolute inset-0 bg-[linear-gradient(180deg,rgba(42,10,10,0.62)_0%,rgba(42,10,10,0.08)_35%,rgba(42,10,10,0.4)_62%,rgba(42,10,10,0.96)_100%)]" />
@@ -241,9 +270,11 @@ function PhotoPage({
         <FramedPhoto photo={photo} asset={asset} />
       ) : (
         <img
+          key={photo}
           src={photo}
           alt=""
           draggable={false}
+          decoding="async"
           className="h-full w-full object-cover"
         />
       )}
@@ -251,116 +282,18 @@ function PhotoPage({
   )
 }
 
-function PlainBackCoverPage({
-  meta,
-  total,
-}: {
-  meta: FlipbookMeta
-  total: number
-}) {
-  return (
-    <div className="relative flex h-full w-full items-center justify-center bg-[#FFFBF3] p-[5%]">
-      <div className="relative flex h-full w-full flex-col items-center justify-center overflow-hidden bg-[#BF3131] px-[8%] text-center text-[#FEF3E2]">
-        <div
-          aria-hidden="true"
-          className="absolute inset-0 opacity-20 [background-image:radial-gradient(rgba(254,243,226,0.9)_1px,transparent_1px)] [background-size:18px_18px]"
-        />
-        <div className="absolute inset-[6%] border border-[#FEF3E2]/35" />
-
-        <div className="relative">
-          <p className="text-[clamp(8px,1.2vw,13px)] font-extrabold tracking-[0.32em] text-[#FEF3E2]/85">
-            PANORICAM
-          </p>
-          <p className="mt-[10%] text-[clamp(1.25rem,3.6vw,2.1rem)] font-extrabold leading-[1.02] tracking-[-0.02em]">
-            Sampai jumpa
-            <br />
-            di halaman berikutnya.
-          </p>
-          <p className="mt-[7%] text-[clamp(7px,1.05vw,11px)] font-medium uppercase tracking-[0.16em] text-[#FEF3E2]/70">
-            {total} halaman · {meta.dateLabel}
-          </p>
-        </div>
-      </div>
-    </div>
-  )
-}
-
-function PhotoBackCoverPage({
-  photo,
-  meta,
-  total,
-}: {
-  photo: string
-  meta: FlipbookMeta
-  total: number
-}) {
-  return (
-    <div className="relative h-full w-full overflow-hidden bg-[#2A0A0A]">
-      <img
-        src={photo}
-        alt=""
-        draggable={false}
-        className="absolute inset-0 h-full w-full object-cover"
-      />
-      <div className="absolute inset-0 bg-[linear-gradient(180deg,rgba(42,10,10,0.78)_0%,rgba(42,10,10,0.34)_45%,rgba(42,10,10,0.9)_100%)]" />
-      <div className="absolute inset-[4%] border border-[#FEF3E2]/45" />
-
-      <p className="absolute inset-x-0 top-[8%] text-center text-[clamp(8px,1.2vw,13px)] font-extrabold tracking-[0.32em] text-[#FEF3E2]/85">
-        PANORICAM
-      </p>
-
-      <div className="absolute inset-0 flex flex-col items-center justify-center px-[8%] text-center text-[#FEF3E2]">
-        <p className="text-[clamp(1.4rem,4.2vw,2.4rem)] font-extrabold leading-[1.02] tracking-[-0.02em] [text-shadow:0_2px_18px_rgba(0,0,0,0.5)]">
-          Sampai jumpa
-          <br />
-          di halaman berikutnya.
-        </p>
-      </div>
-
-      <p className="absolute inset-x-0 bottom-[8%] text-center text-[clamp(7px,1.05vw,11px)] font-semibold uppercase tracking-[0.16em] text-[#FEF3E2]/75">
-        {total} halaman · {meta.dateLabel}
-      </p>
-    </div>
-  )
-}
-
-function BackCoverPage({
-  photo,
-  asset,
-  meta,
-  total,
-}: {
-  photo: string | null
-  asset: FlipbookAsset | null
-  meta: FlipbookMeta
-  total: number
-}) {
-  if (asset) {
-    return (
-      <OverlayCoverPage
-        photo={photo}
-        asset={asset}
-        meta={meta}
-        total={total}
-      />
-    )
-  }
-  if (photo) {
-    return <PhotoBackCoverPage photo={photo} meta={meta} total={total} />
-  }
-  return <PlainBackCoverPage meta={meta} total={total} />
-}
-
 function PageVisual({
   page,
   photos,
   meta,
   frame,
+  coverImage,
 }: {
   page: BookPage
   photos: string[]
   meta: FlipbookMeta
   frame: FlipbookFrame | null
+  coverImage: string | null
 }) {
   if (page.kind === "cover") {
     return (
@@ -369,16 +302,7 @@ function PageVisual({
         asset={frame?.cover ?? null}
         meta={meta}
         total={photos.length}
-      />
-    )
-  }
-  if (page.kind === "back") {
-    return (
-      <BackCoverPage
-        photo={photos[photos.length - 1] ?? null}
-        asset={frame?.back ?? null}
-        meta={meta}
-        total={photos.length}
+        flatImage={coverImage}
       />
     )
   }
@@ -410,10 +334,13 @@ function ArrowIcon({ direction }: { direction: FlipDirection }) {
 export function FlipbookViewer({
   photos,
   frame,
+  coverImage = null,
   onRetake,
 }: {
   photos: string[]
   frame: FlipbookFrame | null
+  /** Sampul yang sudah diedit (overlay + dekorasi sudah menyatu). */
+  coverImage?: string | null
   onRetake: () => void
 }) {
   const meta = useMemo(() => buildMeta(), [])
@@ -421,7 +348,6 @@ export function FlipbookViewer({
     () => [
       { kind: "cover" },
       ...photos.map((_, index) => ({ kind: "photo" as const, index })),
-      { kind: "back" },
     ],
     [photos],
   )
@@ -593,11 +519,7 @@ export function FlipbookViewer({
   }
 
   const currentLabel =
-    current === 0
-      ? "Sampul"
-      : current === totalPages - 1
-        ? "Sampul belakang"
-        : `Halaman ${current} dari ${photos.length}`
+    current === 0 ? "Sampul" : `Halaman ${current} dari ${photos.length}`
 
   const handleDownloadPage = async () => {
     if (busy) return
@@ -605,16 +527,9 @@ export function FlipbookViewer({
     try {
       const blob =
         current === 0
-          ? await createCoverPng(photos, meta, frame)
-          : current === totalPages - 1
-            ? await createBackCoverPng(photos, meta, frame)
-            : await createPhotoPagePng(photos, meta, current - 1, frame)
-      const suffix =
-        current === 0
-          ? "sampul"
-          : current === totalPages - 1
-            ? "sampul-belakang"
-            : `halaman-${pad(current)}`
+          ? await createCoverPng(photos, meta, frame, coverImage)
+          : await createPhotoPagePng(photos, meta, current - 1, frame)
+      const suffix = current === 0 ? "sampul" : `halaman-${pad(current)}`
       downloadBlob(blob, flipbookFilename(suffix))
       showToast("Halaman flipbook tersimpan.", "success", 2500)
     } catch {
@@ -719,7 +634,14 @@ export function FlipbookViewer({
               swipeRef.current = null
             }}
           >
-            <div className="flipbook-book relative mx-auto aspect-[4/3] w-full max-w-[620px]">
+            <div
+              className="flipbook-book relative mx-auto aspect-video w-full max-w-[620px]"
+              style={
+                {
+                  "--flip-ms": `${flip?.ms ?? FLIP_MS}ms`,
+                } as CSSProperties
+              }
+            >
               <div
                 aria-hidden="true"
                 className="absolute inset-0 translate-x-[7px] translate-y-[7px] rounded-[3px] border border-[#BF3131]/20 bg-[#FEF3E2]"
@@ -730,7 +652,7 @@ export function FlipbookViewer({
               />
 
               <div
-                className="absolute inset-0 overflow-hidden rounded-[3px] shadow-[0_30px_70px_-34px_rgba(42,10,10,0.7)] ring-1 ring-[#2A0A0A]/20"
+                className="flipbook-page-window absolute inset-0 overflow-hidden rounded-[3px] shadow-[0_30px_70px_-34px_rgba(42,10,10,0.7)] ring-1 ring-[#2A0A0A]/20"
                 aria-live={autoplay ? "off" : "polite"}
               >
                 <PageVisual
@@ -738,27 +660,37 @@ export function FlipbookViewer({
                   photos={photos}
                   meta={meta}
                   frame={frame}
+                  coverImage={coverImage}
                 />
+                <span aria-hidden="true" className="flipbook-gutter" />
               </div>
+
+              {flip ? (
+                <div aria-hidden="true" className="flipbook-cast-shadow" />
+              ) : null}
 
               {flip && leafIndex !== null ? (
                 <div
                   key={flip.nonce}
-                  onAnimationEnd={handleAnimationEnd}
-                  className={`flipbook-leaf overflow-hidden rounded-[3px] shadow-[0_26px_60px_-30px_rgba(42,10,10,0.75)] ring-1 ring-[#2A0A0A]/20 ${
-                    flip.direction === "next"
-                      ? "flipbook-leaf--next"
-                      : "flipbook-leaf--prev"
-                  }`}
-                  style={{ zIndex: 3, animationDuration: `${flip.ms}ms` }}
+                  className="flipbook-flip-clip absolute inset-0 z-[3] overflow-hidden rounded-[3px]"
                 >
-                  <PageVisual
-                    page={bookPages[leafIndex]}
-                    photos={photos}
-                    meta={meta}
-                    frame={frame}
-                  />
-                  <div aria-hidden="true" className="flipbook-leaf-gloss" />
+                  <div
+                    onAnimationEnd={handleAnimationEnd}
+                    className={`flipbook-leaf overflow-hidden rounded-[3px] shadow-[0_26px_60px_-30px_rgba(42,10,10,0.75)] ring-1 ring-[#2A0A0A]/20 ${
+                      flip.direction === "next"
+                        ? "flipbook-leaf--next"
+                        : "flipbook-leaf--prev"
+                    }`}
+                  >
+                    <PageVisual
+                      page={bookPages[leafIndex]}
+                      photos={photos}
+                      meta={meta}
+                      frame={frame}
+                      coverImage={coverImage}
+                    />
+                    <div aria-hidden="true" className="flipbook-leaf-shade" />
+                  </div>
                 </div>
               ) : null}
             </div>

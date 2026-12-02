@@ -3,7 +3,11 @@
 import { revalidatePath } from "next/cache";
 
 import { FLIPBOOK_PAGE_COUNT, STORAGE_BUCKETS } from "@/lib/constants";
-import type { FlipbookAssetKind } from "@/lib/flipbook/types";
+import { isCutoutMaskString } from "@/lib/flipbook/cutout-mask";
+import type {
+  FlipbookAssetKind,
+  FlipbookCutout,
+} from "@/lib/flipbook/types";
 import type { FrameSlot } from "@/lib/frames/types";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { requireAdmin } from "@/lib/supabase/auth";
@@ -104,6 +108,47 @@ function parseSlots(raw: FormDataEntryValue | null): FrameSlot[] | null {
     });
   }
   return slots;
+}
+
+/**
+ * Area bolong memakai validasi slot yang sama, ditambah `mask` bentuk bebas.
+ * Mask yang tidak valid membuat seluruh permintaan ditolak supaya tidak
+ * tersimpan sebagai lubang kotak yang salah.
+ */
+function parseCutouts(raw: FormDataEntryValue | null): FlipbookCutout[] | null {
+  const slots = parseSlots(raw);
+  if (slots === null) {
+    return null;
+  }
+  if (slots.length === 0 || typeof raw !== "string") {
+    return slots;
+  }
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    return null;
+  }
+  if (!Array.isArray(parsed)) {
+    return null;
+  }
+
+  const cutouts: FlipbookCutout[] = [];
+  for (let index = 0; index < slots.length; index += 1) {
+    const slot = slots[index];
+    const item = parsed[index] as Record<string, unknown> | null;
+    const mask = item && typeof item === "object" ? item.mask : undefined;
+    if (mask === undefined || mask === null) {
+      cutouts.push(slot);
+      continue;
+    }
+    if (!isCutoutMaskString(mask)) {
+      return null;
+    }
+    cutouts.push({ ...slot, mask });
+  }
+  return cutouts;
 }
 
 function isMatchingAssetPath(
@@ -340,6 +385,7 @@ export async function saveFlipbookAssetAction(input: {
   width: number;
   height: number;
   slots: FrameSlot[];
+  cutouts?: FlipbookCutout[];
 }): Promise<FlipbookAssetActionResult> {
   await requireAdmin();
 
@@ -382,6 +428,11 @@ export async function saveFlipbookAssetAction(input: {
     return { status: "error", message: "Data slot tidak valid." };
   }
 
+  const cutouts = parseCutouts(JSON.stringify(input.cutouts ?? []));
+  if (cutouts === null) {
+    return { status: "error", message: "Data area bolong tidak valid." };
+  }
+
   const supabase = createAdminClient();
   if (!(await assetExists(supabase, imagePath))) {
     return {
@@ -417,6 +468,7 @@ export async function saveFlipbookAssetAction(input: {
         width,
         height,
         slots,
+        cutouts,
       },
       { onConflict: "frame_id,kind,page_index" },
     );
@@ -437,6 +489,77 @@ export async function saveFlipbookAssetAction(input: {
 
   revalidateFlipbookViews(frameId);
   return { status: "success", message: "Overlay berhasil disimpan." };
+}
+
+/**
+ * Menyimpan area bolong pada overlay yang sudah ada tanpa mengunggah ulang
+ * PNG. Hanya dipakai editor sampul di panel admin.
+ */
+export async function saveFlipbookAssetCutoutsAction(input: {
+  frameId: number;
+  kind: string;
+  pageIndex: number;
+  cutouts: FlipbookCutout[];
+}): Promise<FlipbookAssetActionResult> {
+  await requireAdmin();
+
+  const { frameId } = input;
+  if (!Number.isInteger(frameId)) {
+    return { status: "error", message: "ID tipe frame tidak valid." };
+  }
+
+  const kind = parseKind(input.kind);
+  if (!kind) {
+    return { status: "error", message: "Jenis aset tidak valid." };
+  }
+  const pageIndex = parsePageIndex(kind, input.pageIndex);
+  if (pageIndex === null) {
+    return { status: "error", message: "Nomor halaman tidak valid." };
+  }
+
+  const cutouts = parseCutouts(JSON.stringify(input.cutouts ?? []));
+  if (cutouts === null) {
+    return { status: "error", message: "Data area bolong tidak valid." };
+  }
+
+  const supabase = createAdminClient();
+  const { data: existing, error: fetchError } = await supabase
+    .from("flipbook_frame_assets")
+    .select("id")
+    .eq("frame_id", frameId)
+    .eq("kind", kind)
+    .eq("page_index", pageIndex)
+    .maybeSingle();
+
+  if (fetchError) {
+    return {
+      status: "error",
+      message: `Gagal membaca aset: ${fetchError.message}`,
+    };
+  }
+  if (!existing) {
+    return {
+      status: "error",
+      message: "Overlay belum ada. Unggah PNG terlebih dahulu.",
+    };
+  }
+
+  const { error: updateError } = await supabase
+    .from("flipbook_frame_assets")
+    .update({ cutouts })
+    .eq("frame_id", frameId)
+    .eq("kind", kind)
+    .eq("page_index", pageIndex);
+
+  if (updateError) {
+    return {
+      status: "error",
+      message: `Gagal menyimpan area bolong: ${updateError.message}`,
+    };
+  }
+
+  revalidateFlipbookViews(frameId);
+  return { status: "success", message: "Area bolong disimpan." };
 }
 
 export async function deleteFlipbookAssetAction(

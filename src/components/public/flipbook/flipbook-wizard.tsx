@@ -43,24 +43,6 @@ function CheckIcon() {
   )
 }
 
-function FrameOffIcon() {
-  return (
-    <svg
-      aria-hidden="true"
-      viewBox="0 0 24 24"
-      className="h-5 w-5"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.8"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    >
-      <rect x="4" y="4" width="16" height="16" rx="1.5" />
-      <path d="M4 20L20 4" />
-    </svg>
-  )
-}
-
 export function FlipbookWizard({
   frames,
   selectedFrameId,
@@ -69,7 +51,7 @@ export function FlipbookWizard({
 }: {
   frames: FlipbookFrame[]
   selectedFrameId: number | null
-  onSelectFrame: (id: number | null) => void
+  onSelectFrame: (id: number) => void
   onStartCapture: () => void
 }) {
   return (
@@ -88,33 +70,7 @@ export function FlipbookWizard({
 
       {frames.length > 0 ? (
         <div className="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
-          <button
-            type="button"
-            aria-pressed={selectedFrameId === null}
-            onClick={() => onSelectFrame(null)}
-            className={`relative flex flex-col overflow-hidden rounded-[2px] border-2 bg-[#FEF3E2]/50 p-2 transition ${
-              selectedFrameId === null
-                ? "border-[#BF3131] bg-[#FEF3E2] shadow-[3px_3px_0_#BF3131]"
-                : "border-[#BF3131]/20 hover:border-[#BF3131]/60"
-            } ${FOCUS_RING}`}
-          >
-            <span className="flex h-28 w-full flex-col items-center justify-center gap-1.5 bg-[#FFFBF3] text-[#BF3131]/55 sm:h-32">
-              <FrameOffIcon />
-              <span className="text-[9px] font-bold uppercase tracking-[0.14em]">
-                Polos
-              </span>
-            </span>
-            <span className="mt-2 w-full truncate text-center text-[10px] font-bold uppercase tracking-[0.1em] text-[#7A3E32]">
-              Tanpa frame
-            </span>
-            {selectedFrameId === null ? (
-              <span className="absolute right-1.5 top-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-[#BF3131] text-[#FEF3E2]">
-                <CheckIcon />
-              </span>
-            ) : null}
-          </button>
-
-          {frames.map((frame) => {
+          {frames.map((frame, index) => {
             const active = frame.id === selectedFrameId
             return (
               <button
@@ -130,7 +86,7 @@ export function FlipbookWizard({
                 } ${FOCUS_RING}`}
               >
                 <span className="relative flex h-28 w-full items-center justify-center overflow-hidden bg-[#FFFBF3] sm:h-32">
-                  <FramePickerThumb frame={frame} />
+                  <FramePickerThumb frame={frame} priority={index < 4} />
                 </span>
                 <span className="mt-2 w-full truncate text-center text-[10px] font-bold uppercase tracking-[0.1em] text-[#7A3E32]">
                   {frame.name}
@@ -150,7 +106,7 @@ export function FlipbookWizard({
             Belum ada frame flipbook.
           </p>
           <p className="mt-1 text-xs leading-relaxed text-[#7A5A50]">
-            Flipbook tetap bisa dibuat tanpa frame.
+            Frame flipbook akan muncul di sini setelah tersedia.
           </p>
         </div>
       )}
@@ -159,6 +115,7 @@ export function FlipbookWizard({
         <button
           type="button"
           onClick={onStartCapture}
+          disabled={frames.length === 0}
           className={`${BTN_PRIMARY} w-full sm:w-auto`}
         >
           Nyalakan kamera

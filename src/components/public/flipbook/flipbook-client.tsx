@@ -3,11 +3,15 @@
 /* eslint-disable @next/next/no-img-element */
 
 import { useCallback, useEffect, useRef, useState } from "react"
+import { useSearchParams } from "next/navigation"
 
+import { StripEditor } from "@/components/public/booth/strip-editor"
 import {
   BoothToast,
   type ToastType,
 } from "@/components/public/booth/booth-toast"
+import { FlipbookAssembleOverlay } from "@/components/public/flipbook/flipbook-assemble-overlay"
+import { FlipbookFramePickerModal } from "@/components/public/flipbook/flipbook-frame-picker-modal"
 import { useFlipbookStage } from "@/components/public/flipbook/flipbook-stage"
 import { FlipbookViewer } from "@/components/public/flipbook/flipbook-viewer"
 import { FlipbookWizard } from "@/components/public/flipbook/flipbook-wizard"
@@ -23,6 +27,7 @@ import {
   FLIPBOOK_FRAME_HEIGHT,
   FLIPBOOK_FRAME_WIDTH,
 } from "@/lib/flipbook/constants"
+import { buildMeta, createCoverEditBase } from "@/lib/flipbook/export"
 import { pageAssetAt, type FlipbookFrame } from "@/lib/flipbook/types"
 
 type FacingMode = "user" | "environment"
@@ -72,6 +77,48 @@ function pad(value: number): string {
 
 function emptyPhotos(): Array<string | null> {
   return Array.from({ length: FLIPBOOK_PAGE_COUNT }, () => null)
+}
+
+/** Nama query param frame, sama seperti `/booth?frame_id=`. */
+const FRAME_PARAM = "frame_id"
+
+/**
+ * Membaca frame awal dari URL. Id yang tidak dikenal (mis. frame sudah
+ * dihapus) jatuh ke frame pertama.
+ */
+function frameIdFromParam(
+  value: string | null,
+  frames: FlipbookFrame[],
+): number | null {
+  const id = value ? Number(value) : Number.NaN
+  if (Number.isInteger(id) && frames.some((frame) => frame.id === id)) {
+    return id
+  }
+  return frames[0]?.id ?? null
+}
+
+/**
+ * Menyalin frame yang sedang dipakai kamera ke address bar tanpa navigasi
+ * server, mengikuti perilaku `/booth`. `replaceState` dipakai supaya tombol
+ * "Back" tidak dipenuhi satu entri untuk tiap ganti frame.
+ */
+function syncFrameParam(id: number | null): void {
+  try {
+    const params = new URLSearchParams(window.location.search)
+    if (id === null) {
+      params.delete(FRAME_PARAM)
+    } else {
+      params.set(FRAME_PARAM, String(id))
+    }
+    const query = params.toString()
+    window.history.replaceState(
+      null,
+      "",
+      `${window.location.pathname}${query ? `?${query}` : ""}${window.location.hash}`,
+    )
+  } catch {
+    /* URL tidak bisa diubah; sesi flipbook tetap berjalan. */
+  }
 }
 
 function ArrowLeftIcon() {
@@ -156,19 +203,39 @@ function SwapIcon() {
   )
 }
 
-export function FlipbookClient({
-  frames,
-}: {
-  frames: FlipbookFrame[]
-}) {
+function FrameIcon() {
+  return (
+    <svg
+      aria-hidden="true"
+      viewBox="0 0 24 24"
+      className="h-4 w-4"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <rect x="4" y="4" width="16" height="16" rx="1.5" />
+      <path d="M8 4v16M16 4v16M4 8h16M4 16h16" />
+    </svg>
+  )
+}
+
+export function FlipbookClient({ frames }: { frames: FlipbookFrame[] }) {
+  const searchParams = useSearchParams()
   const { stage, setStage } = useFlipbookStage()
   const [countdownSetting, setCountdownSetting] = useState<number>(3)
   const [filter, setFilter] = useState("none")
   const [isMirrored, setIsMirrored] = useState(true)
   const [facingMode, setFacingMode] = useState<FacingMode>("user")
-  const [selectedFrameId, setSelectedFrameId] = useState<number | null>(
-    frames[0]?.id ?? null,
+  const [selectedFrameId, setSelectedFrameId] = useState<number | null>(() =>
+    frameIdFromParam(searchParams.get(FRAME_PARAM), frames),
   )
+  const [isFramePickerOpen, setIsFramePickerOpen] = useState(false)
+  const [coverImage, setCoverImage] = useState<string | null>(null)
+  const [coverEditBase, setCoverEditBase] = useState<string | null>(null)
+  const [isPreparingCover, setIsPreparingCover] = useState(false)
+  const [isAssembling, setIsAssembling] = useState(false)
 
   const [photos, setPhotos] = useState<Array<string | null>>(emptyPhotos)
   const [activeIndex, setActiveIndex] = useState(0)
@@ -178,6 +245,10 @@ export function FlipbookClient({
   const [isRecording, setIsRecording] = useState(false)
   const [countdownDisplay, setCountdownDisplay] = useState<string | null>(null)
   const [cameraError, setCameraError] = useState<string | null>(null)
+  /** Dialog konfirmasi sebelum rekaman yang ada dibuang. */
+  const [isRetakeConfirmOpen, setIsRetakeConfirmOpen] = useState(false)
+  /** Dialog konfirmasi sebelum foto yang sudah diambil dibuang lewat "Kembali". */
+  const [isBackConfirmOpen, setIsBackConfirmOpen] = useState(false)
 
   const [toast, setToast] = useState<ToastState | null>(null)
 
@@ -188,10 +259,36 @@ export function FlipbookClient({
   const toastIdRef = useRef(0)
   const resultDialogRef = useRef<HTMLDivElement | null>(null)
   const bookTriggerRef = useRef<HTMLButtonElement | null>(null)
+  const assemblyTimerRef = useRef<number | null>(null)
+  const framePickerOpenRef = useRef(false)
+  const retakeConfirmRef = useRef(false)
 
   useEffect(() => {
     photosRef.current = photos
   }, [photos])
+
+  useEffect(() => {
+    retakeConfirmRef.current = isRetakeConfirmOpen
+  }, [isRetakeConfirmOpen])
+
+  /**
+   * URL baru mencerminkan frame saat mode kamera aktif, bukan saat masih
+   * memilih frame. Ganti frame lewat modal di mode kamera ikut menyesuaikan.
+   */
+  useEffect(() => {
+    if (stage === "frame") {
+      return
+    }
+    syncFrameParam(selectedFrameId)
+  }, [selectedFrameId, stage])
+
+  useEffect(() => {
+    return () => {
+      if (assemblyTimerRef.current !== null) {
+        window.clearTimeout(assemblyTimerRef.current)
+      }
+    }
+  }, [])
 
   useEffect(() => {
     const root = document.documentElement
@@ -215,7 +312,11 @@ export function FlipbookClient({
       return
     }
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
+      if (
+        event.key === "Escape" &&
+        !framePickerOpenRef.current &&
+        !retakeConfirmRef.current
+      ) {
         setStage("capture")
       }
     }
@@ -282,7 +383,7 @@ export function FlipbookClient({
             video: {
               width: { ideal: ios ? 1920 : 2560 },
               height: { ideal: ios ? 1080 : 1440 },
-              aspectRatio: ios ? { exact: 4 / 3 } : { ideal: 4 / 3 },
+              aspectRatio: { ideal: FLIPBOOK_FRAME_ASPECT },
               facingMode: target,
               frameRate: { ideal: 30, max: 60 },
             },
@@ -343,6 +444,8 @@ export function FlipbookClient({
 
   const takenCount = photos.filter(Boolean).length
   const allFilled = takenCount === photos.length
+  /** Ada rekaman tersimpan: tombol rekam berhenti dipakai, ganti lewat dialog rekam ulang. */
+  const hasRecording = takenCount > 0
   const selectedFrame =
     frames.find((frame) => frame.id === selectedFrameId) ?? null
   const activePageAsset = pageAssetAt(selectedFrame?.pages ?? [], activeIndex)
@@ -356,7 +459,28 @@ export function FlipbookClient({
     photosRef.current = empty
     setPhotos(empty)
     setActiveIndex(0)
+    /* Sampul lama tidak boleh menempel ke rekaman atau frame yang baru. */
+    setCoverImage(null)
+    setCoverEditBase(null)
   }, [])
+
+  /**
+   * Semua overlay frame aktif dimuat lebih dulu. Tanpa ini, gambar lama masih
+   * terlihat sesaat ketika frame atau halaman berganti karena browser belum
+   * selesai meng-decode aset yang baru.
+   */
+  useEffect(() => {
+    const assets = [
+      selectedFrame?.cover ?? null,
+      selectedFrame?.back ?? null,
+      ...(selectedFrame?.pages ?? []),
+    ].filter((asset): asset is NonNullable<typeof asset> => Boolean(asset))
+    for (const asset of assets) {
+      const image = new window.Image()
+      image.decoding = "async"
+      image.src = asset.imageUrl
+    }
+  }, [selectedFrame])
 
   const waitCountdown = useCallback(
     async (token: number): Promise<boolean> => {
@@ -381,8 +505,8 @@ export function FlipbookClient({
 
   /**
    * Mengambil satu frame dari video yang sedang berjalan. Hasil selalu
-   * di-crop tengah ke 4:3 dan berukuran tetap, supaya cocok dengan overlay
-   * walaupun webcam mengeluarkan 16:9. JPEG dipakai agar capture cepat dan
+   * di-crop tengah ke 16:9 dan berukuran tetap, supaya cocok dengan overlay
+   * walaupun webcam mengeluarkan rasio berbeda. JPEG dipakai agar capture cepat dan
    * jadwal 500 ms tidak terganggu.
    */
   const captureAt = useCallback(
@@ -449,7 +573,7 @@ export function FlipbookClient({
   }
 
   const handleRecord = async () => {
-    if (isCapturing) {
+    if (isCapturing || photosRef.current.some(Boolean)) {
       return
     }
 
@@ -508,6 +632,11 @@ export function FlipbookClient({
 
   const handleRetake = () => {
     captureRunRef.current += 1
+    if (assemblyTimerRef.current !== null) {
+      window.clearTimeout(assemblyTimerRef.current)
+      assemblyTimerRef.current = null
+    }
+    setIsAssembling(false)
     resetPhotos()
     setIsCapturing(false)
     setIsRecording(false)
@@ -520,16 +649,106 @@ export function FlipbookClient({
     )
   }
 
-  /** Kembali ke pilih frame tanpa membuang frame yang sudah direkam. */
-  const handleBackStage = () => {
-    if (stage !== "capture") {
-      return
-    }
+  /** Rekam ulang selalu membuang rekaman lama, jadi minta izin dulu. */
+  const requestRetake = () => setIsRetakeConfirmOpen(true)
+
+  const confirmRetake = () => {
+    setIsRetakeConfirmOpen(false)
+    handleRetake()
+  }
+
+  /** Hentikan rekaman yang sedang berjalan tanpa mengubah halaman. */
+  const cancelCapture = () => {
     captureRunRef.current += 1
     setIsCapturing(false)
     setIsRecording(false)
     setCountdownDisplay(null)
+  }
+
+  /**
+   * Kembali ke pilih frame. Bila sudah ada foto terekam, minta izin dulu:
+   * foto itu dibuang dan tidak ikut tersimpan.
+   */
+  const handleBackStage = () => {
+    if (stage !== "capture") {
+      return
+    }
+    if (photosRef.current.some(Boolean)) {
+      setIsBackConfirmOpen(true)
+      return
+    }
+    cancelCapture()
     setStage("frame")
+  }
+
+  const confirmBackStage = () => {
+    setIsBackConfirmOpen(false)
+    cancelCapture()
+    resetPhotos()
+    setStage("frame")
+    showToast("Foto dibuang. Pilih frame untuk mulai lagi.", "info", 3500)
+  }
+
+  const openFramePicker = useCallback(() => {
+    framePickerOpenRef.current = true
+    setIsFramePickerOpen(true)
+  }, [])
+
+  const closeFramePicker = useCallback(() => {
+    framePickerOpenRef.current = false
+    setIsFramePickerOpen(false)
+  }, [])
+
+  /** Ganti frame tanpa membuang foto. Sampul lama ikut direset. */
+  const handleSelectFrame = useCallback((id: number) => {
+    setSelectedFrameId(id)
+    setCoverImage(null)
+    setCoverEditBase(null)
+  }, [])
+
+  /**
+   * Langkah setelah rekaman: ratakan sampul menjadi satu gambar, lalu buka
+   * meja edit. Halaman foto tetap memakai frame aslinya.
+   */
+  const handleOpenCoverEditor = async () => {
+    if (isPreparingCover) {
+      return
+    }
+    const taken = photos.filter((photo): photo is string => Boolean(photo))
+    if (taken.length !== photos.length) {
+      showToast("Rekam dulu semua halaman sebelum lanjut.", "warning")
+      return
+    }
+    /* Bila sampul sudah pernah diedit, lanjutkan dari hasil itu supaya
+     * dekorasi sebelumnya tidak hilang saat modal dibuka lagi. */
+    if (coverImage) {
+      setCoverEditBase(coverImage)
+      return
+    }
+    setIsPreparingCover(true)
+    try {
+      const base = await createCoverEditBase(taken, buildMeta(), selectedFrame)
+      setCoverEditBase(base)
+    } catch {
+      showToast("Sampul gagal disiapkan. Coba lagi.", "error")
+    } finally {
+      setIsPreparingCover(false)
+    }
+  }
+
+  /** Sampul hasil edit disimpan, lalu animasi susun berjalan singkat. */
+  const handleCoverApply = (result: { image: string }) => {
+    setCoverImage(result.image)
+    setCoverEditBase(null)
+    if (assemblyTimerRef.current !== null) {
+      window.clearTimeout(assemblyTimerRef.current)
+    }
+    setIsAssembling(true)
+    assemblyTimerRef.current = window.setTimeout(() => {
+      setIsAssembling(false)
+      setStage("book")
+      assemblyTimerRef.current = null
+    }, 1900)
   }
 
   const activeLabel = `Halaman ${pad(activeIndex + 1)}`
@@ -550,7 +769,7 @@ export function FlipbookClient({
         <FlipbookWizard
           frames={frames}
           selectedFrameId={selectedFrameId}
-          onSelectFrame={setSelectedFrameId}
+          onSelectFrame={handleSelectFrame}
           onStartCapture={() => {
             const firstEmpty = photos.findIndex((photo) => !photo)
             setActiveIndex(firstEmpty === -1 ? 0 : firstEmpty)
@@ -571,9 +790,24 @@ export function FlipbookClient({
                 Kembali
               </button>
 
-              <span className="pl-1 text-[10px] font-bold uppercase tracking-[0.18em] tabular-nums text-[#7A5A50]">
-                {takenCount}/{photos.length} terisi
-              </span>
+              <div className="flex flex-wrap items-center justify-end gap-2">
+                {allFilled ? null : (
+                  <button
+                    type="button"
+                    onClick={openFramePicker}
+                    aria-label={`Ganti frame${
+                      selectedFrame ? `, sekarang ${selectedFrame.name}` : ""
+                    }`}
+                    className={`${BTN_SECONDARY} min-h-10 px-3 text-[11px]`}
+                  >
+                    <FrameIcon />
+                    Ganti frame
+                  </button>
+                )}
+                <span className="text-[10px] font-bold uppercase tracking-[0.18em] tabular-nums text-[#7A5A50]">
+                  {takenCount}/{photos.length} terisi
+                </span>
+              </div>
             </div>
 
             <div className="relative mt-3 overflow-hidden rounded-[3px] border border-[#BF3131]/30 bg-[#2A0A0A] shadow-[0_28px_60px_-38px_rgba(42,10,10,0.8)]">
@@ -595,9 +829,11 @@ export function FlipbookClient({
 
                 {!cameraError && activePageAsset ? (
                   <img
+                    key={activePageAsset.imageUrl}
                     src={activePageAsset.imageUrl}
                     alt=""
                     draggable={false}
+                    decoding="async"
                     className="pointer-events-none absolute inset-0 z-10 h-full w-full object-cover"
                   />
                 ) : null}
@@ -668,7 +904,6 @@ export function FlipbookClient({
                   </div>
                 ) : null}
 
-
                 {!cameraError ? (
                   <div className="absolute inset-x-0 bottom-0 z-20 bg-[linear-gradient(0deg,rgba(42,10,10,0.8)_0%,rgba(42,10,10,0)_100%)] px-4 pb-3.5 pt-10">
                     <div className="flex items-end justify-between gap-3">
@@ -710,10 +945,13 @@ export function FlipbookClient({
                             }
                             void handleRecord()
                           }}
+                          disabled={hasRecording && !isCapturing}
                           aria-label={
                             isCapturing
                               ? "Batalkan rekaman"
-                              : `Rekam video ${FLIPBOOK_CLIP_SECONDS} detik`
+                              : hasRecording
+                                ? "Rekaman sudah tersimpan, pakai tombol rekam ulang"
+                                : `Rekam video ${FLIPBOOK_CLIP_SECONDS} detik`
                           }
                           className={`flex h-16 w-16 items-center justify-center rounded-full border-[3px] border-[#FEF3E2] bg-[#BF3131] text-[#FEF3E2] shadow-[0_10px_30px_-12px_rgba(0,0,0,0.8)] transition duration-200 hover:scale-105 hover:bg-[#A02828] active:scale-95 disabled:pointer-events-none disabled:opacity-50 ${FOCUS_RING}`}
                         >
@@ -724,7 +962,9 @@ export function FlipbookClient({
                             ? "Merekam..."
                             : isCapturing
                               ? "Bersiap..."
-                              : "Rekam"}
+                              : hasRecording
+                                ? "Tersimpan"
+                                : "Rekam"}
                         </span>
                       </div>
                     </div>
@@ -781,8 +1021,10 @@ export function FlipbookClient({
 
             <p className="mt-3 text-[11px] leading-relaxed text-[#7A5A50]">
               {allFilled
-                ? `Tekan rekam untuk mengganti dengan video ${FLIPBOOK_CLIP_SECONDS} detik yang baru.`
-                : `Tekan rekam untuk merekam video ${FLIPBOOK_CLIP_SECONDS} detik (${photos.length} frame).`}
+                ? `Rekaman ${FLIPBOOK_CLIP_SECONDS} detik sudah tersimpan. Pakai “Rekam ulang” bila ingin mengambil video baru.`
+                : hasRecording
+                  ? "Rekaman sedang disiapkan. Tombol rekam aktif lagi setelah rekam ulang."
+                  : `Tekan rekam untuk merekam video ${FLIPBOOK_CLIP_SECONDS} detik (${photos.length} frame).`}
             </p>
           </div>
 
@@ -794,11 +1036,14 @@ export function FlipbookClient({
 
               <div className="mt-3 grid grid-cols-4 gap-1.5 sm:grid-cols-6 sm:gap-2 lg:grid-cols-3">
                 {photos.map((photo, index) => {
-                  const pageAsset = pageAssetAt(selectedFrame?.pages ?? [], index)
+                  const pageAsset = pageAssetAt(
+                    selectedFrame?.pages ?? [],
+                    index,
+                  )
                   return (
                     <div
                       key={index}
-                      className="relative aspect-[4/3] overflow-hidden rounded-[2px] border border-[#BF3131]/20 bg-[#FEF3E2]/70"
+                      className="relative aspect-video overflow-hidden rounded-[2px] border border-[#BF3131]/20 bg-[#FEF3E2]/70"
                     >
                       {photo ? (
                         pageAsset ? (
@@ -826,14 +1071,17 @@ export function FlipbookClient({
                   <button
                     ref={bookTriggerRef}
                     type="button"
-                    onClick={() => setStage("book")}
+                    onClick={() => {
+                      void handleOpenCoverEditor()
+                    }}
+                    disabled={isPreparingCover}
                     className={BTN_PRIMARY}
                   >
-                    Lihat flipbook
+                    {isPreparingCover ? "Menyiapkan sampul..." : "Selanjutnya"}
                   </button>
                   <button
                     type="button"
-                    onClick={handleRetake}
+                    onClick={requestRetake}
                     className={BTN_SECONDARY}
                   >
                     Rekam ulang
@@ -852,46 +1100,220 @@ export function FlipbookClient({
 
       {stage === "book" ? (
         <div
-          ref={resultDialogRef}
+          className="fixed inset-0 z-[80] flex items-center justify-center overflow-y-auto bg-[#2A0A0A]/70 p-0 backdrop-blur-[2px] sm:p-4"
           role="dialog"
           aria-modal="true"
           aria-labelledby="flipbook-result-title"
-          tabIndex={-1}
-          className="fixed inset-0 z-[80] flex flex-col bg-[#FEF3E2] outline-none"
+          onClick={(event) => {
+            if (event.target === event.currentTarget) {
+              setStage("capture")
+            }
+          }}
         >
-          <div className="flex shrink-0 items-center justify-between gap-3 border-b border-[#BF3131]/20 px-4 py-2.5 sm:px-6">
-            <p
-              id="flipbook-result-title"
-              className="text-[10px] font-bold uppercase tracking-[0.2em] text-[#7A5A50]"
-            >
-              Hasil flipbook
-            </p>
-            <button
-              type="button"
-              onClick={() => setStage("capture")}
-              className={`${BTN_SECONDARY} min-h-11 px-3 text-xs`}
-            >
-              Tutup
-              <svg
-                aria-hidden="true"
-                viewBox="0 0 24 24"
-                className="h-4 w-4"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1.9"
-                strokeLinecap="round"
+          <div
+            ref={resultDialogRef}
+            tabIndex={-1}
+            className="relative flex max-h-[94vh] w-full max-w-6xl flex-col overflow-hidden rounded-t-[16px] border border-[#BF3131]/25 bg-[#FEF3E2] shadow-[0_-18px_50px_-30px_rgba(42,10,10,0.6)] outline-none sm:max-h-[90vh] sm:rounded-[3px] sm:shadow-[0_24px_60px_-30px_rgba(42,10,10,0.55)]"
+          >
+            <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[#BF3131]/20 bg-[#FEF3E2]/95 px-4 py-2.5 sm:px-6">
+              <p
+                id="flipbook-result-title"
+                className="text-[10px] font-bold uppercase tracking-[0.2em] text-[#7A5A50]"
               >
-                <path d="M6 6l12 12M18 6L6 18" />
-              </svg>
-            </button>
+                Hasil flipbook
+              </p>
+              <div className="flex flex-wrap items-center justify-end gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setStage("capture")}
+                  className={`${BTN_SECONDARY} min-h-10 px-3 text-xs`}
+                >
+                  Tutup
+                  <svg
+                    aria-hidden="true"
+                    viewBox="0 0 24 24"
+                    className="h-4 w-4"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.9"
+                    strokeLinecap="round"
+                  >
+                    <path d="M6 6l12 12M18 6L6 18" />
+                  </svg>
+                </button>
+              </div>
+            </div>
+            <div className="flex-1 overflow-y-auto overscroll-contain">
+              <div className="mx-auto w-full max-w-6xl px-4 pb-8 pt-4 sm:px-6 sm:pb-10 sm:pt-5">
+                <FlipbookViewer
+                  photos={photos.filter((photo): photo is string =>
+                    Boolean(photo),
+                  )}
+                  frame={selectedFrame}
+                  coverImage={coverImage}
+                  onRetake={requestRetake}
+                />
+              </div>
+            </div>
           </div>
-          <div className="flex-1 overflow-y-auto overscroll-contain">
-            <div className="mx-auto w-full max-w-6xl px-4 pb-10 pt-5 sm:px-6 sm:pb-12">
-              <FlipbookViewer
-                photos={photos.filter((photo): photo is string => Boolean(photo))}
-                frame={selectedFrame}
-                onRetake={handleRetake}
-              />
+        </div>
+      ) : null}
+
+      {isFramePickerOpen ? (
+        <FlipbookFramePickerModal
+          frames={frames}
+          selectedFrameId={selectedFrameId}
+          onSelect={handleSelectFrame}
+          onClose={closeFramePicker}
+        />
+      ) : null}
+
+      {coverEditBase ? (
+        <StripEditor
+          baseImage={coverEditBase}
+          stickers={[]}
+          initialOverlays={[]}
+          initialFilter="none"
+          onClose={() => setCoverEditBase(null)}
+          onApply={handleCoverApply}
+          eyebrow="Meja sampul"
+          title="Rapikan sampul dulu"
+          description="Atur teks dan filter di sampul. Halaman foto lain tetap memakai frame aslinya, jadi susunan flipbook tidak berubah."
+          previewLabel="Pratinjau sampul"
+          applyLabel="Selesai & susun"
+          applyBusyLabel="Menyusun…"
+          showStickers={false}
+          initialAspectRatio={FLIPBOOK_FRAME_ASPECT}
+        />
+      ) : null}
+
+      {isAssembling ? (
+        <FlipbookAssembleOverlay
+          coverImage={coverImage}
+          photos={photos.filter((photo): photo is string => Boolean(photo))}
+          frame={selectedFrame}
+          pageCount={photos.length}
+        />
+      ) : null}
+
+      {isBackConfirmOpen ? (
+        <div
+          className="fixed inset-0 z-[95] flex items-center justify-center bg-[#2A0A0A]/70 p-4 backdrop-blur-[2px]"
+          role="alertdialog"
+          aria-modal="true"
+          aria-labelledby="flipbookBackTitle"
+          aria-describedby="flipbookBackBody"
+          onClick={(event) => {
+            if (event.target === event.currentTarget) {
+              setIsBackConfirmOpen(false)
+            }
+          }}
+          onKeyDown={(event) => {
+            if (event.key === "Escape") {
+              setIsBackConfirmOpen(false)
+            }
+          }}
+        >
+          <div className="w-full max-w-sm border border-[#BF3131]/30 bg-[#FEF3E2] p-5 shadow-[0_24px_60px_-30px_rgba(42,10,10,0.6)] sm:p-6">
+            <div className="flex items-start gap-3">
+              <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#BF3131]/12 text-[#BF3131]">
+                <ArrowLeftIcon />
+              </span>
+              <div className="min-w-0">
+                <h2
+                  id="flipbookBackTitle"
+                  className="text-lg font-extrabold leading-tight tracking-[-0.02em] text-[#2A0A0A]"
+                >
+                  Hapus foto yang sudah diambil?
+                </h2>
+                <p
+                  id="flipbookBackBody"
+                  className="mt-1.5 text-[13px] leading-relaxed text-[#7A5A50]"
+                >
+                  {photos.length} halaman sudah terekam. Kalau kembali sekarang,
+                  foto itu dibuang dan kamu harus merekam ulang dari awal.
+                </p>
+              </div>
+            </div>
+
+            <div className="mt-5 grid gap-2 sm:grid-cols-2">
+              <button
+                type="button"
+                autoFocus
+                onClick={() => setIsBackConfirmOpen(false)}
+                className={`${BTN_SECONDARY} order-2 sm:order-1`}
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                onClick={confirmBackStage}
+                className={`${BTN_PRIMARY} order-1 sm:order-2`}
+              >
+                Ya, kembali
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {isRetakeConfirmOpen ? (
+        <div
+          className="fixed inset-0 z-[95] flex items-center justify-center bg-[#2A0A0A]/70 p-4 backdrop-blur-[2px]"
+          role="alertdialog"
+          aria-modal="true"
+          aria-labelledby="flipbookRetakeTitle"
+          aria-describedby="flipbookRetakeBody"
+          onClick={(event) => {
+            if (event.target === event.currentTarget) {
+              setIsRetakeConfirmOpen(false)
+            }
+          }}
+          onKeyDown={(event) => {
+            if (event.key === "Escape") {
+              setIsRetakeConfirmOpen(false)
+            }
+          }}
+        >
+          <div className="w-full max-w-sm border border-[#BF3131]/30 bg-[#FEF3E2] p-5 shadow-[0_24px_60px_-30px_rgba(42,10,10,0.6)] sm:p-6">
+            <div className="flex items-start gap-3">
+              <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#BF3131]/12 text-[#BF3131]">
+                <SwapIcon />
+              </span>
+              <div className="min-w-0">
+                <h2
+                  id="flipbookRetakeTitle"
+                  className="text-lg font-extrabold leading-tight tracking-[-0.02em] text-[#2A0A0A]"
+                >
+                  Rekam ulang sekarang?
+                </h2>
+                <p
+                  id="flipbookRetakeBody"
+                  className="mt-1.5 text-[13px] leading-relaxed text-[#7A5A50]"
+                >
+                  {photos.length} frame dan edit sampul saat ini akan dibuang.
+                  Kamu perlu merekam video {FLIPBOOK_CLIP_SECONDS} detik lagi dari
+                  awal.
+                </p>
+              </div>
+            </div>
+
+            <div className="mt-5 grid gap-2 sm:grid-cols-2">
+              <button
+                type="button"
+                autoFocus
+                onClick={() => setIsRetakeConfirmOpen(false)}
+                className={`${BTN_SECONDARY} order-2 sm:order-1`}
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                onClick={confirmRetake}
+                className={`${BTN_PRIMARY} order-1 sm:order-2`}
+              >
+                Ya, rekam ulang
+              </button>
             </div>
           </div>
         </div>

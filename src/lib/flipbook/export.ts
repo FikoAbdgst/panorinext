@@ -5,16 +5,18 @@ import {
 import { getCoverSourceRect } from "@/lib/frames/geometry";
 import { getSlotRotation } from "@/lib/frames/rotation";
 import type { FrameSlot } from "@/lib/frames/types";
+import { cutoutMaskRuns } from "@/lib/flipbook/cutout-mask";
 import { overlayIndexFor, pageAssetAt } from "@/lib/flipbook/types";
 import type {
   FlipbookAsset,
+  FlipbookCutout,
   FlipbookFrame,
 } from "@/lib/flipbook/types";
 import { createZipBlob, type ZipEntry } from "@/lib/flipbook/zip";
 
-/** Halaman flipbook memakai rasio 4:3, sama seperti frame kamera. */
+/** Halaman flipbook memakai rasio 16:9, sama seperti frame kamera. */
 export const FLIPBOOK_PAGE_WIDTH = 1200;
-export const FLIPBOOK_PAGE_HEIGHT = 900;
+export const FLIPBOOK_PAGE_HEIGHT = 675;
 export const FLIPBOOK_PAGE_ASPECT = FLIPBOOK_PAGE_WIDTH / FLIPBOOK_PAGE_HEIGHT;
 
 const FONT_STACK = '"Poppins", "Segoe UI", system-ui, sans-serif';
@@ -41,19 +43,16 @@ type LoadedAsset = {
   width: number;
   height: number;
   slots: FrameSlot[];
+  cutouts: FlipbookCutout[];
 };
 
 /** Kumpulan overlay satu tipe frame flipbook. */
 type LoadedFrameAssets = {
   cover: LoadedAsset | null;
   pages: Array<LoadedAsset | null>;
-  back: LoadedAsset | null;
 };
 
-type PageKind =
-  | { type: "cover" }
-  | { type: "photo"; index: number }
-  | { type: "back" };
+type PageKind = { type: "cover" } | { type: "photo"; index: number };
 
 function pad(value: number): string {
   return String(value).padStart(2, "0");
@@ -118,7 +117,72 @@ async function loadAsset(
     width: asset.width > 0 ? asset.width : image.naturalWidth,
     height: asset.height > 0 ? asset.height : image.naturalHeight,
     slots: asset.slots,
+    cutouts: asset.cutouts ?? [],
   };
+}
+
+/**
+ * Mengosongkan area bolong pada kanvas. Dipakai setelah overlay sampul
+ * digambar supaya area yang ditandai admin menjadi transparan di PNG akhir.
+ * Area bermask mengikuti bentuk aslinya lewat kanvas mask, sedangkan cutout
+ * lama tanpa mask tetap dikosongkan sebagai kotak.
+ */
+function clearCutouts(
+  ctx: CanvasRenderingContext2D,
+  asset: LoadedAsset,
+  width: number,
+  height: number,
+): void {
+  if (asset.cutouts.length === 0 || asset.width <= 0 || asset.height <= 0) {
+    return;
+  }
+  const scaleX = width / asset.width;
+  const scaleY = height / asset.height;
+
+  const masked = asset.cutouts.filter(
+    (cutout) => cutout.mask && cutout.w > 0 && cutout.h > 0,
+  );
+  if (masked.length > 0) {
+    const maskCanvas = createCanvas(asset.width, asset.height);
+    const maskCtx = getContext(maskCanvas);
+    maskCtx.fillStyle = "#000000";
+    for (const cutout of masked) {
+      for (const run of cutoutMaskRuns(cutout)) {
+        maskCtx.fillRect(run.x, run.y, run.w, 1);
+      }
+    }
+
+    ctx.save();
+    ctx.globalCompositeOperation = "destination-out";
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = "high";
+    ctx.drawImage(maskCanvas, 0, 0, width, height);
+    ctx.restore();
+  }
+
+  for (const cutout of asset.cutouts) {
+    if (cutout.mask || cutout.w <= 0 || cutout.h <= 0) {
+      continue;
+    }
+    const cutoutWidth = cutout.w * scaleX;
+    const cutoutHeight = cutout.h * scaleY;
+    const centerX = (cutout.x + cutout.w / 2) * scaleX;
+    const centerY = (cutout.y + cutout.h / 2) * scaleY;
+    const rotation = getSlotRotation(cutout);
+
+    ctx.save();
+    ctx.translate(centerX, centerY);
+    if (rotation) {
+      ctx.rotate((rotation * Math.PI) / 180);
+    }
+    ctx.clearRect(
+      -cutoutWidth / 2,
+      -cutoutHeight / 2,
+      cutoutWidth,
+      cutoutHeight,
+    );
+    ctx.restore();
+  }
 }
 
 async function loadFrameAssets(
@@ -127,12 +191,11 @@ async function loadFrameAssets(
   if (!frame) {
     return null;
   }
-  const [cover, back, pages] = await Promise.all([
+  const [cover, pages] = await Promise.all([
     loadAsset(frame.cover),
-    loadAsset(frame.back),
     Promise.all(frame.pages.map((asset) => loadAsset(asset))),
   ]);
-  return { cover, back, pages };
+  return { cover, pages };
 }
 
 /**
@@ -333,10 +396,10 @@ function drawPhotoPage(
     letterSpacing: 2,
   });
 
-  const boxX = 120;
-  const boxY = 76;
+  const boxX = 150;
+  const boxY = 80;
   const boxWidth = width - boxX * 2;
-  const boxHeight = 716;
+  const boxHeight = 506;
 
   const photoX = boxX;
   const photoY = boxY;
@@ -369,19 +432,19 @@ function drawPhotoPage(
     photoHeight + 26,
   );
 
-  drawLabel(ctx, meta.dateLabel, 120, 848, {
+  drawLabel(ctx, meta.dateLabel, boxX, 634, {
     color: INK,
     size: 26,
     weight: 800,
   });
-  drawLabel(ctx, "PANORICAM FLIPBOOK", 120, 878, {
+  drawLabel(ctx, "PANORICAM FLIPBOOK", boxX, 660, {
     color: MUTED,
     size: 17,
     weight: 600,
     letterSpacing: 3,
   });
 
-  drawLabel(ctx, `${pad(index + 1)} / ${pad(total)}`, width - 120, 862, {
+  drawLabel(ctx, `${pad(index + 1)} / ${pad(total)}`, width - boxX, 646, {
     align: "right",
     color: RED,
     size: 25,
@@ -390,7 +453,7 @@ function drawPhotoPage(
   });
 
   ctx.fillStyle = "rgba(191, 49, 49, 0.18)";
-  ctx.fillRect(width - 300, 838, 180, 1.5);
+  ctx.fillRect(width - 300, 614, 180, 1.5);
 }
 
 function drawCoverPhoto(
@@ -559,6 +622,7 @@ function drawCover(
       FLIPBOOK_PAGE_WIDTH,
       FLIPBOOK_PAGE_HEIGHT,
     );
+    clearCutouts(ctx, asset, FLIPBOOK_PAGE_WIDTH, FLIPBOOK_PAGE_HEIGHT);
     return;
   }
 
@@ -569,150 +633,6 @@ function drawCover(
   drawPlainCover(ctx, meta, total);
 }
 
-function drawPlainBackCover(
-  ctx: CanvasRenderingContext2D,
-  meta: FlipbookMeta,
-  total: number,
-): void {
-  const width = FLIPBOOK_PAGE_WIDTH;
-  const height = FLIPBOOK_PAGE_HEIGHT;
-
-  drawPaperTexture(ctx, width, height);
-
-  ctx.fillStyle = RED;
-  ctx.fillRect(48, 48, width - 96, height - 96);
-
-  ctx.save();
-  ctx.fillStyle = "rgba(254, 243, 226, 0.14)";
-  const gap = 42;
-  for (let y = 90; y < height - 60; y += gap) {
-    for (let x = 90; x < width - 60; x += gap) {
-      ctx.beginPath();
-      ctx.arc(x, y, 1.4, 0, Math.PI * 2);
-      ctx.fill();
-    }
-  }
-  ctx.restore();
-
-  ctx.strokeStyle = "rgba(254, 243, 226, 0.35)";
-  ctx.lineWidth = 2;
-  ctx.strokeRect(78, 78, width - 156, height - 156);
-
-  drawLabel(ctx, "PANORICAM", width / 2, 190, {
-    align: "center",
-    color: "rgba(254, 243, 226, 0.85)",
-    size: 22,
-    weight: 800,
-    letterSpacing: 8,
-  });
-
-  drawLabel(ctx, "Sampai jumpa", width / 2, height / 2 - 26, {
-    align: "center",
-    color: "#FEF3E2",
-    size: 72,
-    weight: 800,
-  });
-  drawLabel(ctx, "di halaman berikutnya.", width / 2, height / 2 + 58, {
-    align: "center",
-    color: "rgba(254, 243, 226, 0.86)",
-    size: 42,
-    weight: 600,
-  });
-
-  drawLabel(ctx, `${total} halaman · ${meta.dateLabel}`, width / 2, height - 150, {
-    align: "center",
-    color: "rgba(254, 243, 226, 0.7)",
-    size: 20,
-    weight: 500,
-  });
-}
-
-function drawPhotoBackCover(
-  ctx: CanvasRenderingContext2D,
-  image: HTMLImageElement,
-  meta: FlipbookMeta,
-  total: number,
-): void {
-  const width = FLIPBOOK_PAGE_WIDTH;
-  const height = FLIPBOOK_PAGE_HEIGHT;
-
-  ctx.fillStyle = INK;
-  ctx.fillRect(0, 0, width, height);
-  drawCoverImage(ctx, image, 0, 0, width, height);
-
-  const vertical = ctx.createLinearGradient(0, 0, 0, height);
-  vertical.addColorStop(0, "rgba(42, 10, 10, 0.78)");
-  vertical.addColorStop(0.45, "rgba(42, 10, 10, 0.34)");
-  vertical.addColorStop(1, "rgba(42, 10, 10, 0.9)");
-  ctx.fillStyle = vertical;
-  ctx.fillRect(0, 0, width, height);
-
-  ctx.strokeStyle = "rgba(254, 243, 226, 0.45)";
-  ctx.lineWidth = 2;
-  ctx.strokeRect(34, 34, width - 68, height - 68);
-
-  drawLabel(ctx, "PANORICAM", width / 2, 120, {
-    align: "center",
-    color: "rgba(254, 243, 226, 0.85)",
-    size: 22,
-    weight: 800,
-    letterSpacing: 8,
-  });
-
-  drawLabel(ctx, "Sampai jumpa", width / 2, height / 2 - 20, {
-    align: "center",
-    color: "#FEF3E2",
-    size: 72,
-    weight: 800,
-  });
-  drawLabel(ctx, "di halaman berikutnya.", width / 2, height / 2 + 64, {
-    align: "center",
-    color: "rgba(254, 243, 226, 0.88)",
-    size: 42,
-    weight: 600,
-  });
-
-  ctx.fillStyle = "rgba(254, 243, 226, 0.4)";
-  ctx.fillRect(width / 2 - 90, height - 190, 180, 1.5);
-
-  drawLabel(ctx, `${total} halaman · ${meta.dateLabel}`, width / 2, height - 140, {
-    align: "center",
-    color: "rgba(254, 243, 226, 0.75)",
-    size: 20,
-    weight: 500,
-  });
-}
-
-function drawBackCover(
-  ctx: CanvasRenderingContext2D,
-  image: HTMLImageElement | null,
-  meta: FlipbookMeta,
-  total: number,
-  asset: LoadedAsset | null,
-): void {
-  if (asset) {
-    if (image) {
-      drawCoverImage(ctx, image, 0, 0, FLIPBOOK_PAGE_WIDTH, FLIPBOOK_PAGE_HEIGHT);
-    } else {
-      drawPaperTexture(ctx, FLIPBOOK_PAGE_WIDTH, FLIPBOOK_PAGE_HEIGHT);
-    }
-    ctx.drawImage(
-      asset.image,
-      0,
-      0,
-      FLIPBOOK_PAGE_WIDTH,
-      FLIPBOOK_PAGE_HEIGHT,
-    );
-    return;
-  }
-
-  if (image) {
-    drawPhotoBackCover(ctx, image, meta, total);
-    return;
-  }
-  drawPlainBackCover(ctx, meta, total);
-}
-
 function renderPageCanvas(
   images: Array<HTMLImageElement | null>,
   meta: FlipbookMeta,
@@ -720,26 +640,38 @@ function renderPageCanvas(
   total = images.length,
   displayIndex?: number,
   assets: LoadedFrameAssets | null = null,
+  flatCover: HTMLImageElement | null = null,
 ): HTMLCanvasElement {
   const canvas = createCanvas(FLIPBOOK_PAGE_WIDTH, FLIPBOOK_PAGE_HEIGHT);
   const ctx = getContext(canvas);
 
   if (kind.type === "cover") {
-    drawCover(
-      ctx,
-      images[0] ?? null,
-      meta,
-      total,
-      assets?.cover ?? null,
-    );
-  } else if (kind.type === "back") {
-    drawBackCover(
-      ctx,
-      images[images.length - 1] ?? null,
-      meta,
-      total,
-      assets?.back ?? null,
-    );
+    if (flatCover) {
+      ctx.drawImage(
+        flatCover,
+        0,
+        0,
+        FLIPBOOK_PAGE_WIDTH,
+        FLIPBOOK_PAGE_HEIGHT,
+      );
+      /* Jaga-jaga bila sampul diedit sebelum area bolong diatur. */
+      if (assets?.cover) {
+        clearCutouts(
+          ctx,
+          assets.cover,
+          FLIPBOOK_PAGE_WIDTH,
+          FLIPBOOK_PAGE_HEIGHT,
+        );
+      }
+    } else {
+      drawCover(
+        ctx,
+        images[0] ?? null,
+        meta,
+        total,
+        assets?.cover ?? null,
+      );
+    }
   } else {
     const image = images[kind.index];
     if (!image) {
@@ -790,7 +722,31 @@ export async function createCoverPng(
   photos: string[],
   meta: FlipbookMeta,
   frame: FlipbookFrame | null = null,
+  editedCover: string | null = null,
 ): Promise<Blob> {
+  if (editedCover) {
+    const [flatCover, coverAsset] = await Promise.all([
+      loadImageElement(editedCover).catch(() => null),
+      loadAsset(frame?.cover),
+    ]);
+    if (flatCover) {
+      return canvasToPngBlob(
+        renderPageCanvas(
+          [null],
+          meta,
+          { type: "cover" },
+          photos.length,
+          undefined,
+          {
+            cover: coverAsset,
+            pages: emptyPageAssets(),
+          },
+          flatCover,
+        ),
+      );
+    }
+  }
+
   const [coverImage, coverAsset] = await Promise.all([
     photos[0] ? loadImageElement(photos[0]).catch(() => null) : Promise.resolve(null),
     loadAsset(frame?.cover),
@@ -805,10 +761,41 @@ export async function createCoverPng(
       {
         cover: coverAsset,
         pages: emptyPageAssets(),
-        back: null,
       },
     ),
   );
+}
+
+/**
+ * Menyiapkan gambar sampul (foto + overlay + area bolong) sebagai kanvas
+ * datar untuk modal edit dekorasi. Hasil edit hanya dipakai sampul, halaman
+ * lain tetap memakai foto dan overlay aslinya.
+ */
+export async function createCoverEditBase(
+  photos: string[],
+  meta: FlipbookMeta,
+  frame: FlipbookFrame | null = null,
+): Promise<string> {
+  const [coverImage, coverAsset] = await Promise.all([
+    photos[0]
+      ? loadImageElement(photos[0]).catch(() => null)
+      : Promise.resolve(null),
+    loadAsset(frame?.cover),
+  ]);
+
+  const canvas = renderPageCanvas(
+    [coverImage],
+    meta,
+    { type: "cover" },
+    photos.length,
+    undefined,
+    {
+      cover: coverAsset,
+      pages: emptyPageAssets(),
+    },
+  );
+
+  return canvas.toDataURL("image/png");
 }
 
 export async function createPhotoPagePng(
@@ -830,7 +817,7 @@ export async function createPhotoPagePng(
       { type: "photo", index: 0 },
       photos.length,
       index,
-      { cover: null, pages, back: null },
+      { cover: null, pages },
     ),
   );
 }
@@ -862,34 +849,6 @@ export async function createPhotoPagesZip(
 
   onProgress?.(96, "Mengemas ZIP...");
   return createZipBlob(entries);
-}
-
-export async function createBackCoverPng(
-  photos: string[],
-  meta: FlipbookMeta,
-  frame: FlipbookFrame | null = null,
-): Promise<Blob> {
-  const lastPhoto = photos[photos.length - 1];
-  const [backImage, backAsset] = await Promise.all([
-    lastPhoto
-      ? loadImageElement(lastPhoto).catch(() => null)
-      : Promise.resolve(null),
-    loadAsset(frame?.back),
-  ]);
-  return canvasToPngBlob(
-    renderPageCanvas(
-      [backImage],
-      meta,
-      { type: "back" },
-      photos.length,
-      undefined,
-      {
-        cover: null,
-        pages: emptyPageAssets(),
-        back: backAsset,
-      },
-    ),
-  );
 }
 
 export async function createContactSheetPng(

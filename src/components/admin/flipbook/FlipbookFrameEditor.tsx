@@ -60,7 +60,9 @@ export function FlipbookFrameEditor({ frame }: { frame: FlipbookFrame }) {
             Unggah 1 sampul, 10 halaman, dan 1 penutup. Gunakan kanvas{" "}
             {FLIPBOOK_FRAME_SIZE_LABEL} agar frame pas dengan kamera. Setelah
             PNG dipilih, editor terbuka: hapus area putih dengan Magic Wand agar
-            area itu menjadi slot foto transparan.
+            area itu menjadi slot foto transparan. Khusus sampul, tombol{" "}
+            <strong>Atur area bolong</strong> menandai bagian yang nanti
+            dilubangi saat dicetak.
           </p>
         </div>
 

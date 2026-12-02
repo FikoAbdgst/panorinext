@@ -179,6 +179,7 @@ export type Database = {
           width: number;
           height: number;
           slots: FrameSlot[];
+          cutouts: FrameSlot[];
           created_at: string;
           updated_at: string;
         };
@@ -191,6 +192,7 @@ export type Database = {
           width?: number;
           height?: number;
           slots?: FrameSlot[];
+          cutouts?: FrameSlot[];
           created_at?: string;
           updated_at?: string;
         };
@@ -203,6 +205,7 @@ export type Database = {
           width?: number;
           height?: number;
           slots?: FrameSlot[];
+          cutouts?: FrameSlot[];
           created_at?: string;
           updated_at?: string;
         };

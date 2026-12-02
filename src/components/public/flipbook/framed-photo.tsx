@@ -40,25 +40,33 @@ export function FramedPhoto({
               }}
             >
               <img
+                key={photo}
                 src={photo}
                 alt=""
                 draggable={false}
+                decoding="async"
                 className="h-full w-full object-cover"
               />
             </span>
           ))
         ) : (
           <img
+            key={photo}
             src={photo}
             alt=""
             draggable={false}
+            decoding="async"
             className="absolute inset-0 h-full w-full object-cover"
           />
         )}
+        {/* Key per URL: ganti frame berarti elemen gambar baru, jadi overlay
+         * lama tidak pernah tertinggal tergambar di atas foto. */}
         <img
+          key={asset.imageUrl}
           src={asset.imageUrl}
           alt=""
           draggable={false}
+          decoding="async"
           className="absolute inset-0 z-10 h-full w-full object-cover"
         />
       </AspectFit>

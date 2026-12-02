@@ -33,11 +33,12 @@ type FlipbookAssetRow = {
   width: number;
   height: number;
   slots: FlipbookAsset["slots"] | null;
+  cutouts: FlipbookAsset["cutouts"] | null;
 };
 
 const FRAME_SELECT = "id, name, slug, is_active, sort_order";
 const ASSET_SELECT =
-  "id, frame_id, kind, page_index, image_path, width, height, slots";
+  "id, frame_id, kind, page_index, image_path, width, height, slots, cutouts";
 
 function buildFrame(
   row: FlipbookFrameRow,
@@ -62,6 +63,7 @@ function buildFrame(
       width: asset.width,
       height: asset.height,
       slots: asset.slots ?? [],
+      cutouts: asset.cutouts ?? [],
     };
 
     if (asset.kind === "cover") {

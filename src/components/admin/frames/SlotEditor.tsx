@@ -17,6 +17,10 @@ type SlotEditorProps = {
   height: number;
   slots: FrameSlot[];
   onChange: (slots: FrameSlot[]) => void;
+  /** Dipakai editor area bolong supaya istilahnya tidak selalu "slot". */
+  itemLabel?: string;
+  addLabel?: string;
+  helperText?: string;
 };
 
 type DragKind = "move" | "resize" | "rotate";
@@ -48,7 +52,16 @@ function roundRotation(value: number): number {
   return Math.round(normalized * 10) / 10;
 }
 
-export function SlotEditor({ imageUrl, width, height, slots, onChange }: SlotEditorProps) {
+export function SlotEditor({
+  imageUrl,
+  width,
+  height,
+  slots,
+  onChange,
+  itemLabel = "slot",
+  addLabel = "+ Tambah Slot",
+  helperText,
+}: SlotEditorProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const dragRef = useRef<DragState | null>(null);
   const [scale, setScale] = useState(1);
@@ -311,7 +324,7 @@ export function SlotEditor({ imageUrl, width, height, slots, onChange }: SlotEdi
                 </span>
                 <button
                   type="button"
-                  aria-label={`Hapus slot ${index + 1}`}
+                  aria-label={`Hapus ${itemLabel} ${index + 1}`}
                   onPointerDown={(event) => event.stopPropagation()}
                   onClick={() => removeSlot(index)}
                   className="absolute -top-2 -right-2 flex h-5 w-5 items-center justify-center rounded-full bg-[#BF3131] text-xs font-bold text-white"
@@ -320,8 +333,8 @@ export function SlotEditor({ imageUrl, width, height, slots, onChange }: SlotEdi
                 </button>
                 <button
                   type="button"
-                  aria-label={`Putar slot ${index + 1}`}
-                  title="Tarik untuk memutar slot"
+                  aria-label={`Putar ${itemLabel} ${index + 1}`}
+                  title={`Tarik untuk memutar ${itemLabel}`}
                   onPointerDown={(event) => handlePointerDown(event, index, "rotate")}
                   onPointerMove={handlePointerMove}
                   onPointerUp={handlePointerUp}
@@ -346,14 +359,15 @@ export function SlotEditor({ imageUrl, width, height, slots, onChange }: SlotEdi
       </div>
 
       <p className="text-xs leading-relaxed text-neutral-500">
-        Geser kotak untuk memindahkan, tarik ujung kanan bawah untuk mengubah
-        ukuran, dan tarik tombol <span className="font-semibold">↻</span> di atas
-        kotak untuk memutar slot.
+        {helperText ??
+          `Geser kotak untuk memindahkan, tarik ujung kanan bawah untuk mengubah ukuran, dan tarik tombol ↻ di atas kotak untuk memutar ${itemLabel}.`}
       </p>
 
       <div className="space-y-2">
         {slots.length === 0 ? (
-          <p className="text-sm text-neutral-500">Belum ada slot. Tambahkan manual atau muat ulang PNG.</p>
+          <p className="text-sm text-neutral-500">
+            Belum ada {itemLabel}. Tambahkan manual atau muat ulang PNG.
+          </p>
         ) : (
           slots.map((slot, index) => (
             <div
@@ -361,8 +375,8 @@ export function SlotEditor({ imageUrl, width, height, slots, onChange }: SlotEdi
               className="space-y-2 rounded-lg border border-neutral-200 bg-neutral-50 p-2"
             >
               <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold text-neutral-600">
-                  Slot #{index + 1}
+                <span className="text-xs font-semibold capitalize text-neutral-600">
+                  {itemLabel} #{index + 1}
                 </span>
                 <button
                   type="button"
@@ -406,7 +420,7 @@ export function SlotEditor({ imageUrl, width, height, slots, onChange }: SlotEdi
 
               <label className="block space-y-1">
                 <span className="flex items-center justify-between text-[10px] uppercase tracking-wide text-neutral-500">
-                  <span>Putar slot</span>
+                  <span>Putar {itemLabel}</span>
                   <span className="tabular-nums text-neutral-700">
                     {getSlotRotation(slot).toFixed(1)}°
                   </span>
@@ -433,7 +447,7 @@ export function SlotEditor({ imageUrl, width, height, slots, onChange }: SlotEdi
         onClick={addSlot}
         className="rounded-lg border border-[#BF3131] px-3 py-1.5 text-sm font-medium text-[#BF3131] hover:bg-[#FEF3E2]"
       >
-        + Tambah Slot
+        {addLabel}
       </button>
     </div>
   );

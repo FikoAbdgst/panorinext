@@ -42,6 +42,11 @@ export type WhiteFringeOptions = {
 export type EraseResult = {
   bounds: FrameSlot | null;
   area: number;
+  /**
+   * Bitmask seukuran gambar penuh (1 = piksel yang dihapus). Dipakai magic
+   * wand untuk menyimpan bentuk area yang dihapus, bukan cuma kotaknya.
+   */
+  mask?: Uint8Array;
 };
 
 const DEFAULT_TOLERANCE = 24;
@@ -523,7 +528,7 @@ export function eraseColorRegion(
     }
   }
 
-  return { bounds: toBounds(clearedBounds), area: clearedArea };
+  return { bounds: toBounds(clearedBounds), area: clearedArea, mask };
 }
 
 export function eraseRect(

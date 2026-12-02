@@ -14,15 +14,21 @@ import { FrameImageEditor, type FrameImageEditResult } from "@/components/admin/
 import { STORAGE_BUCKETS } from "@/lib/constants";
 import {
   FLIPBOOK_FRAME_ASPECT,
+  FLIPBOOK_FRAME_HEIGHT,
   FLIPBOOK_FRAME_SIZE_LABEL,
+  FLIPBOOK_FRAME_WIDTH,
 } from "@/lib/flipbook/constants";
+import { cutoutPathData } from "@/lib/flipbook/cutout-mask";
 import {
   flipbookAssetLabel,
   type FlipbookAsset,
   type FlipbookAssetKind,
+  type FlipbookCutout,
 } from "@/lib/flipbook/types";
 import type { FrameSlot } from "@/lib/frames/types";
 import { createClient } from "@/lib/supabase/client";
+
+import { FlipbookCutoutEditor } from "./FlipbookCutoutEditor";
 
 export function FlipbookAssetCard({
   frameId,
@@ -48,10 +54,16 @@ export function FlipbookAssetCard({
     asset?.imageUrl ?? null,
   );
   const [slotCount, setSlotCount] = useState(asset?.slots.length ?? 0);
+  const [cutouts, setCutouts] = useState<FlipbookCutout[]>(
+    asset?.cutouts ?? [],
+  );
   const [editorUrl, setEditorUrl] = useState<string | null>(null);
   const [isEditorOpen, setIsEditorOpen] = useState(false);
+  const [isCutoutEditorOpen, setIsCutoutEditorOpen] = useState(false);
   const [isBusy, setIsBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const previewWidth = asset?.width ?? FLIPBOOK_FRAME_WIDTH;
+  const previewHeight = asset?.height ?? FLIPBOOK_FRAME_HEIGHT;
 
   const previewObjectUrlRef = useRef<string | null>(null);
   const appliedRef = useRef(false);
@@ -147,6 +159,7 @@ export function FlipbookAssetCard({
       previewObjectUrlRef.current = objectUrl;
       setPreviewUrl(objectUrl);
       setSlotCount(0);
+      setCutouts([]);
       openEditor(objectUrl);
     } catch (caught) {
       setError(
@@ -169,6 +182,7 @@ export function FlipbookAssetCard({
       previewObjectUrlRef.current = objectUrl;
       setPreviewUrl(objectUrl);
       setSlotCount(result.slots.length);
+      setCutouts([]);
       appliedRef.current = true;
       router.refresh();
     } finally {
@@ -187,6 +201,7 @@ export function FlipbookAssetCard({
       }
       setPreviewUrl(asset?.imageUrl ?? null);
       setSlotCount(asset?.slots.length ?? 0);
+      setCutouts(asset?.cutouts ?? []);
     }
     appliedRef.current = false;
   };
@@ -213,6 +228,7 @@ export function FlipbookAssetCard({
       }
       setPreviewUrl(null);
       setSlotCount(0);
+      setCutouts([]);
       router.refresh();
     } catch (caught) {
       setError(
@@ -249,7 +265,7 @@ export function FlipbookAssetCard({
         )}
       </div>
 
-      <div className="relative flex aspect-[4/3] w-full items-center justify-center overflow-hidden bg-[linear-gradient(45deg,#f1f1f1_25%,transparent_25%,transparent_75%,#f1f1f1_75%,#f1f1f1),linear-gradient(45deg,#f1f1f1_25%,transparent_25%,transparent_75%,#f1f1f1_75%,#f1f1f1)] bg-[length:16px_16px] bg-[position:0_0,8px_8px]">
+      <div className="relative flex aspect-video w-full items-center justify-center overflow-hidden bg-[linear-gradient(45deg,#f1f1f1_25%,transparent_25%,transparent_75%,#f1f1f1_75%,#f1f1f1),linear-gradient(45deg,#f1f1f1_25%,transparent_25%,transparent_75%,#f1f1f1_75%,#f1f1f1)] bg-[length:16px_16px] bg-[position:0_0,8px_8px]">
         {previewUrl ? (
           <img
             src={previewUrl}
@@ -261,6 +277,42 @@ export function FlipbookAssetCard({
             Belum ada overlay PNG
           </span>
         )}
+        {kind === "cover" && previewUrl && cutouts.length > 0 ? (
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-0"
+          >
+            <svg
+              viewBox={`0 0 ${previewWidth} ${previewHeight}`}
+              preserveAspectRatio="none"
+              className="h-full w-full"
+            >
+              {cutouts.map((cutout, index) => (
+                <path
+                  key={`cutout-preview-${index}`}
+                  d={cutoutPathData(cutout)}
+                  fill="rgba(254, 243, 226, 0.92)"
+                  stroke="rgba(191, 49, 49, 0.7)"
+                  strokeWidth={Math.max(1.5, previewWidth / 400)}
+                  strokeDasharray={`${Math.max(4, previewWidth / 180)} ${Math.max(3, previewWidth / 300)}`}
+                  strokeLinejoin="round"
+                />
+              ))}
+            </svg>
+            {cutouts.map((cutout, index) => (
+              <span
+                key={`cutout-badge-${index}`}
+                className="absolute rounded bg-[#BF3131] px-1 text-[8px] font-bold text-white"
+                style={{
+                  left: `${(cutout.x / previewWidth) * 100}%`,
+                  top: `${(cutout.y / previewHeight) * 100}%`,
+                }}
+              >
+                {index + 1}
+              </span>
+            ))}
+          </div>
+        ) : null}
         {isBusy ? (
           <span className="absolute inset-0 flex items-center justify-center bg-white/75 text-xs font-semibold text-neutral-700">
             Memproses...
@@ -290,6 +342,16 @@ export function FlipbookAssetCard({
           >
             Hapus BG / Edit PNG
           </button>
+          {kind === "cover" && previewUrl ? (
+            <button
+              type="button"
+              onClick={() => setIsCutoutEditorOpen(true)}
+              disabled={isBusy}
+              className="rounded-lg border border-[#BF3131]/40 px-3 py-1.5 text-xs font-semibold text-[#BF3131] hover:bg-[#FEF3E2] disabled:opacity-50"
+            >
+              Magic wand area bolong
+            </button>
+          ) : null}
           {previewUrl ? (
             <button
               type="button"
@@ -321,10 +383,19 @@ export function FlipbookAssetCard({
             </strong>
           </p>
         ) : null}
+        {kind === "cover" ? (
+          <p className="text-[11px] leading-relaxed text-neutral-500">
+            Area bolong: <strong>{cutouts.length}</strong>. Buka{" "}
+            <strong>Magic wand area bolong</strong>, lalu klik sekali area yang
+            perlu dilubangi; bentuknya mengikuti area aslinya, tidak harus
+            kotak. Area ini kosong di layar dan transparan saat PNG diunduh,
+            jadi bisa dilubangi saat dicetak.
+          </p>
+        ) : null}
         {ratioMismatch && asset ? (
           <p className="rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-1.5 text-[11px] leading-relaxed text-amber-800">
             Overlay ini berukuran {asset.width} × {asset.height} px. Agar pas
-            dengan kamera, gunakan kanvas 4:3 ({FLIPBOOK_FRAME_SIZE_LABEL}).
+            dengan kamera, gunakan kanvas 16:9 ({FLIPBOOK_FRAME_SIZE_LABEL}).
           </p>
         ) : null}
         {previewUrl && slotCount === 0 ? (
@@ -345,6 +416,22 @@ export function FlipbookAssetCard({
         onClose={handleEditorClose}
         onApply={handleApply}
       />
+
+      {kind === "cover" ? (
+        <FlipbookCutoutEditor
+          open={isCutoutEditorOpen}
+          frameId={frameId}
+          imageUrl={previewUrl}
+          imageWidth={previewWidth}
+          imageHeight={previewHeight}
+          initialCutouts={cutouts}
+          onClose={() => setIsCutoutEditorOpen(false)}
+          onSaved={(next) => {
+            setCutouts(next);
+            router.refresh();
+          }}
+        />
+      ) : null}
     </div>
   );
 }
