@@ -1275,6 +1275,7 @@ export function FlipbookClient({
       {coverEditBase ? (
         <StripEditor
           baseImage={coverEditBase}
+          underlayImage={photos[0] ?? null}
           stickers={stickers}
           initialOverlays={coverOverlays}
           initialFilter={coverFilter}

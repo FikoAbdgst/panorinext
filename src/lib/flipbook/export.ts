@@ -456,79 +456,6 @@ function drawPhotoPage(
   ctx.fillRect(width - 300, 614, 180, 1.5);
 }
 
-function drawCoverPhoto(
-  ctx: CanvasRenderingContext2D,
-  image: HTMLImageElement,
-  meta: FlipbookMeta,
-  total: number,
-): void {
-  const width = FLIPBOOK_PAGE_WIDTH;
-  const height = FLIPBOOK_PAGE_HEIGHT;
-
-  ctx.fillStyle = INK;
-  ctx.fillRect(0, 0, width, height);
-
-  drawCoverImage(ctx, image, 0, 0, width, height);
-
-  const vertical = ctx.createLinearGradient(0, 0, 0, height);
-  vertical.addColorStop(0, "rgba(42, 10, 10, 0.62)");
-  vertical.addColorStop(0.35, "rgba(42, 10, 10, 0.08)");
-  vertical.addColorStop(0.62, "rgba(42, 10, 10, 0.38)");
-  vertical.addColorStop(1, "rgba(42, 10, 10, 0.96)");
-  ctx.fillStyle = vertical;
-  ctx.fillRect(0, 0, width, height);
-
-  const side = ctx.createLinearGradient(0, 0, width, 0);
-  side.addColorStop(0, "rgba(42, 10, 10, 0.55)");
-  side.addColorStop(0.35, "rgba(42, 10, 10, 0)");
-  side.addColorStop(1, "rgba(42, 10, 10, 0.35)");
-  ctx.fillStyle = side;
-  ctx.fillRect(0, 0, width, height);
-
-  ctx.strokeStyle = "rgba(254, 243, 226, 0.5)";
-  ctx.lineWidth = 2;
-  ctx.strokeRect(34, 34, width - 68, height - 68);
-
-  drawLabel(ctx, "PANORICAM", 68, 88, {
-    color: "#FEF3E2",
-    size: 24,
-    weight: 800,
-    letterSpacing: 7,
-  });
-  drawLabel(ctx, "FLIPBOOK", 68, 120, {
-    color: "rgba(254, 243, 226, 0.72)",
-    size: 15,
-    weight: 600,
-    letterSpacing: 9,
-  });
-
-  ctx.fillStyle = "#FEF3E2";
-  ctx.fillRect(68, 150, 64, 3);
-
-  drawLabel(ctx, "FLIPBOOK", 68, height - 190, {
-    color: "#FEF3E2",
-    size: 82,
-    weight: 800,
-    letterSpacing: 2,
-  });
-
-  ctx.fillStyle = "rgba(254, 243, 226, 0.45)";
-  ctx.fillRect(68, height - 158, width - 136, 1.5);
-
-  drawLabel(ctx, meta.dateLabel, 68, height - 108, {
-    color: "rgba(254, 243, 226, 0.8)",
-    size: 22,
-    weight: 500,
-  });
-  drawLabel(ctx, `${total} HALAMAN`, width - 68, height - 108, {
-    align: "right",
-    color: "rgba(254, 243, 226, 0.8)",
-    size: 19,
-    weight: 700,
-    letterSpacing: 3,
-  });
-}
-
 function drawPlainCover(
   ctx: CanvasRenderingContext2D,
   meta: FlipbookMeta,
@@ -606,30 +533,16 @@ function drawCover(
   total: number,
   asset: LoadedAsset | null,
 ): void {
-  /* Overlay cover adalah desain final: foto pertama digambar penuh di
-   * belakangnya, lalu PNG overlay menutup halaman. Area transparan overlay
-   * memperlihatkan foto. */
+  /* Cover adalah overlay dengan area bolong transparan. Foto layer di bawah
+   * ditampilkan oleh viewer/editor sebagai layer terpisah (bukan dibakar ke cover). */
   if (asset) {
-    if (image) {
-      drawCoverImage(ctx, image, 0, 0, FLIPBOOK_PAGE_WIDTH, FLIPBOOK_PAGE_HEIGHT);
-    } else {
-      drawPaperTexture(ctx, FLIPBOOK_PAGE_WIDTH, FLIPBOOK_PAGE_HEIGHT);
-    }
-    ctx.drawImage(
-      asset.image,
-      0,
-      0,
-      FLIPBOOK_PAGE_WIDTH,
-      FLIPBOOK_PAGE_HEIGHT,
-    );
+    drawPaperTexture(ctx, FLIPBOOK_PAGE_WIDTH, FLIPBOOK_PAGE_HEIGHT);
+    ctx.drawImage(asset.image, 0, 0, FLIPBOOK_PAGE_WIDTH, FLIPBOOK_PAGE_HEIGHT);
     clearCutouts(ctx, asset, FLIPBOOK_PAGE_WIDTH, FLIPBOOK_PAGE_HEIGHT);
     return;
   }
 
-  if (image) {
-    drawCoverPhoto(ctx, image, meta, total);
-    return;
-  }
+  void image;
   drawPlainCover(ctx, meta, total);
 }
 
@@ -647,6 +560,7 @@ function renderPageCanvas(
 
   if (kind.type === "cover") {
     if (flatCover) {
+      /* Cover hasil edit sudah berisi overlay + dekorasi + lubang transparan. */
       ctx.drawImage(
         flatCover,
         0,
@@ -654,15 +568,6 @@ function renderPageCanvas(
         FLIPBOOK_PAGE_WIDTH,
         FLIPBOOK_PAGE_HEIGHT,
       );
-      /* Jaga-jaga bila cover diedit sebelum area bolong diatur. */
-      if (assets?.cover) {
-        clearCutouts(
-          ctx,
-          assets.cover,
-          FLIPBOOK_PAGE_WIDTH,
-          FLIPBOOK_PAGE_HEIGHT,
-        );
-      }
     } else {
       drawCover(
         ctx,
@@ -747,13 +652,10 @@ export async function createCoverPng(
     }
   }
 
-  const [coverImage, coverAsset] = await Promise.all([
-    photos[0] ? loadImageElement(photos[0]).catch(() => null) : Promise.resolve(null),
-    loadAsset(frame?.cover),
-  ]);
+  const coverAsset = await loadAsset(frame?.cover);
   return canvasToPngBlob(
     renderPageCanvas(
-      [coverImage],
+      [null],
       meta,
       { type: "cover" },
       photos.length,
@@ -767,24 +669,19 @@ export async function createCoverPng(
 }
 
 /**
- * Menyiapkan gambar cover (foto + overlay + area bolong) sebagai kanvas
- * datar untuk modal edit dekorasi. Hasil edit hanya dipakai cover, halaman
- * lain tetap memakai foto dan overlay aslinya.
+ * Menyiapkan gambar cover (overlay + area bolong) sebagai kanvas datar untuk
+ * modal edit dekorasi. Foto layer bawah tetap dipakai agar area bolong cover
+ * terlihat natural; hasil edit hanya dipakai cover.
  */
 export async function createCoverEditBase(
   photos: string[],
   meta: FlipbookMeta,
   frame: FlipbookFrame | null = null,
 ): Promise<string> {
-  const [coverImage, coverAsset] = await Promise.all([
-    photos[0]
-      ? loadImageElement(photos[0]).catch(() => null)
-      : Promise.resolve(null),
-    loadAsset(frame?.cover),
-  ]);
+  const coverAsset = await loadAsset(frame?.cover);
 
   const canvas = renderPageCanvas(
-    [coverImage],
+    [null],
     meta,
     { type: "cover" },
     photos.length,

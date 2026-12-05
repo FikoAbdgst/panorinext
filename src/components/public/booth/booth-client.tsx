@@ -709,14 +709,16 @@ function BoothSession({
       setIsFramePickerOpen(false)
       if (next.id === frame.id) return
 
-      const keepsPhotos = next.slots.length === photos.length
-      const hasPhotos = keepsPhotos && photos.some(Boolean)
+      const hasPhotos = photos.some(Boolean)
+      const slotDelta = next.slots.length - photos.length
 
       setFrame(next)
-      if (!keepsPhotos) {
-        setPhotos(next.slots.map(() => null))
-        setPhotoPans(next.slots.map(() => ({ x: 0, y: 0 })))
-      }
+      setPhotos((previous) =>
+        next.slots.map((_, index) => previous[index] ?? null),
+      )
+      setPhotoPans((previous) =>
+        next.slots.map((_, index) => previous[index] ?? { x: 0, y: 0 }),
+      )
       setRevealedSlot(null)
       setRetakeIndex(null)
       setIsPreviewOpen(false)
@@ -737,13 +739,15 @@ function BoothSession({
         /* URL tidak bisa diubah; sesi booth tetap berjalan */
       }
 
-      showToast(
-        hasPhotos
-          ? `Frame diganti ke ${next.name}. Foto kamu tetap di slot yang sama.`
-          : `Frame diganti ke ${next.name}.`,
-        "success",
-        3200,
-      )
+      const message = hasPhotos
+        ? slotDelta > 0
+          ? `Frame diganti ke ${next.name}. Foto lama tetap ada, tinggal ambil ${slotDelta} foto lagi.`
+          : slotDelta < 0
+            ? `Frame diganti ke ${next.name}. Foto terakhir disesuaikan dengan jumlah slot baru.`
+            : `Frame diganti ke ${next.name}. Foto kamu tetap di slot yang sama.`
+        : `Frame diganti ke ${next.name}.`
+
+      showToast(message, "success", 3200)
     },
     [frame.id, isCapturing, photos, showToast],
   )
@@ -1081,6 +1085,10 @@ function BoothSession({
         await captureWithCountdown(target)
         filled.add(target)
         target = slots.findIndex((_, index) => !filled.has(index))
+        /* Tanpa timer, tetap beri jeda antar slot agar tidak diambil serentak. */
+        if (target !== -1 && isAutoCapturingRef.current && countdownSetting === 0) {
+          await sleep(1000)
+        }
       }
     } finally {
       isAutoCapturingRef.current = false

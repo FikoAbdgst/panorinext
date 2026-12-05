@@ -14,7 +14,7 @@ import {
 } from "react"
 
 import { BoothToast, type ToastType } from "@/components/public/booth/booth-toast"
-import { FlipbookCutouts } from "@/components/public/flipbook/flipbook-cutouts"
+
 import { FramedPhoto } from "@/components/public/flipbook/framed-photo"
 import { FLIPBOOK_PLAYBACK_INTERVAL_MS } from "@/lib/constants"
 import {
@@ -63,7 +63,7 @@ type BookPage =
   | { kind: "photo"; index: number }
 
 /** Durasi animasi balik halaman manual (klik/swipe). Autoplay tidak memakainya. */
-const FLIP_MS = 430
+const FLIP_MS = 130
 
 /** Saat autoplay, tiap halaman dibalik secepat interval putar (dikurangi jeda render). */
 const AUTOPLAY_FLIP_MS = Math.max(90, Math.round(FLIPBOOK_PLAYBACK_INTERVAL_MS) - 10)
@@ -82,6 +82,10 @@ function pad(value: number): string {
 /**
  * Cover/penutup dengan overlay PNG dari admin. Foto pertama/terakhir
  * digambar di belakang overlay; area transparan PNG memperlihatkannya.
+ */
+/**
+ * Cover/penutup dengan overlay PNG dari admin. Cover sendiri tanpa foto,
+ * tapi area bolongnya transparan sehingga foto layer berikutnya terlihat.
  */
 function OverlayCoverPage({
   photo,
@@ -116,7 +120,6 @@ function OverlayCoverPage({
         decoding="async"
         className="absolute inset-0 z-10 h-full w-full object-cover"
       />
-      <FlipbookCutouts asset={asset} photo={photo} className="z-20" />
       <span className="sr-only">
         {meta.dateLabel} · {total} halaman
       </span>
@@ -125,19 +128,15 @@ function OverlayCoverPage({
 }
 
 /**
- * Cover hasil edit yang sudah diratakan. Area bolongnya transparan, jadi foto
- * pertama dipasang di belakangnya supaya pratinjau tidak terlihat putih polos.
- * Area bolong tetap ditandai arsir tipis dari geometri cover aslinya, seperti
- * di layar loading, supaya jelas bagian mana yang akan dilubangi saat dicetak.
+ * Cover hasil edit yang sudah diratakan. Cover sendiri tanpa foto, tapi area
+ * bolongnya transparan sehingga foto layer berikutnya tetap terlihat.
  */
 function FlatCoverPage({
   image,
   photo,
-  cutoutAsset,
 }: {
   image: string
   photo: string | null
-  cutoutAsset: FlipbookAsset | null
 }) {
   return (
     <div className="relative h-full w-full overflow-hidden bg-[#FFFBF3]">
@@ -157,9 +156,7 @@ function FlatCoverPage({
         draggable={false}
         className="absolute inset-0 z-10 h-full w-full object-cover"
       />
-      {cutoutAsset ? (
-        <FlipbookCutouts asset={cutoutAsset} className="z-20" />
-      ) : null}
+
     </div>
   )
 }
@@ -178,22 +175,14 @@ function CoverPage({
   flatImage: string | null
 }) {
   if (flatImage) {
-    return (
-      <FlatCoverPage image={flatImage} photo={photo} cutoutAsset={asset} />
-    )
+    return <FlatCoverPage image={flatImage} photo={photo} />
   }
 
   if (asset) {
-    return (
-      <OverlayCoverPage
-        photo={photo}
-        asset={asset}
-        meta={meta}
-        total={total}
-      />
-    )
+    return <OverlayCoverPage photo={photo} asset={asset} meta={meta} total={total} />
   }
 
+  /* Tanpa overlay asset, tampilkan cover polos (foto tetap bisa terlihat sebagai layer bawah bila ada). */
   if (!photo) {
     return <PlainCoverPage meta={meta} total={total} />
   }
@@ -401,7 +390,15 @@ export function FlipbookViewer({
   const nonceRef = useRef(0)
   const committedRef = useRef(0)
   const toastIdRef = useRef(0)
-  const swipeRef = useRef<{ x: number; y: number } | null>(null)
+  const holdDirRef = useRef<FlipDirection | null>(null)
+  const currentRef = useRef(current)
+  const flipRef = useRef(flip)
+  useEffect(() => {
+    currentRef.current = current
+  }, [current])
+  useEffect(() => {
+    flipRef.current = flip
+  }, [flip])
 
   const showToast = useCallback(
     (message: string, type: ToastType = "info", duration = 4000) => {
@@ -460,35 +457,40 @@ export function FlipbookViewer({
     setFlip(null)
   }, [])
 
-  const goNext = useCallback(() => {
-    if (flip || current >= totalPages - 1) {
-      return
+  const triggerFlip = useCallback((direction: FlipDirection) => {
+    const cur = currentRef.current
+    if (flipRef.current) return false
+    if (direction === "next") {
+      if (cur >= totalPages - 1) return false
+      nonceRef.current += 1
+      setFlip({ direction: "next", from: cur, to: cur + 1, nonce: nonceRef.current, ms: FLIP_MS })
+    } else {
+      if (cur <= 0) return false
+      nonceRef.current += 1
+      setFlip({ direction: "prev", from: cur, to: cur - 1, nonce: nonceRef.current, ms: FLIP_MS })
     }
+    return true
+  }, [totalPages])
+
+  const goNext = useCallback(() => {
     setAutoplay(false)
-    nonceRef.current += 1
-    setFlip({
-      direction: "next",
-      from: current,
-      to: current + 1,
-      nonce: nonceRef.current,
-      ms: FLIP_MS,
-    })
-  }, [current, flip, totalPages])
+    triggerFlip("next")
+  }, [triggerFlip])
 
   const goPrev = useCallback(() => {
-    if (flip || current <= 0) {
-      return
-    }
     setAutoplay(false)
-    nonceRef.current += 1
-    setFlip({
-      direction: "prev",
-      from: current,
-      to: current - 1,
-      nonce: nonceRef.current,
-      ms: FLIP_MS,
-    })
-  }, [current, flip])
+    triggerFlip("prev")
+  }, [triggerFlip])
+
+  /* Saat ditekan-tahan, lanjutkan flip beruntun sampai dilepas. */
+  useEffect(() => {
+    if (flip || !holdDirRef.current || autoplay) return
+    const dir = holdDirRef.current
+    const id = window.setTimeout(() => {
+      if (holdDirRef.current === dir && !flipRef.current) triggerFlip(dir)
+    }, 30)
+    return () => window.clearTimeout(id)
+  }, [flip, autoplay, triggerFlip])
 
   /**
    * Putar seperti video: hanya halaman foto 1..N, seluruh foto dalam 4 detik
@@ -576,26 +578,21 @@ export function FlipbookViewer({
     commitFlip(flip)
   }
 
+  const stopHold = useCallback(() => {
+    holdDirRef.current = null
+  }, [])
+
   const handlePointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
-    swipeRef.current = { x: event.clientX, y: event.clientY }
+    const rect = event.currentTarget.getBoundingClientRect()
+    const x = event.clientX - rect.left
+    const dir: FlipDirection = x >= rect.width / 2 ? "next" : "prev"
+    holdDirRef.current = dir
+    setAutoplay(false)
+    triggerFlip(dir)
   }
 
-  const handlePointerUp = (event: ReactPointerEvent<HTMLDivElement>) => {
-    const start = swipeRef.current
-    swipeRef.current = null
-    if (!start || flip) {
-      return
-    }
-    const dx = event.clientX - start.x
-    const dy = event.clientY - start.y
-    if (Math.abs(dx) < 50 || Math.abs(dx) < Math.abs(dy) * 1.4) {
-      return
-    }
-    if (dx < 0) {
-      goNext()
-    } else {
-      goPrev()
-    }
+  const handlePointerUp = () => {
+    stopHold()
   }
 
   const currentLabel =
@@ -718,11 +715,12 @@ export function FlipbookViewer({
           </div>
 
           <div
-            className="flipbook-stage mt-5 touch-pan-y select-none"
+            className="flipbook-stage mt-5 cursor-pointer touch-pan-y select-none"
             onPointerDown={handlePointerDown}
             onPointerUp={handlePointerUp}
+            onPointerLeave={handlePointerUp}
             onPointerCancel={() => {
-              swipeRef.current = null
+              stopHold()
             }}
           >
             <div
@@ -795,32 +793,13 @@ export function FlipbookViewer({
             </div>
           </div>
 
-          <div className="mt-4 flex items-center justify-between gap-3">
-            <button
-              type="button"
-              onClick={goPrev}
-              disabled={current <= 0 || Boolean(flip)}
-              aria-label="Halaman sebelumnya"
-              className={`flex h-11 w-11 items-center justify-center rounded-full border border-[#BF3131]/30 bg-[#FFFBF3] text-[#BF3131] transition hover:bg-[#BF3131] hover:text-[#FEF3E2] disabled:pointer-events-none disabled:opacity-35 ${FOCUS_RING}`}
-            >
-              <ArrowIcon direction="prev" />
-            </button>
-
-            <div className="min-w-0 text-center">
-              <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-[#7A5A50]">
-                {currentLabel}
-              </p>
-            </div>
-
-            <button
-              type="button"
-              onClick={goNext}
-              disabled={current >= totalPages - 1 || Boolean(flip)}
-              aria-label="Halaman berikutnya"
-              className={`flex h-11 w-11 items-center justify-center rounded-full border border-[#BF3131]/30 bg-[#FFFBF3] text-[#BF3131] transition hover:bg-[#BF3131] hover:text-[#FEF3E2] disabled:pointer-events-none disabled:opacity-35 ${FOCUS_RING}`}
-            >
-              <ArrowIcon direction="next" />
-            </button>
+          <div className="mt-4 text-center">
+            <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-[#7A5A50]">
+              {currentLabel}
+            </p>
+            <p className="mt-1 text-[10px] font-medium uppercase tracking-[0.14em] text-[#9A7A72]">
+              Tekan sisi kanan/kiri flipbook untuk membalik halaman
+            </p>
           </div>
 
           <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
@@ -867,7 +846,7 @@ export function FlipbookViewer({
           </div>
 
           <p className="mt-3 text-center text-[10px] font-medium uppercase tracking-[0.16em] text-[#7A5A50]">
-            Geser, klik panah, atau pakai tombol ← → di keyboard.
+            Tekan area flipbook atau pakai tombol ← → di keyboard.
           </p>
 
           {current === totalPages - 1 ? (

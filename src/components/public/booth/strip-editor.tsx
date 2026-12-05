@@ -208,6 +208,7 @@ export function StripEditor({
   showStickers = true,
   showFilters = true,
   initialAspectRatio,
+  underlayImage,
 }: {
   baseImage: string
   stickers: BoothSticker[]
@@ -241,6 +242,8 @@ export function StripEditor({
    * setelah gambar selesai dimuat.
    */
   initialAspectRatio?: number
+  /** Gambar di belakang baseImage (mis. foto layer bawah yang terlihat lewat lubang cover). */
+  underlayImage?: string | null
 }) {
   const [overlays, setOverlays] = useState<StripOverlay[]>(() =>
     initialOverlays.map((overlay) => ({ ...overlay })),
@@ -847,6 +850,14 @@ export function StripEditor({
                         }}
                         onPointerDown={() => setSelectedId(null)}
                       >
+                      {underlayImage ? (
+                        <img
+                          src={underlayImage}
+                          alt=""
+                          decoding="async"
+                          className="pointer-events-none absolute inset-0 h-full w-full object-cover"
+                        />
+                      ) : null}
                       <img
                         src={baseImage}
                         alt="Strip yang akan diedit"
