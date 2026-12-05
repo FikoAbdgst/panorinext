@@ -17,6 +17,7 @@ import { useFlipbookStage } from "@/components/public/flipbook/flipbook-stage"
 import { FlipbookViewer } from "@/components/public/flipbook/flipbook-viewer"
 import { FlipbookWizard } from "@/components/public/flipbook/flipbook-wizard"
 import { FramedPhoto } from "@/components/public/flipbook/framed-photo"
+import type { StripFilterValue, StripOverlay } from "@/lib/booth/decorate"
 import {
   FLIPBOOK_CLIP_MS,
   FLIPBOOK_CLIP_SECONDS,
@@ -245,6 +246,11 @@ export function FlipbookClient({
   )
   const [isFramePickerOpen, setIsFramePickerOpen] = useState(false)
   const [coverImage, setCoverImage] = useState<string | null>(null)
+  /** Gambar cover sebelum dekorasi; dipakai lagi saat editor dibuka ulang. */
+  const [coverBase, setCoverBase] = useState<string | null>(null)
+  /** Dekorasi cover tersimpan supaya masih bisa dipilih dan diubah. */
+  const [coverOverlays, setCoverOverlays] = useState<StripOverlay[]>([])
+  const [coverFilter, setCoverFilter] = useState<StripFilterValue>("none")
   const [coverEditBase, setCoverEditBase] = useState<string | null>(null)
   const [isPreparingCover, setIsPreparingCover] = useState(false)
   const [isAssembling, setIsAssembling] = useState(false)
@@ -491,6 +497,9 @@ export function FlipbookClient({
     setActiveIndex(0)
     /* Cover lama tidak boleh menempel ke rekaman atau frame yang baru. */
     setCoverImage(null)
+    setCoverBase(null)
+    setCoverOverlays([])
+    setCoverFilter("none")
     setCoverEditBase(null)
   }, [])
 
@@ -752,6 +761,9 @@ export function FlipbookClient({
   const handleSelectFrame = useCallback((id: number) => {
     setSelectedFrameId(id)
     setCoverImage(null)
+    setCoverBase(null)
+    setCoverOverlays([])
+    setCoverFilter("none")
     setCoverEditBase(null)
   }, [])
 
@@ -768,15 +780,17 @@ export function FlipbookClient({
       showToast("Rekam dulu semua halaman sebelum lanjut.", "warning")
       return
     }
-    /* Bila cover sudah pernah diedit, lanjutkan dari hasil itu supaya
-     * dekorasi sebelumnya tidak hilang saat modal dibuka lagi. */
-    if (coverImage) {
-      setCoverEditBase(coverImage)
+    /* Saat edit ulang, buka gambar dasar yang belum didekorasi dan pasang
+     * lagi overlay lama. Dengan begitu dekorasi sebelumnya tetap berupa objek
+     * yang bisa dipilih, dipindah, atau dihapus—bukan menyatu di gambar. */
+    if (coverBase) {
+      setCoverEditBase(coverBase)
       return
     }
     setIsPreparingCover(true)
     try {
       const base = await createCoverEditBase(taken, buildMeta(), selectedFrame)
+      setCoverBase(base)
       setCoverEditBase(base)
     } catch {
       showToast("Cover gagal disiapkan. Coba lagi.", "error")
@@ -786,8 +800,15 @@ export function FlipbookClient({
   }
 
   /** Cover hasil edit disimpan, lalu animasi susun berjalan singkat. */
-  const handleCoverApply = (result: { image: string }) => {
+  const handleCoverApply = (result: {
+    image: string
+    overlays: StripOverlay[]
+    filter: StripFilterValue
+  }) => {
     setCoverImage(result.image)
+    /* Simpan dekorasi terpisah dari gambar agar bisa diedit lagi nanti. */
+    setCoverOverlays(result.overlays)
+    setCoverFilter(result.filter)
     setCoverEditBase(null)
     if (assemblyTimerRef.current !== null) {
       window.clearTimeout(assemblyTimerRef.current)
@@ -1255,8 +1276,8 @@ export function FlipbookClient({
         <StripEditor
           baseImage={coverEditBase}
           stickers={stickers}
-          initialOverlays={[]}
-          initialFilter="none"
+          initialOverlays={coverOverlays}
+          initialFilter={coverFilter}
           onClose={() => setCoverEditBase(null)}
           onApply={handleCoverApply}
           eyebrow="Meja cover"
