@@ -20,7 +20,7 @@ export function ShowMoreGrid({ frames }: { frames: CatalogFrame[] }) {
 
   return (
     <>
-      <div className="grid grid-cols-2 gap-x-3 gap-y-8 sm:gap-x-6 sm:gap-y-10 lg:grid-cols-3 xl:grid-cols-4">
+      <div className="grid grid-cols-2 gap-x-3 gap-y-8 sm:gap-x-6 sm:gap-y-10 lg:grid-cols-3 xl:grid-cols-5">
         {frames.map((frame, index) => {
           const hidden = hasMore && index >= INITIAL_VISIBLE;
           const extra = hidden ? `hidden-frames${expanded ? " show" : ""}` : "";

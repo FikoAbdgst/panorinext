@@ -200,7 +200,7 @@ export function FramePickerModal({
               </p>
             </div>
           ) : (
-            <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
+            <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
               {filtered.map((option) => {
                 const isActive = option.id === currentFrameId
                 return (
