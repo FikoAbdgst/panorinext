@@ -23,6 +23,7 @@ import {
 } from "@/components/public/booth/crop-modal"
 import { BoothDevelopOverlay } from "@/components/public/booth/develop-overlay"
 import { FramePickerModal } from "@/components/public/booth/frame-picker-modal"
+import { incrementFrameUsedAction } from "@/app/booth/actions"
 import { StripEditor } from "@/components/public/booth/strip-editor"
 import { WelcomeModal } from "@/components/public/booth/welcome-modal"
 import { PrintOrderModal } from "@/components/public/print/print-order-modal"
@@ -606,8 +607,15 @@ function BoothSession({
   const pendingFileRef = useRef<File | null>(null)
   const isAutoCapturingRef = useRef(false)
   const isSendingEmailRef = useRef(false)
+  const countedFrameRef = useRef<number | null>(null)
 
   const router = useRouter()
+
+  useEffect(() => {
+    if (countedFrameRef.current === frame.id) return
+    countedFrameRef.current = frame.id
+    void incrementFrameUsedAction(frame.id)
+  }, [frame.id])
 
   useEffect(() => {
     photosRef.current = photos
