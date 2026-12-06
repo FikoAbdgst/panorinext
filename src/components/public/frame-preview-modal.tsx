@@ -417,6 +417,12 @@ export function FramePreviewModal({
             >
               {captureLabel}
             </button>
+            <Link
+              href={`/booth?frame_id=${frame.id}`}
+              className="mt-2 flex min-h-11 w-full items-center justify-center border border-[#BF3131] bg-[#FEF3E2] px-4 py-3 text-[10px] font-bold uppercase tracking-[0.16em] text-[#BF3131] transition hover:bg-[#BF3131] hover:text-[#FEF3E2] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BF3131] focus-visible:ring-offset-2 focus-visible:ring-offset-[#FEF3E2]"
+            >
+              Pakai frame ini di booth
+            </Link>
           </div>
 
           <div className="flex w-full justify-center md:w-auto">
