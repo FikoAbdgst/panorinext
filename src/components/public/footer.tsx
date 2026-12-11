@@ -169,10 +169,10 @@ export function Footer() {
               </li>
               <li>
                 <a
-                  href="mailto:panoricam5@gmail.com"
+                  href="mailto:panoricam@gmail.com"
                   className="transition hover:text-[#BF3131] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BF3131] focus-visible:ring-offset-2 focus-visible:ring-offset-[#FEF3E2]"
                 >
-                  panoricam5@gmail.com
+                  panoricam@gmail.com
                 </a>
               </li>
               <li className="font-normal text-[#7A5A50]">

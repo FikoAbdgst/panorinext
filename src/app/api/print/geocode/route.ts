@@ -14,7 +14,7 @@ type NominatimResult = {
 };
 
 const USER_AGENT =
-  "PanoriCam/1.0 (print order address search; panoricam5@gmail.com)";
+  "PanoriCam/1.0 (print order address search; panoricam@gmail.com)";
 
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);

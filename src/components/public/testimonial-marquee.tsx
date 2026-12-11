@@ -205,9 +205,19 @@ export function TestimonialMarquee({ items }: { items: TestimonialItem[] }) {
   const [selected, setSelected] = useState<number | null>(null)
   const closeRef = useRef<HTMLButtonElement>(null)
   const trackRef = useRef<HTMLDivElement>(null)
+  const scrollerRef = useRef<HTMLDivElement>(null)
   const rateRef = useRef(1)
   const targetRef = useRef(1)
   const frameRef = useRef(0)
+  const stepRef = useRef<() => void>(() => {})
+  const dragRef = useRef({
+    active: false,
+    pointerId: -1,
+    startX: 0,
+    startScrollLeft: 0,
+    moved: false,
+  })
+  const pausedRef = useRef(false)
 
   const step = useCallback(() => {
     const animation = trackRef.current?.getAnimations()[0]
@@ -219,9 +229,13 @@ export function TestimonialMarquee({ items }: { items: TestimonialItem[] }) {
     animation.playbackRate = rateRef.current
 
     if (rateRef.current !== targetRef.current) {
-      frameRef.current = requestAnimationFrame(step)
+      frameRef.current = requestAnimationFrame(() => stepRef.current())
     }
   }, [])
+
+  useEffect(() => {
+    stepRef.current = step
+  }, [step])
 
   const setSpeed = useCallback(
     (target: number) => {
@@ -256,6 +270,46 @@ export function TestimonialMarquee({ items }: { items: TestimonialItem[] }) {
     }
   }, [selected])
 
+  // Auto-scroll manual (scrollLeft) dengan kecepatan/hover sama seperti sebelumnya.
+  // CSS animation track tetap ada; kita sinkronkan posisi lewat scroll container.
+  useEffect(() => {
+    const el = scrollerRef.current
+    if (!el || items.length === 0) return
+
+    const repeatCount =
+      items.length === 1 ? 6 : items.length < 4 ? 3 : items.length < 6 ? 2 : 1
+    const loopCount = items.length * repeatCount
+    const durationSec = Math.max(38, loopCount * 6)
+
+    let raf = 0
+    let last: number | null = null
+    if (el.scrollLeft <= 0) el.scrollLeft = 1
+
+    const tick = (time: number) => {
+      if (last === null) last = time
+      const dt = Math.min(time - last, 50)
+      last = time
+
+      if (!pausedRef.current && !dragRef.current.active) {
+        const half = el.scrollWidth / 2
+        const baseSpeed = half > 0 ? half / durationSec : 0
+        // rateRef.current mengikuti hover easing yang sudah ada (1 normal, HOVER_SPEED saat hover)
+        el.scrollLeft += baseSpeed * rateRef.current * (dt / 1000)
+      }
+
+      const half = el.scrollWidth / 2
+      if (half > 0) {
+        if (el.scrollLeft >= half) el.scrollLeft -= half
+        else if (el.scrollLeft <= 0) el.scrollLeft = half - 1
+      }
+
+      raf = requestAnimationFrame(tick)
+    }
+
+    raf = requestAnimationFrame(tick)
+    return () => cancelAnimationFrame(raf)
+  }, [items.length])
+
   const closeModal = useCallback(() => setSelected(null), [])
 
   if (items.length === 0) return null
@@ -266,12 +320,75 @@ export function TestimonialMarquee({ items }: { items: TestimonialItem[] }) {
   const duration = Math.max(38, loopItems.length * 6)
   const current = selected !== null ? items[selected] : null
 
+  const onPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
+    const el = scrollerRef.current
+    if (!el || event.pointerType !== "mouse") return
+    if (event.button !== 0) return
+    dragRef.current = {
+      active: true,
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      startScrollLeft: el.scrollLeft,
+      moved: false,
+    }
+    pausedRef.current = true
+    el.setPointerCapture(event.pointerId)
+  }
+
+  const onPointerMove = (event: React.PointerEvent<HTMLDivElement>) => {
+    const el = scrollerRef.current
+    const drag = dragRef.current
+    if (!el || !drag.active || drag.pointerId !== event.pointerId) return
+    const dx = event.clientX - drag.startX
+    if (Math.abs(dx) > 6) drag.moved = true
+    el.scrollLeft = drag.startScrollLeft - dx
+  }
+
+  const endDrag = (event: React.PointerEvent<HTMLDivElement>) => {
+    const el = scrollerRef.current
+    const drag = dragRef.current
+    if (!el || !drag.active || drag.pointerId !== event.pointerId) return
+    if (el.hasPointerCapture(event.pointerId)) {
+      el.releasePointerCapture(event.pointerId)
+    }
+    drag.active = false
+    window.setTimeout(() => {
+      drag.moved = false
+      if (el.matches(":hover")) {
+        pausedRef.current = true
+        setSpeed(HOVER_SPEED)
+      } else {
+        pausedRef.current = false
+        setSpeed(1)
+      }
+    }, 0)
+  }
+
   return (
     <>
       <div
         className="lab-marquee relative overflow-hidden border-y-4 border-[#BF3131] bg-[#FFFBF3] py-2"
-        onMouseEnter={() => setSpeed(HOVER_SPEED)}
-        onMouseLeave={() => setSpeed(1)}
+        onMouseEnter={() => {
+          pausedRef.current = true
+          setSpeed(HOVER_SPEED)
+        }}
+        onMouseLeave={() => {
+          dragRef.current.active = false
+          dragRef.current.moved = false
+          pausedRef.current = false
+          setSpeed(1)
+        }}
+        onFocusCapture={() => {
+          pausedRef.current = true
+          setSpeed(HOVER_SPEED)
+        }}
+        onBlurCapture={(event) => {
+          const next = event.relatedTarget as Node | null
+          if (!event.currentTarget.contains(next) && !dragRef.current.active) {
+            pausedRef.current = false
+            setSpeed(1)
+          }
+        }}
       >
         <div
           aria-hidden="true"
@@ -281,34 +398,56 @@ export function TestimonialMarquee({ items }: { items: TestimonialItem[] }) {
         {/* Wrapper diam: fade tipis kiri-kanan + ruang vertikal agar kartu tidak terpotong */}
         <div className="relative py-6 [--fade:20px] sm:[--fade:36px] [-webkit-mask-image:linear-gradient(to_right,transparent,#000_var(--fade),#000_calc(100%_-_var(--fade)),transparent)] [mask-image:linear-gradient(to_right,transparent,#000_var(--fade),#000_calc(100%_-_var(--fade)),transparent)]">
           <div
-            ref={trackRef}
-            className="lab-marquee-track relative flex w-max"
-            style={{
-              animationDuration: `${duration}s`,
-              animationPlayState: "running",
+            ref={scrollerRef}
+            className="relative overflow-x-auto overflow-y-hidden [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+            style={{ cursor: "grab", touchAction: "pan-x" }}
+            onPointerDown={onPointerDown}
+            onPointerMove={onPointerMove}
+            onPointerUp={endDrag}
+            onPointerCancel={endDrag}
+            onTouchStart={() => {
+              pausedRef.current = true
+            }}
+            onTouchEnd={() => {
+              window.setTimeout(() => {
+                if (!dragRef.current.active) pausedRef.current = false
+              }, 300)
             }}
           >
-            {[0, 1].map((group) => (
-              <div
-                key={group}
-                className="flex shrink-0 items-center"
-                aria-hidden={group === 1 ? true : undefined}
-              >
-                {loopItems.map((testimonial, index) => (
-                  <div
-                    key={`${group}-${testimonial.id}-${index}`}
-                    className="mx-2 flex"
-                  >
-                    <TestimonialCard
-                      testimonial={testimonial}
-                      index={index}
-                      duplicate={group === 1}
-                      onOpen={() => setSelected(index % items.length)}
-                    />
-                  </div>
-                ))}
-              </div>
-            ))}
+            <div
+              ref={trackRef}
+              className="lab-marquee-track relative flex w-max"
+              style={{
+                animationDuration: `${duration}s`,
+                animationPlayState: "running",
+                animationName: "none",
+              }}
+            >
+              {[0, 1].map((group) => (
+                <div
+                  key={group}
+                  className="flex shrink-0 items-center"
+                  aria-hidden={group === 1 ? true : undefined}
+                >
+                  {loopItems.map((testimonial, index) => (
+                    <div
+                      key={`${group}-${testimonial.id}-${index}`}
+                      className="mx-2 flex"
+                    >
+                      <TestimonialCard
+                        testimonial={testimonial}
+                        index={index}
+                        duplicate={group === 1}
+                        onOpen={() => {
+                          if (dragRef.current.moved) return
+                          setSelected(index % items.length)
+                        }}
+                      />
+                    </div>
+                  ))}
+                </div>
+              ))}
+            </div>
           </div>
         </div>
       </div>

@@ -134,6 +134,35 @@ export function CropModal({
           />
         </div>
 
+        <div className="flex items-center justify-center gap-2 border-t border-dashed border-[#BF3131]/25 px-4 pt-3 sm:justify-start sm:px-6">
+          <button
+            type="button"
+            onClick={() => cropperRef.current?.rotate(-90)}
+            className={`inline-flex min-h-10 items-center justify-center gap-2 rounded-[2px] border border-[#BF3131]/35 bg-[#FFFBF3]/70 px-3 py-2 text-sm font-semibold text-[#BF3131] transition hover:bg-[#FFFBF3] ${FOCUS_RING}`}
+            aria-label="Putar kiri 90 derajat"
+            title="Putar kiri"
+          >
+            <svg aria-hidden="true" viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M3 7v6h6" />
+              <path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13" />
+            </svg>
+            <span>Putar kiri</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => cropperRef.current?.rotate(90)}
+            className={`inline-flex min-h-10 items-center justify-center gap-2 rounded-[2px] border border-[#BF3131]/35 bg-[#FFFBF3]/70 px-3 py-2 text-sm font-semibold text-[#BF3131] transition hover:bg-[#FFFBF3] ${FOCUS_RING}`}
+            aria-label="Putar kanan 90 derajat"
+            title="Putar kanan"
+          >
+            <svg aria-hidden="true" viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M21 7v6h-6" />
+              <path d="M3 17a9 9 0 0 1 9-9 9 9 0 0 1 6 2.3l3 2.7" />
+            </svg>
+            <span>Putar kanan</span>
+          </button>
+        </div>
+
         <div className="flex flex-col-reverse gap-2 border-t border-dashed border-[#BF3131]/25 px-4 py-4 sm:flex-row sm:justify-end sm:px-6">
           <button
             type="button"

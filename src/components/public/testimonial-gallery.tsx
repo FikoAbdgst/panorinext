@@ -85,10 +85,6 @@ export function TestimonialGallery({ items }: { items: TestimonialItem[] }) {
               })}
             </div>
           ) : null}
-
-          <p className="text-[9px] font-semibold uppercase tracking-[0.18em] text-[#9A6B5E]">
-            Hover untuk lambat
-          </p>
         </div>
       </div>
 
