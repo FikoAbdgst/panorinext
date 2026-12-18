@@ -946,9 +946,9 @@ const GIF_HEIGHT = 360;
 const GIF_FLIP_STEPS = 3;
 
 /**
- * GIF flipbook: semua foto berframe diputar berurutan dalam 4 detik, tiap
- * foto datang lewat satu balikan halaman cepat, tanpa cover/penutup. Foto
- * pertama juga datang lewat balikan dari foto terakhir supaya loop mulus.
+ * GIF flipbook: semua foto berframe diputar berurutan, tiap foto datang lewat
+ * transisi pudar halus tanpa garis/sekat pemisah, tanpa cover/penutup. Foto
+ * pertama juga datang lewat transisi dari foto terakhir supaya loop mulus.
  */
 export async function createFlipbookGif({
   photos,
@@ -1021,30 +1021,20 @@ export async function createFlipbookGif({
 
       for (let step = 1; step <= GIF_FLIP_STEPS; step += 1) {
         const progress = step / GIF_FLIP_STEPS;
-        const visibleWidth = Math.max(0, GIF_WIDTH * (1 - progress));
 
+        ctx.save();
+        ctx.globalAlpha = 1;
         ctx.fillStyle = INK;
         ctx.fillRect(0, 0, GIF_WIDTH, GIF_HEIGHT);
         ctx.drawImage(next, 0, 0, GIF_WIDTH, GIF_HEIGHT);
 
-        if (visibleWidth > 0) {
-          ctx.save();
-          ctx.beginPath();
-          ctx.rect(0, 0, visibleWidth, GIF_HEIGHT);
-          ctx.clip();
+        if (progress < 1) {
+          /* Pudar halus antarfoto, tanpa potongan layar kiri/kanan yang
+           * membuat garis/sekat di tengah GIF. */
+          ctx.globalAlpha = 1 - progress;
           ctx.drawImage(previous, 0, 0, GIF_WIDTH, GIF_HEIGHT);
-          const shade = ctx.createLinearGradient(
-            0,
-            0,
-            Math.max(1, visibleWidth),
-            0,
-          );
-          shade.addColorStop(0, `rgba(0, 0, 0, ${0.32 * progress + 0.08})`);
-          shade.addColorStop(1, `rgba(0, 0, 0, ${0.12 * progress})`);
-          ctx.fillStyle = shade;
-          ctx.fillRect(0, 0, visibleWidth, GIF_HEIGHT);
-          ctx.restore();
         }
+        ctx.restore();
 
         gif.addFrame(frameCanvas, { delay: stepDelay, copy: true });
       }

@@ -41,7 +41,6 @@ import {
 import { composeFramedVideoBlob } from "@/lib/booth/framed-video"
 import { useSingleSession } from "@/lib/booth/single-session"
 import type { BoothFrameOption, BoothSticker } from "@/lib/booth/types"
-import { createZipBlob, type ZipEntry } from "@/lib/flipbook/zip"
 import type { BoothPoseReference } from "@/lib/pose-references/types"
 import { STORAGE_BUCKETS } from "@/lib/constants"
 import { composeStrip } from "@/lib/frames/compose-strip"
@@ -1624,12 +1623,12 @@ function BoothSession({
   }
 
   /**
-   * Satu tombol unduh berisi bundel ZIP: strip PNG, GIF (frame gratis),
-   * foto tanpa frame per slot, dan satu klip video MP4.
+   * Unduh semua hasil sebagai file terpisah (tanpa ZIP): strip PNG,
+   * GIF (frame gratis), foto tanpa frame per slot, dan satu klip video MP4.
    */
   async function downloadPhotoBundle() {
     if (isComposing) return
-    showToast("Menyiapkan bundel ZIP…", "info", 4000)
+    showToast("Menyiapkan file unduhan…", "info", 4000)
     setIsComposing(true)
     try {
       const base = await buildStripDataUrl(0.9)
@@ -1642,8 +1641,8 @@ function BoothSession({
       setBaseStripImage((current) => current ?? base)
       setPreviewImage(image)
 
-      const entries: ZipEntry[] = [
-        { name: "Panoricam-strip.png", data: dataUrlToBlob(image) },
+      const files: Array<{ name: string; blob: Blob }> = [
+        { name: "Panoricam-strip.png", blob: dataUrlToBlob(image) },
       ]
 
       if (frame.isFree) {
@@ -1656,7 +1655,7 @@ function BoothSession({
             gifBlobRef.current = gifBlob
             setHasGif(true)
           }
-          entries.push({ name: "Panoricam.gif", data: gifBlob })
+          files.push({ name: "Panoricam.gif", blob: gifBlob })
         } catch {
           /* GIF gagal dibuat; file lain tetap diunduh */
         } finally {
@@ -1669,9 +1668,9 @@ function BoothSession({
         try {
           const photoBlob = await buildSlotPhotoBlob(index)
           if (photoBlob) {
-            entries.push({
-              name: `foto-tanpa-frame/foto-${index + 1}.png`,
-              data: photoBlob,
+            files.push({
+              name: `Panoricam-foto-${index + 1}.png`,
+              blob: photoBlob,
             })
           }
         } catch {
@@ -1691,26 +1690,34 @@ function BoothSession({
         overlayUrl: frame.imageUrl,
       })
       if (framedVideoBlob) {
-        entries.push({
-          name: `klip-video/klip-1.mp4`,
-          data: framedVideoBlob,
+        files.push({
+          name: "Panoricam-klip-video.mp4",
+          blob: framedVideoBlob,
         })
       }
 
-      const zipBlob = await createZipBlob(entries)
-      const url = URL.createObjectURL(zipBlob)
-      triggerDownload(url, "Panoricam-photostrip.zip")
-      window.setTimeout(() => URL.revokeObjectURL(url), 2000)
+      for (let index = 0; index < files.length; index += 1) {
+        const file = files[index]
+        const url = URL.createObjectURL(file.blob)
+        triggerDownload(url, file.name)
+        window.setTimeout(() => URL.revokeObjectURL(url), 10000)
+        if (index < files.length - 1) {
+          await sleep(250)
+        }
+      }
+
       showToast(
-        "Bundel tersimpan: strip, GIF, foto tanpa frame, dan video frame.",
+        `Semua file tersimpan (${files.length} file): strip, ${
+          frame.isFree ? "GIF, " : ""
+        }foto tanpa frame, dan video frame.`,
         "success",
-        3500,
+        4000,
       )
       if (!hasShownTestimoniRef.current) {
         window.setTimeout(() => showTestimoniModal(), 1000)
       }
     } catch {
-      showToast("Gagal membuat bundel. Coba lagi.", "error")
+      showToast("Gagal menyiapkan semua file. Coba lagi.", "error")
     } finally {
       setIsComposing(false)
     }
@@ -3133,8 +3140,8 @@ function BoothSession({
               Strip kamu siap.
             </h2>
             <p className="mt-1 text-xs text-[#7A5A50]">
-              Satu file ZIP berisi strip PNG, {frame.isFree ? "GIF, " : ""}
-              foto tanpa frame, dan satu video frame (klip 3 detik per slot).
+              Strip PNG, {frame.isFree ? "GIF, " : ""}foto tanpa frame, dan
+              video frame (klip 3 detik per slot) diunduh sebagai file terpisah.
             </p>
 
             <div className="mt-4 flex justify-center">
@@ -3213,7 +3220,7 @@ function BoothSession({
                 className={`${BTN_PRIMARY} w-full`}
               >
                 <Icon name="download" />
-                {isComposing ? "Menyiapkan…" : "Unduh Semua (ZIP)"}
+                {isComposing ? "Menyiapkan…" : "Unduh Semua"}
               </button>
 
               <div className={`grid gap-2 ${frame.isFree ? "grid-cols-2" : ""}`}>
