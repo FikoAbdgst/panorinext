@@ -4756,3 +4756,126 @@ html[data-flipbook-capture="true"] #flipbook-studio {
     animation: nav-fade-in 240ms ease-out backwards;
   }
 }
+
+/* Demo flipbook di landing: lembar halaman yang dibalik 3D saat ganti foto. */
+.landing-fb-leaf {
+  transform-origin: left center;
+  transform-style: preserve-3d;
+  will-change: transform;
+  pointer-events: none;
+}
+
+.landing-fb-leaf--next {
+  animation: landing-fb-turn-next 460ms cubic-bezier(0.3, 0.7, 0.2, 1) both;
+}
+
+.landing-fb-leaf--prev {
+  animation: landing-fb-turn-prev 460ms cubic-bezier(0.3, 0.7, 0.2, 1) both;
+}
+
+.landing-fb-face {
+  -webkit-backface-visibility: hidden;
+  backface-visibility: hidden;
+}
+
+.landing-fb-face--back {
+  transform: rotateY(180deg);
+}
+
+@keyframes landing-fb-turn-next {
+  from {
+    transform: rotateY(0deg);
+  }
+
+  to {
+    transform: rotateY(-180deg);
+  }
+}
+
+@keyframes landing-fb-turn-prev {
+  from {
+    transform: rotateY(-180deg);
+  }
+
+  to {
+    transform: rotateY(0deg);
+  }
+}
+
+/* Gradasi bayangan pada lipatan halaman saat dibalik. */
+.landing-fb-fold {
+  background: linear-gradient(
+    to right,
+    rgba(42, 10, 10, 0.55) 0%,
+    rgba(42, 10, 10, 0.22) 16%,
+    rgba(42, 10, 10, 0) 44%,
+    rgba(255, 255, 255, 0.18) 74%,
+    rgba(42, 10, 10, 0.14) 100%
+  );
+  opacity: 0.16;
+}
+
+.landing-fb-fold--pulse {
+  animation: landing-fb-fold-pulse 460ms ease-in-out both;
+}
+
+@keyframes landing-fb-fold-pulse {
+  0% {
+    opacity: 0.14;
+  }
+
+  50% {
+    opacity: 0.58;
+  }
+
+  100% {
+    opacity: 0.18;
+  }
+}
+
+/* Bayangan lembar yang sedang terangkat pada halaman dasar. */
+.landing-fb-shade {
+  background: linear-gradient(
+    to right,
+    rgba(42, 10, 10, 0.5) 0%,
+    rgba(42, 10, 10, 0.18) 22%,
+    rgba(42, 10, 10, 0) 58%
+  );
+  opacity: 0;
+}
+
+/* Sudut kanan bawah yang terlipat, siap ditarik. */
+.landing-fb-curl {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  z-index: 30;
+  width: 26px;
+  height: 26px;
+  pointer-events: none;
+  background: linear-gradient(135deg, #e3d2bc 0%, #fffbf3 48%, #cdb79d 100%);
+  clip-path: polygon(100% 0, 0 100%, 100% 100%);
+  filter: drop-shadow(-2px -2px 3px rgba(42, 10, 10, 0.35));
+  transition:
+    width 260ms cubic-bezier(0.2, 0.8, 0.2, 1),
+    height 260ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.landing-fb-book:hover .landing-fb-curl,
+.landing-fb-book:focus-visible .landing-fb-curl,
+.landing-fb-book:active .landing-fb-curl {
+  width: 40px;
+  height: 40px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .landing-fb-leaf--next,
+  .landing-fb-leaf--prev,
+  .landing-fb-fold--pulse {
+    animation-duration: 1ms !important;
+  }
+
+  .landing-fb-curl {
+    transition: none;
+  }
+}
