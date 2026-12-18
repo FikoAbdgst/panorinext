@@ -51,7 +51,6 @@ export function PackForm({
   const [durationDays, setDurationDays] = useState(
     String(pack?.duration_days ?? 1),
   );
-  const [sortOrder, setSortOrder] = useState(String(pack?.sort_order ?? 0));
   const [isActive, setIsActive] = useState(pack?.is_active ?? true);
   const [selectedIds, setSelectedIds] = useState<number[]>(
     pack?.frames.map((frame) => frame.id) ?? [],
@@ -173,18 +172,7 @@ export function PackForm({
           </span>
         </label>
 
-        <label className="flex flex-col gap-1 text-sm">
-          <span className="font-medium text-neutral-700">Urutan Tampil</span>
-          <input
-            name="sort_order"
-            type="number"
-            value={sortOrder}
-            onChange={(event) => setSortOrder(event.target.value)}
-            className="rounded-lg border border-neutral-300 px-3 py-2"
-          />
-        </label>
-
-        <label className="flex items-center gap-3 self-end rounded-lg border border-neutral-200 px-3 py-2 text-sm">
+        <label className="flex items-center gap-3 rounded-lg border border-neutral-200 px-3 py-2 text-sm">
           <input
             name="is_active"
             type="checkbox"

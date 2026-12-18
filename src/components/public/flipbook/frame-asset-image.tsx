@@ -1,43 +1,75 @@
-import Image from "next/image";
+"use client"
+
+/* eslint-disable @next/next/no-img-element */
+
+import { useState } from "react";
 
 import type { FlipbookAsset } from "@/lib/flipbook/types";
 
+/** Lebar varian kecil untuk lembar tambahan animasi hover thumbnail. */
+const THUMBNAIL_WIDTH = 640;
+
 /**
- * Overlay frame flipbook lewat optimizer Next.
+ * URL varian kecil overlay frame lewat optimizer Next.
  *
- * PNG sumber bisa 2880 x 1620 dan lebih dari 2 MB. Optimizer menyajikan
- * WebP kecil sesuai ukuran tampil, jadi thumbnail pemilih frame tidak
- * mengunduh aset penuh satu per satu.
+ * Dipakai hanya untuk halaman tambahan animasi hover, bukan untuk cover kartu:
+ * PNG overlay 4K (6–7 MB) tidak perlu diunduh utuh ke browser untuk lembar
+ * sekecil kartu. Quality 75 sesuai nilai `images.qualities` bawaan Next 16.
+ */
+export function frameThumbnailUrl(imageUrl: string): string {
+  return `/_next/image?url=${encodeURIComponent(imageUrl)}&w=${THUMBNAIL_WIDTH}&q=75`;
+}
+
+export type FrameAssetImageVariant = "raw" | "thumb";
+
+/**
+ * Overlay frame flipbook.
  *
- * `eager` dipakai untuk lapisan yang sudah dipasang sebelum dibutuhkan
- * (mis. halaman flipbook mini di thumbnail). Tanpa itu browser menunda
- * pengunduhan sampai lapisan terlihat, dan animasi hover sempat menampilkan
- * lembar kosong.
+ * Cover memakai `variant="raw"` (URL asli Supabase). PNG overlay bisa 4K dan
+ * 6–7 MB; optimizer Next punya timeout upstream 7 detik yang bisa berujung 504
+ * bila beberapa file besar diminta bersamaan, sehingga cover bisa tampil
+ * kosong. URL asli juga dipakai untuk preload kamera dan komposisi kanvas,
+ * jadi browser cukup menyimpan satu salinan di cache.
+ *
+ * `variant="thumb"` memakai optimizer berukuran kecil untuk lembar tambahan
+ * saat hover, dengan fallback ke URL asli bila optimizer gagal.
  */
 export function FrameAssetImage({
   asset,
-  sizes,
   className,
-  quality = 72,
   eager = false,
+  variant = "raw",
+  onLoad,
+  onError,
 }: {
   asset: FlipbookAsset;
-  /** Petunjuk lebar tampil untuk memilih varian yang tepat. */
-  sizes: string;
   className?: string;
-  quality?: number;
   eager?: boolean;
+  variant?: FrameAssetImageVariant;
+  onLoad?: () => void;
+  onError?: () => void;
 }) {
+  const [thumbFailed, setThumbFailed] = useState(false);
+  const useThumb = variant === "thumb" && !thumbFailed;
+  const src = useThumb ? frameThumbnailUrl(asset.imageUrl) : asset.imageUrl;
+
   return (
-    <Image
-      src={asset.imageUrl}
+    <img
+      key={src}
+      src={src}
       alt=""
-      fill
-      sizes={sizes}
-      quality={quality}
-      loading={eager ? "eager" : "lazy"}
       draggable={false}
-      className={className}
+      loading={eager ? "eager" : "lazy"}
+      decoding="async"
+      onLoad={onLoad}
+      onError={() => {
+        if (useThumb) {
+          setThumbFailed(true);
+          return;
+        }
+        onError?.();
+      }}
+      className={`absolute inset-0 h-full w-full ${className ?? ""}`}
     />
   );
 }

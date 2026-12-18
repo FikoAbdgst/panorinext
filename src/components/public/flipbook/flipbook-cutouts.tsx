@@ -16,6 +16,10 @@ const OUTLINE_PX = 1.4
  * putus-putus supaya jelas bahwa bagian itu akan dilubangi saat dicetak.
  * Ekspor PNG tetap memakai bentuk yang sama dan benar-benar transparan.
  *
+ * Untuk pratinjau/hasil, set `showGuides={false}`: hanya foto yang tampil
+ * melalui bentuk cutout, tanpa arsir dan tepi putus-putus yang membuat foto
+ * terlihat seperti kotak terpotong. Panduan tetap dipakai saat mengedit cover.
+ *
  * Pola arsir dihitung dari lebar tampil elemen ini, bukan dari ukuran PNG
  * asli. PNG cover bisa 2880 px, jadi pola berukuran tetap dalam koordinat PNG
  * (seperti sebelumnya) menyusut jadi garis di bawah 1 piksel saat thumbnail
@@ -26,17 +30,24 @@ export function FlipbookCutouts({
   asset,
   photo = null,
   className = "",
+  showGuides = true,
 }: {
   asset: FlipbookAsset;
   /**
    * Foto halaman 1 yang digambar khusus di dalam area bolong. Sebagian PNG
    * cover punya lubang yang masih berwarna krem (belum benar-benar transparan
-   * di dalam berkasnya), jadi foto itu dilukis di atasnya dan tetap terlihat
-   * samar di bawah arsir. Bila `null`, foto yang sudah ada di belakang cover
+   * di dalam berkasnya), jadi foto itu dilukis di atasnya agar terlihat bersih
+   * melalui bentuk cutout. Bila `null`, foto yang sudah ada di belakang cover
    * yang tampil (cover datar hasil edit memang sudah transparan).
    */
   photo?: string | null;
   className?: string;
+  /**
+   * Tampilkan garis arsir dan tepi putus-putus penanda area bolong. Matikan
+   * pada pratinjau/hasil supaya foto terlihat bersih tanpa kotak "terpotong";
+   * panduan hanya diperlukan saat mengedit cover.
+   */
+  showGuides?: boolean;
 }) {
   const boxRef = useRef<HTMLDivElement | null>(null)
   const [boxWidth, setBoxWidth] = useState(0)
@@ -64,6 +75,9 @@ export function FlipbookCutouts({
   if (asset.cutouts.length === 0 || asset.width <= 0 || asset.height <= 0) {
     return null
   }
+  if (!showGuides && !photo) {
+    return null
+  }
 
   const hatchId = `flipbook-cutout-hatch-${asset.id}-${instanceId}`
   const clipId = `flipbook-cutout-clip-${asset.id}-${instanceId}`
@@ -85,25 +99,27 @@ export function FlipbookCutouts({
         className="h-full w-full"
       >
         <defs>
-          <pattern
-            id={hatchId}
-            width={step}
-            height={step}
-            patternUnits="userSpaceOnUse"
-            patternTransform="rotate(45)"
-          >
-            {/* Setengah transparan: foto di belakang tetap terlihat, tapi
-             * areanya cukup berbeda dari overlay di sekitarnya. */}
-            <rect width={step} height={step} fill="rgba(254, 243, 226, 0.46)" />
-            <line
-              x1="0"
-              y1="0"
-              x2="0"
-              y2={step}
-              stroke="rgba(191, 49, 49, 0.28)"
-              strokeWidth={step * 0.32}
-            />
-          </pattern>
+          {showGuides ? (
+            <pattern
+              id={hatchId}
+              width={step}
+              height={step}
+              patternUnits="userSpaceOnUse"
+              patternTransform="rotate(45)"
+            >
+              {/* Setengah transparan: foto di belakang tetap terlihat, tapi
+               * areanya cukup berbeda dari overlay di sekitarnya. */}
+              <rect width={step} height={step} fill="rgba(254, 243, 226, 0.46)" />
+              <line
+                x1="0"
+                y1="0"
+                x2="0"
+                y2={step}
+                stroke="rgba(191, 49, 49, 0.28)"
+                strokeWidth={step * 0.32}
+              />
+            </pattern>
+          ) : null}
           <clipPath id={clipId}>
             {asset.cutouts.map((cutout, index) => (
               <path
@@ -124,17 +140,19 @@ export function FlipbookCutouts({
             clipPath={`url(#${clipId})`}
           />
         ) : null}
-        {asset.cutouts.map((cutout, index) => (
-          <path
-            key={`${asset.id}-cutout-${index}`}
-            d={cutoutPathData(cutout)}
-            fill={`url(#${hatchId})`}
-            stroke="rgba(191, 49, 49, 0.6)"
-            strokeWidth={strokeWidth}
-            strokeDasharray={`${strokeWidth * 2.5} ${strokeWidth * 1.8}`}
-            strokeLinejoin="round"
-          />
-        ))}
+        {showGuides
+          ? asset.cutouts.map((cutout, index) => (
+              <path
+                key={`${asset.id}-cutout-${index}`}
+                d={cutoutPathData(cutout)}
+                fill={`url(#${hatchId})`}
+                stroke="rgba(191, 49, 49, 0.6)"
+                strokeWidth={strokeWidth}
+                strokeDasharray={`${strokeWidth * 2.5} ${strokeWidth * 1.8}`}
+                strokeLinejoin="round"
+              />
+            ))
+          : null}
       </svg>
     </div>
   )

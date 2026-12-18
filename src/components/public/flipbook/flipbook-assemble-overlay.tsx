@@ -18,16 +18,19 @@ const PREVIEW_PAGE_COUNT = 4
 export function FlipbookAssembleOverlay({
   coverImage,
   photos,
+  previewPhotos = null,
   frame,
   pageCount,
 }: {
   coverImage: string | null
   photos: string[]
+  /** Halaman datar (foto + frame sudah menyatu) agar tidak telat tampil. */
+  previewPhotos?: string[] | null
   frame: FlipbookFrame | null
   pageCount: number
 }) {
-  const previewPhotos = photos.slice(0, PREVIEW_PAGE_COUNT)
-  const totalPreview = Math.max(previewPhotos.length, 1)
+  const previewPages = photos.slice(0, PREVIEW_PAGE_COUNT)
+  const totalPreview = Math.max(previewPages.length, 1)
 
   return (
     <div
@@ -38,8 +41,9 @@ export function FlipbookAssembleOverlay({
       <div className="flipbook-assemble-book" aria-hidden="true">
         <span className="flipbook-assemble-shadow" />
 
-        {previewPhotos.map((photo, order) => {
+        {previewPages.map((photo, order) => {
           const asset = pageAssetAt(frame?.pages ?? [], order)
+          const flatPreview = previewPhotos?.[order] ?? null
           const depth = totalPreview - order
           return (
             <div
@@ -58,7 +62,15 @@ export function FlipbookAssembleOverlay({
                 } as CSSProperties
               }
             >
-              {asset ? (
+              {flatPreview ? (
+                <img
+                  key={flatPreview}
+                  src={flatPreview}
+                  alt=""
+                  draggable={false}
+                  className="h-full w-full object-cover"
+                />
+              ) : asset ? (
                 <FramedPhoto photo={photo} asset={asset} />
               ) : (
                 <img key={photo} src={photo} alt="" draggable={false} />
@@ -71,7 +83,7 @@ export function FlipbookAssembleOverlay({
           className="flipbook-assemble-cover"
           style={{
             zIndex: 20,
-            animationDelay: `${previewPhotos.length * 95 + 120}ms`,
+            animationDelay: `${previewPages.length * 95 + 120}ms`,
           }}
         >
           {coverImage ? (

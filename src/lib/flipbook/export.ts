@@ -2,6 +2,7 @@ import {
   FLIPBOOK_OVERLAY_PAGE_COUNT,
   FLIPBOOK_PLAYBACK_INTERVAL_MS,
 } from "@/lib/constants";
+import { FLIPBOOK_BINDING_MARGIN } from "@/lib/flipbook/constants";
 import { getCoverSourceRect } from "@/lib/frames/geometry";
 import { getSlotRotation } from "@/lib/frames/rotation";
 import type { FrameSlot } from "@/lib/frames/types";
@@ -18,6 +19,16 @@ import { createZipBlob, type ZipEntry } from "@/lib/flipbook/zip";
 export const FLIPBOOK_PAGE_WIDTH = 1200;
 export const FLIPBOOK_PAGE_HEIGHT = 675;
 export const FLIPBOOK_PAGE_ASPECT = FLIPBOOK_PAGE_WIDTH / FLIPBOOK_PAGE_HEIGHT;
+
+/** Area isi halaman foto di kanan pita lem kiri. */
+function pagePhotoBox(width = FLIPBOOK_PAGE_WIDTH, height = FLIPBOOK_PAGE_HEIGHT) {
+  return {
+    x: FLIPBOOK_BINDING_MARGIN,
+    y: 0,
+    w: width - FLIPBOOK_BINDING_MARGIN,
+    h: height,
+  };
+}
 
 const FONT_STACK = '"Poppins", "Segoe UI", system-ui, sans-serif';
 const PAPER = "#FFFBF3";
@@ -276,6 +287,59 @@ function drawFramedPhoto(
   ctx.restore();
 }
 
+/**
+ * Meratakan foto + overlay halaman menjadi satu gambar kanvas, mengikuti
+ * alur `composeStrip` pada photostrip. Hasilnya berupa gambar tunggal yang
+ * sudah berframe, jadi viewer/pratinjau tidak perlu menumpuk dan mengganti
+ * elemen overlay saat halaman berganti cepat (sumber frame telat tampil).
+ */
+export async function composeFramedPhotos(
+  photos: string[],
+  frame: FlipbookFrame | null = null,
+): Promise<string[]> {
+  if (photos.length === 0) {
+    return [];
+  }
+
+  const [images, pageAssets] = await Promise.all([
+    Promise.all(photos.map((photo) => loadImageElement(photo))),
+    frame
+      ? Promise.all(frame.pages.map((asset) => loadAsset(asset)))
+      : Promise.resolve<Array<LoadedAsset | null>>([]),
+  ]);
+
+  return images.map((image, index) => {
+    const asset = pageAssetAt(pageAssets, index);
+    const canvas = createCanvas(FLIPBOOK_PAGE_WIDTH, FLIPBOOK_PAGE_HEIGHT);
+    const ctx = getContext(canvas);
+    ctx.fillStyle = PAPER;
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    const box = pagePhotoBox();
+
+    if (asset) {
+      drawFramedPhoto(ctx, image, asset, box);
+    } else {
+      /* Tanpa overlay: foto tetap utuh (contain) di kanan pita lem kiri. */
+      const imageWidth = image.naturalWidth || image.width;
+      const imageHeight = image.naturalHeight || image.height;
+      if (imageWidth > 0 && imageHeight > 0) {
+        const scale = Math.min(box.w / imageWidth, box.h / imageHeight);
+        const drawWidth = imageWidth * scale;
+        const drawHeight = imageHeight * scale;
+        drawCoverImage(
+          ctx,
+          image,
+          box.x + (box.w - drawWidth) / 2,
+          box.y + (box.h - drawHeight) / 2,
+          drawWidth,
+          drawHeight,
+        );
+      }
+    }
+    return canvas.toDataURL("image/jpeg", 0.92);
+  });
+}
+
 function drawPaperTexture(
   ctx: CanvasRenderingContext2D,
   width: number,
@@ -363,12 +427,7 @@ function drawPhotoPage(
   if (frame) {
     ctx.fillStyle = PAPER;
     ctx.fillRect(0, 0, width, height);
-    drawFramedPhoto(ctx, image, frame, {
-      x: 0,
-      y: 0,
-      w: width,
-      h: height,
-    });
+    drawFramedPhoto(ctx, image, frame, pagePhotoBox(width, height));
     return;
   }
 
@@ -720,7 +779,7 @@ export async function createPhotoPagePng(
 }
 
 /**
- * Merender seluruh halaman foto flipbook lalu mengemasnya menjadi satu ZIP.
+ * Merender cover + seluruh halaman foto flipbook lalu mengemasnya menjadi satu ZIP.
  * Dipakai tombol "Unduh semua foto" di akhir sesi.
  */
 export async function createPhotoPagesZip(
@@ -728,13 +787,22 @@ export async function createPhotoPagesZip(
   meta: FlipbookMeta,
   frame: FlipbookFrame | null = null,
   onProgress?: (progress: number, label: string) => void,
+  editedCover: string | null = null,
 ): Promise<Blob> {
   const folder = `panoricam-flipbook-${flipbookStamp()}`;
   const entries: ZipEntry[] = [];
+  const totalSteps = Math.max(photos.length + 1, 1);
+
+  onProgress?.(2, "Merender cover...");
+  const coverBlob = await createCoverPng(photos, meta, frame, editedCover);
+  entries.push({
+    name: `${folder}/cover.png`,
+    data: coverBlob,
+  });
 
   for (let index = 0; index < photos.length; index += 1) {
     onProgress?.(
-      Math.round((index / Math.max(photos.length, 1)) * 92),
+      Math.round(((index + 1) / totalSteps) * 92),
       `Merender foto ${index + 1} dari ${photos.length}...`,
     );
     const blob = await createPhotoPagePng(photos, meta, index, frame);

@@ -3784,54 +3784,305 @@ html[data-flipbook-capture="true"] #flipbook-studio {
   scroll-margin-top: 0;
 }
 
-/* Flipbook 3D ------------------------------------------------------------ */
+/* Flipbook 3D ------------------------------------------------------------
+   Prinsip: SELURUH efek 3D dibatasi di dalam .flipbook-book (area halaman).
+   Tidak ada transform/animasi pada container luar/modal "Siap diputar". */
 
+.page-flipbook .flipbook-showcase {
+  background:
+    radial-gradient(
+      88% 78% at 40% 32%,
+      rgba(255, 252, 246, 0.96) 0%,
+      rgba(251, 239, 222, 0.86) 46%,
+      rgba(233, 211, 183, 0.84) 100%
+    ),
+    #f2e3ce;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.75),
+    inset 0 -34px 54px -36px rgba(90, 40, 20, 0.3);
+}
+
+/* Perspektif untuk kemiringan buku; putaran lembar punya perspektif sendiri
+   yang lebih dekat di .flipbook-flip-clip. */
 .page-flipbook .flipbook-stage {
-  perspective: 1700px;
+  perspective: 1400px;
   perspective-origin: 50% 46%;
 }
 
-/* Buku sengaja tidak memakai preserve-3d. Dengan susunan 3D, lembaran yang
- * dibalik ikut diurutkan menurut kedalaman dan bisa tenggelam di belakang
- * halaman dasar. Di sini urutan cat ditentukan oleh z-index, jadi lembaran
- * yang diangkat selalu berada di depan. */
+/* Buku rebah sedikit miring, sisi bawah-kanan lebih dekat ke mata. */
 .page-flipbook .flipbook-book {
-  isolation: isolate;
+  transform-style: preserve-3d;
+  transform: rotateX(2.4deg) rotateY(-3deg) translateZ(0);
+  /* 0 = belum ada lembar dibalik, 1 = semua lembar sudah dibalik. Dipakai
+   * untuk menipiskan tumpukan kertas di kanan saat buku dibaca. */
+  --read-progress: 0;
+}
+
+/* Bayangan kontak: buku benar-benar duduk di permukaan, bukan melayang. */
+.page-flipbook .flipbook-contact-shadow {
+  position: absolute;
+  inset: 8% -9% -17% -3%;
+  z-index: -1;
+  pointer-events: none;
+  border-radius: 50%;
+  background: radial-gradient(
+    58% 62% at 52% 58%,
+    rgba(42, 10, 10, 0.4) 0%,
+    rgba(42, 10, 10, 0.18) 48%,
+    rgba(42, 10, 10, 0) 78%
+  );
+  filter: blur(16px);
+}
+
+/* Papan cover: sedikit lebih besar dari blok halaman, jadi tepinya terlihat
+ * di kanan & bawah seperti buku cetak sungguhan. */
+.page-flipbook .flipbook-cover-board {
+  position: absolute;
+  inset: -4px -6px -8px -9px;
+  z-index: 0;
+  pointer-events: none;
+  border-radius: 8px 5px 6px 9px;
+  background: linear-gradient(
+    180deg,
+    rgba(255, 236, 214, 0.18) 0%,
+    rgba(255, 236, 214, 0) 12%,
+    rgba(0, 0, 0, 0) 58%,
+    rgba(0, 0, 0, 0.34) 100%
+  ),
+    linear-gradient(
+      90deg,
+      #480e0e 0%,
+      #6a1616 5%,
+      #8a2323 16%,
+      #7d1e1e 52%,
+      #671515 86%,
+      #440c0c 100%
+    );
+  box-shadow:
+    inset 0 1px 0 rgba(255, 236, 214, 0.26),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.36),
+    0 18px 26px -22px rgba(42, 10, 10, 0.8),
+    0 2px 0 -1px rgba(68, 12, 12, 0.8);
+}
+/* Anyaman halus kain penutup buku, supaya bidangnya tidak terasa datar. */
+.page-flipbook .flipbook-cover-board::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background:
+    repeating-linear-gradient(
+      0deg,
+      rgba(255, 240, 225, 0.045) 0 1px,
+      transparent 1px 3px
+    ),
+    repeating-linear-gradient(
+      90deg,
+      rgba(0, 0, 0, 0.07) 0 1px,
+      transparent 1px 3px
+    );
+  opacity: 0.8;
+}
+
+/* Blok kertas: tumpukan lembar yang terlihat di kanan & bawah halaman aktif.
+ * Lebih tipis dan berbayang lembut supaya tidak terlihat seperti garis tepi.
+ * Ketebalannya menyusut mengikuti --read-progress, seperti buku yang dibaca. */
+.page-flipbook .flipbook-page-block {
+  position: absolute;
+  inset: 0 -6px -7px 0;
+  z-index: 0;
+  pointer-events: none;
+}
+.page-flipbook .flipbook-page-block::before,
+.page-flipbook .flipbook-page-block::after {
+  content: "";
+  position: absolute;
+  transition: transform 520ms cubic-bezier(0.3, 0.7, 0.3, 1);
+}
+.page-flipbook .flipbook-page-block::before {
+  top: 1px;
+  right: 0;
+  bottom: 0;
+  width: 6px;
+  border-radius: 0 2px 3px 0;
+  background:
+    linear-gradient(
+      180deg,
+      rgba(42, 10, 10, 0.1) 0%,
+      rgba(42, 10, 10, 0) 12%,
+      rgba(42, 10, 10, 0.16) 100%
+    ),
+    repeating-linear-gradient(
+      180deg,
+      #fdf8ee 0px,
+      #fdf8ee 1.5px,
+      #e8dbc7 1.5px,
+      #e8dbc7 2.5px
+    );
+  box-shadow: 1px 0 3px rgba(42, 10, 10, 0.11);
+  transform-origin: 100% 50%;
+  transform: scaleX(calc(0.36 + 0.64 * (1 - var(--read-progress, 0))));
+}
+.page-flipbook .flipbook-page-block::after {
+  left: 1px;
+  right: 6px;
+  bottom: 0;
+  height: 7px;
+  border-radius: 0 0 2px 3px;
+  background:
+    linear-gradient(
+      90deg,
+      rgba(42, 10, 10, 0.13) 0%,
+      rgba(42, 10, 10, 0) 12%,
+      rgba(42, 10, 10, 0.09) 100%
+    ),
+    repeating-linear-gradient(
+      90deg,
+      #fdf8ee 0px,
+      #fdf8ee 1.5px,
+      #e8dbc7 1.5px,
+      #e8dbc7 2.5px
+    );
+  box-shadow: 0 1px 3px rgba(42, 10, 10, 0.11);
+  transform-origin: 50% 100%;
+  transform: scaleY(calc(0.36 + 0.64 * (1 - var(--read-progress, 0))));
+}
+
+/* Punggung buku: jilid kiri tempat lembar berputar. */
+.page-flipbook .flipbook-spine {
+  position: absolute;
+  top: -4px;
+  bottom: -8px;
+  left: -9px;
+  width: 14px;
+  z-index: 4;
+  pointer-events: none;
+  border-radius: 8px 0 0 8px;
+  background: linear-gradient(
+    90deg,
+    #3d0b0b 0%,
+    #5b1313 22%,
+    #7b1e1e 48%,
+    #651616 74%,
+    #3b0a0a 100%
+  );
+  box-shadow:
+    inset 0 1px 0 rgba(255, 236, 214, 0.26),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.42),
+    inset -6px 0 8px -6px rgba(0, 0, 0, 0.65),
+    4px 0 10px -6px rgba(42, 10, 10, 0.4);
+}
+.page-flipbook .flipbook-spine::after {
+  content: "";
+  position: absolute;
+  inset: 4px 3px 4px 4px;
+  border-radius: 5px 0 0 5px;
+  background: linear-gradient(
+    90deg,
+    rgba(255, 236, 214, 0.14) 0%,
+    rgba(255, 236, 214, 0.03) 40%,
+    rgba(0, 0, 0, 0.24) 100%
+  );
 }
 
 .page-flipbook .flipbook-page-window {
   z-index: 1;
+  background: #fffbf3;
+  border-radius: 3px 4px 4px 3px;
+  box-shadow:
+    inset 0 0 0 1px rgba(42, 10, 10, 0.12),
+    inset 0 1px 0 rgba(255, 255, 255, 0.45),
+    5px 9px 20px -16px rgba(42, 10, 10, 0.42);
 }
 
-/* Perspektif hanya dipasang di pembungkus lembaran yang dibalik, sehingga
- * halaman dasar tetap datar dan tidak ikut terpelintir. */
+/* Perspektif HANYA di clip lembar yang dibalik: halaman dasar tetap datar.
+   Perspective dekat (900px) + origin di jilid kiri = putaran 3D yang terbaca. */
 .page-flipbook .flipbook-flip-clip {
-  perspective: 1700px;
-  perspective-origin: 50% 46%;
+  perspective: 900px;
+  perspective-origin: 8% 50%;
 }
 
-/* Bayangan tipis di lipatan kiri supaya buku terasa berjilid. */
+/* Jilid kiri + bayangan dalam: identitas buku/flipbook. */
 .page-flipbook .flipbook-gutter {
   position: absolute;
   inset: 0;
   z-index: 5;
   pointer-events: none;
-  box-shadow: inset 0 0 20px rgba(42, 10, 10, 0.09);
+  box-shadow: inset 0 0 24px rgba(42, 10, 10, 0.07);
   background:
     linear-gradient(
       90deg,
-      rgba(42, 10, 10, 0.24) 0%,
-      rgba(42, 10, 10, 0.07) 2.5%,
-      rgba(42, 10, 10, 0) 7%
+      rgba(42, 10, 10, 0.34) 0%,
+      rgba(42, 10, 10, 0.12) 2%,
+      rgba(255, 251, 243, 0.22) 3%,
+      rgba(42, 10, 10, 0.04) 4.8%,
+      rgba(42, 10, 10, 0) 9%
     ),
-    linear-gradient(
-      0deg,
-      rgba(42, 10, 10, 0.12) 0%,
-      rgba(42, 10, 10, 0) 5%
-    );
+    linear-gradient(0deg, rgba(42, 10, 10, 0.08) 0%, rgba(42, 10, 10, 0) 6%);
 }
 
-/* Bayangan halaman yang sedang diangkat, jatuh ke halaman di bawahnya. */
+/* Keriting pojok kanan-bawah: affordance "halaman bisa dibalik". */
+.page-flipbook .flipbook-page-curl {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 46px;
+  height: 46px;
+  z-index: 6;
+  pointer-events: none;
+  background: linear-gradient(
+    225deg,
+    rgba(255, 251, 243, 0) 42%,
+    #f4ebdc 46%,
+    #fbf6ec 50%,
+    #e3d5bf 54%,
+    rgba(42, 10, 10, 0.1) 57%,
+    transparent 59%
+  );
+  box-shadow: -4px -4px 10px rgba(42, 10, 10, 0.1);
+  border-top-left-radius: 2px;
+  border-bottom-right-radius: 4px;
+  transform-origin: 100% 100%;
+  transition: transform 220ms ease-out;
+}
+.page-flipbook .flipbook-stage:hover .flipbook-page-curl {
+  transform: scale(1.06);
+}
+
+/* Bayangan di atas halaman bawah (di dalam page-window) saat lembar terangkat. */
+.page-flipbook .flipbook-under-shadow {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  pointer-events: none;
+  opacity: 0;
+}
+.page-flipbook .flipbook-under-shadow--next {
+  background:
+    linear-gradient(270deg, rgba(42, 10, 10, 0.28) 0%, rgba(42, 10, 10, 0.08) 22%, transparent 55%),
+    radial-gradient(90% 120% at 100% 50%, rgba(42, 10, 10, 0.2) 0%, transparent 60%);
+  animation: flipbook-under-next var(--flip-ms, 560ms) ease-in-out both;
+}
+.page-flipbook .flipbook-under-shadow--prev {
+  background:
+    linear-gradient(90deg, rgba(42, 10, 10, 0.28) 0%, rgba(42, 10, 10, 0.08) 22%, transparent 55%),
+    radial-gradient(90% 120% at 0% 50%, rgba(42, 10, 10, 0.2) 0%, transparent 60%);
+  animation: flipbook-under-prev var(--flip-ms, 560ms) ease-in-out both;
+}
+@keyframes flipbook-under-next {
+  0% { opacity: 0; }
+  20% { opacity: 1; }
+  55% { opacity: 0.6; }
+  100% { opacity: 0; }
+}
+@keyframes flipbook-under-prev {
+  0% { opacity: 0; }
+  20% { opacity: 1; }
+  55% { opacity: 0.6; }
+  100% { opacity: 0; }
+}
+
+/* Bayangan halaman terangkat jatuh ke halaman bawah (layer luar, sinkron). */
 .page-flipbook .flipbook-cast-shadow {
   position: absolute;
   inset: 0;
@@ -3839,110 +4090,256 @@ html[data-flipbook-capture="true"] #flipbook-studio {
   pointer-events: none;
   border-radius: 3px;
   opacity: 0;
-  /* Bayangan mengikuti sisi kanan lembaran yang terangkat, karena area yang
-   * terbuka ada di sisi itu. */
-  background: linear-gradient(
-    270deg,
-    rgba(42, 10, 10, 0.42) 0%,
-    rgba(42, 10, 10, 0.14) 24%,
-    rgba(42, 10, 10, 0) 58%
-  );
-  animation: flipbook-cast-shadow var(--flip-ms, 430ms) ease-out both;
 }
-
-@keyframes flipbook-cast-shadow {
-  0% {
-    opacity: 0;
-  }
-
-  22% {
-    opacity: 0.46;
-  }
-
-  70% {
-    opacity: 0.28;
-  }
-
-  100% {
-    opacity: 0;
-  }
+.page-flipbook .flipbook-cast-shadow--next {
+  background: linear-gradient(270deg, rgba(42, 10, 10, 0.18) 0%, transparent 45%);
+  animation: flipbook-cast-next var(--flip-ms, 560ms) ease-in-out both;
+}
+.page-flipbook .flipbook-cast-shadow--prev {
+  background: linear-gradient(90deg, rgba(42, 10, 10, 0.18) 0%, transparent 45%);
+  animation: flipbook-cast-prev var(--flip-ms, 560ms) ease-in-out both;
+}
+@keyframes flipbook-cast-next {
+  0% { opacity: 0; }
+  20% { opacity: 0.9; }
+  60% { opacity: 0.4; }
+  100% { opacity: 0; }
+}
+@keyframes flipbook-cast-prev {
+  0% { opacity: 0; }
+  20% { opacity: 0.9; }
+  60% { opacity: 0.4; }
+  100% { opacity: 0; }
 }
 
 .page-flipbook .flipbook-leaf {
   position: absolute;
   inset: 0;
-  background: #fffbf3;
+  background: #e8dcc8;
   transform-origin: left center;
+  transform-style: preserve-3d;
   -webkit-backface-visibility: hidden;
   backface-visibility: hidden;
-  will-change: transform;
+  will-change: transform, filter;
 }
 
-/* Kilau dan gelap di permukaan kertas saat halaman terangkat. Sisi jilid
- * menggelap, sisi depan memantulkan cahaya supaya lembaran terlihat di atas
- * halaman berikutnya, bukan tenggelam ke belakang. */
+/* Tebal kertas di tepi luar lembar: saat berputar, sisi ini menangkap cahaya
+ * sehingga lembar terbaca sebagai kertas, bukan bidang datar. */
+.page-flipbook .flipbook-leaf::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 2px;
+  z-index: 3;
+  pointer-events: none;
+  background: linear-gradient(
+    180deg,
+    #fffdf8 0%,
+    #e6d8c1 48%,
+    #fffdf8 100%
+  );
+  opacity: 0.92;
+}
+
+.page-flipbook .flipbook-leaf-face {
+  background: #fffbf3;
+  -webkit-backface-visibility: hidden;
+  backface-visibility: hidden;
+}
+/* Depan = halaman yang dibalik pergi. */
+.page-flipbook .flipbook-leaf-face--front {
+  transform: rotateY(0deg);
+}
+/* Belakang = sisi kertas kosong; dipra-putar agar terbaca saat leaf melewati 90deg. */
+.page-flipbook .flipbook-leaf-face--back {
+  transform: rotateY(180deg);
+  background: #f8f1e6;
+}
+.page-flipbook .flipbook-leaf-back-paper {
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(
+      90deg,
+      rgba(42, 10, 10, 0.12) 0%,
+      rgba(42, 10, 10, 0.03) 12%,
+      rgba(255, 251, 243, 0) 34%
+    ),
+    linear-gradient(180deg, #fbf5ea 0%, #f4ebdb 100%);
+}
+/* Sedikit tint kertas di belakang agar terasa sisi kertas, bukan fotokopi datar. */
+.page-flipbook .flipbook-leaf-back-tint {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background:
+    linear-gradient(90deg, rgba(42, 10, 10, 0.06) 0%, rgba(42, 10, 10, 0) 18%),
+    linear-gradient(180deg, rgba(255, 251, 243, 0.12) 0%, rgba(42, 10, 10, 0.04) 100%);
+}
+
+/* Bayangan volume kertas: gelap di jilid, terang di sisi terbuka. */
 .page-flipbook .flipbook-leaf-shade {
   position: absolute;
   inset: 0;
   pointer-events: none;
   opacity: 0;
+  background:
+    linear-gradient(
+      90deg,
+      rgba(42, 10, 10, 0.58) 0%,
+      rgba(42, 10, 10, 0.22) 9%,
+      rgba(42, 10, 10, 0.04) 24%,
+      rgba(42, 10, 10, 0) 42%,
+      rgba(42, 10, 10, 0) 72%,
+      rgba(42, 10, 10, 0.16) 100%
+    );
+}
+.page-flipbook .flipbook-leaf--next .flipbook-leaf-shade {
+  animation: flipbook-shade-next var(--flip-ms, 520ms) ease-in-out both;
+}
+.page-flipbook .flipbook-leaf--prev .flipbook-leaf-shade {
+  animation: flipbook-shade-prev var(--flip-ms, 520ms) ease-in-out both;
+}
+@keyframes flipbook-shade-next {
+  0% { opacity: 0.05; }
+  18% { opacity: 0.65; }
+  50% { opacity: 1; }
+  100% { opacity: 0.3; }
+}
+@keyframes flipbook-shade-prev {
+  0% { opacity: 0.3; }
+  50% { opacity: 1; }
+  82% { opacity: 0.65; }
+  100% { opacity: 0.05; }
+}
+
+/* Kilau menyapu permukaan saat melewati cahaya (jelas tapi tidak norak). */
+.page-flipbook .flipbook-leaf-specular {
+  position: absolute;
+  inset: -4% -15%;
+  pointer-events: none;
+  opacity: 0;
+  background: linear-gradient(
+    100deg,
+    rgba(255, 251, 243, 0) 30%,
+    rgba(255, 251, 243, 0.06) 40%,
+    rgba(255, 251, 243, 0.72) 48%,
+    rgba(255, 251, 243, 0.14) 56%,
+    rgba(255, 251, 243, 0) 68%
+  );
+  mix-blend-mode: screen;
+  transform: translateX(-70%);
+}
+.page-flipbook .flipbook-leaf--next .flipbook-leaf-specular {
+  animation: flipbook-specular-next var(--flip-ms, 520ms) ease-in-out both;
+}
+.page-flipbook .flipbook-leaf--prev .flipbook-leaf-specular {
+  animation: flipbook-specular-prev var(--flip-ms, 520ms) ease-in-out both;
+}
+@keyframes flipbook-specular-next {
+  0% { opacity: 0; transform: translateX(-65%) skewX(-8deg); }
+  20% { opacity: 0.15; }
+  48% { opacity: 0.95; transform: translateX(0%) skewX(-4deg); }
+  78% { opacity: 0.2; transform: translateX(45%) skewX(0deg); }
+  100% { opacity: 0; transform: translateX(65%) skewX(0deg); }
+}
+@keyframes flipbook-specular-prev {
+  0% { opacity: 0; transform: translateX(65%) skewX(0deg); }
+  22% { opacity: 0.2; }
+  52% { opacity: 0.95; transform: translateX(0%) skewX(4deg); }
+  80% { opacity: 0.15; transform: translateX(-45%) skewX(8deg); }
+  100% { opacity: 0; transform: translateX(-65%) skewX(8deg); }
+}
+
+/* Lipatan/tepi kertas di sisi luar lembar yang berputar. */
+.page-flipbook .flipbook-leaf-fold {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 16%;
+  pointer-events: none;
   background: linear-gradient(
     90deg,
-    rgba(42, 10, 10, 0.46) 0%,
-    rgba(42, 10, 10, 0.15) 16%,
-    rgba(255, 251, 243, 0) 48%,
-    rgba(255, 251, 243, 0.26) 92%,
-    rgba(255, 251, 243, 0.5) 100%
+    rgba(42, 10, 10, 0) 0%,
+    rgba(42, 10, 10, 0.05) 50%,
+    rgba(42, 10, 10, 0.16) 84%,
+    rgba(42, 10, 10, 0.3) 100%
   );
-  animation: flipbook-leaf-shade var(--flip-ms, 430ms) ease-out both;
+  opacity: 0.75;
 }
 
-@keyframes flipbook-leaf-shade {
-  0% {
-    opacity: 0;
-  }
-
-  30% {
-    opacity: 0.62;
-  }
-
-  100% {
-    opacity: 0.4;
-  }
-}
-
-/* Lembaran berputar pada poros jilid kiri sampai tepat tegak lurus (90
- * derajat). Di titik itu lembaran sudah tidak punya lebar, jadi ia menghilang
- * persis saat halaman berikutnya tampak utuh di bawahnya. Tidak ada fade dan
- * tidak ada halaman yang tertinggal tergambar di belakang. */
+/*
+ * Putaran 3D yang JELAS (flipbook nyata) tapi TERKUNCI di area buku.
+ * - Lembar 2-sisi: depan = halaman yang pergi, belakang = halaman tujuan.
+ *   Saat melewati 90deg, sisi belakang (halaman tujuan) terlihat -> ini yang
+ *   membuatnya terasa seperti membalik kertas sungguhan.
+ * - Poros di jilid kiri (transform-origin left center).
+ * - Rotasi 0..-180deg + sedikit rotateX supaya lembar terlihat melengkung
+ *   terangkat, bukan kartu kaku. Perspektif datang dari .flipbook-flip-clip.
+ * - Tidak ada elemen di luar .flipbook-book yang bergerak.
+ */
 @keyframes flipbook-turn-next {
   0% {
-    transform: rotateY(0deg);
-    animation-timing-function: cubic-bezier(0.42, 0.06, 0.58, 0.94);
+    transform: translate3d(0, 0, 0) rotateX(0deg) rotateY(0deg);
+    box-shadow: 1px 4px 10px -6px rgba(42, 10, 10, 0.24);
+    filter: brightness(1) saturate(1);
   }
-
+  45% {
+    transform: translate3d(0, 0, 34px) rotateX(1.6deg) rotateY(-86deg);
+    box-shadow: 26px 22px 38px -16px rgba(42, 10, 10, 0.42);
+    filter: brightness(0.84) saturate(0.98);
+  }
   100% {
-    transform: rotateY(-90deg);
+    transform: translate3d(0, 0, 0) rotateX(0deg) rotateY(-180deg);
+    box-shadow: 0 2px 6px -6px rgba(42, 10, 10, 0.18);
+    filter: brightness(1) saturate(1);
   }
 }
 
 @keyframes flipbook-turn-prev {
   0% {
-    transform: rotateY(-90deg);
-    animation-timing-function: cubic-bezier(0.42, 0.06, 0.58, 0.94);
+    transform: translate3d(0, 0, 0) rotateX(0deg) rotateY(-180deg);
+    box-shadow: 0 2px 6px -6px rgba(42, 10, 10, 0.18);
+    filter: brightness(1) saturate(1);
   }
-
+  55% {
+    transform: translate3d(0, 0, 34px) rotateX(1.6deg) rotateY(-94deg);
+    box-shadow: 26px 22px 38px -16px rgba(42, 10, 10, 0.42);
+    filter: brightness(0.84) saturate(0.98);
+  }
   100% {
-    transform: rotateY(0deg);
+    transform: translate3d(0, 0, 0) rotateX(0deg) rotateY(0deg);
+    box-shadow: 1px 4px 10px -6px rgba(42, 10, 10, 0.24);
+    filter: brightness(1) saturate(1);
   }
 }
 
 .page-flipbook .flipbook-leaf--next {
-  animation: flipbook-turn-next var(--flip-ms, 430ms) both;
+  animation: flipbook-turn-next var(--flip-ms, 430ms)
+    cubic-bezier(0.42, 0.05, 0.58, 0.95) both;
+}
+.page-flipbook .flipbook-leaf--prev {
+  animation: flipbook-turn-prev var(--flip-ms, 430ms)
+    cubic-bezier(0.42, 0.05, 0.58, 0.95) both;
 }
 
-.page-flipbook .flipbook-leaf--prev {
-  animation: flipbook-turn-prev var(--flip-ms, 430ms) both;
+@media (prefers-reduced-motion: reduce) {
+  .page-flipbook .flipbook-leaf--next,
+  .page-flipbook .flipbook-leaf--prev,
+  .page-flipbook .flipbook-cast-shadow--next,
+  .page-flipbook .flipbook-cast-shadow--prev,
+  .page-flipbook .flipbook-leaf--next .flipbook-leaf-shade,
+  .page-flipbook .flipbook-leaf--prev .flipbook-leaf-shade,
+  .page-flipbook .flipbook-leaf--next .flipbook-leaf-specular,
+  .page-flipbook .flipbook-leaf--prev .flipbook-leaf-specular {
+    animation-duration: 140ms;
+  }
+  .page-flipbook .flipbook-leaf-specular {
+    display: none;
+  }
 }
 
 /* Thumbnail di pemilih frame: seluruh halaman sudah ditumpuk, lalu dibalik

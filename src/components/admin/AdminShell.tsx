@@ -15,6 +15,7 @@ type IconName =
   | "frame"
   | "tag"
   | "sticker"
+  | "pose"
   | "star"
   | "print"
   | "external"
@@ -49,6 +50,7 @@ const NAV_GROUPS: {
       { href: "/admin/frames", label: "Frame", icon: "frame" },
       { href: "/admin/flipbook", label: "Flipbook", icon: "frame" },
       { href: "/admin/stickers", label: "Sticker", icon: "sticker" },
+      { href: "/admin/pose-references", label: "Referensi Pose", icon: "pose" },
       { href: "/admin/categories", label: "Kategori", icon: "tag" },
     ],
   },
@@ -73,6 +75,7 @@ const SECTION_TITLES: { prefix: string; title: string }[] = [
   { prefix: "/admin/frames", title: "Frame" },
   { prefix: "/admin/flipbook", title: "Flipbook" },
   { prefix: "/admin/stickers", title: "Sticker" },
+  { prefix: "/admin/pose-references", title: "Referensi Pose" },
   { prefix: "/admin/categories", title: "Kategori" },
   { prefix: "/admin/testimoni", title: "Testimoni" },
   { prefix: "/admin/settings", title: "Pengaturan umum" },
@@ -202,6 +205,14 @@ function Icon({ name, className }: { name: IconName; className?: string }) {
         <path d="M12 3.5a8.5 8.5 0 1 0 8.5 8.5c0-.7-.1-1.4-.3-2h-6.2v6.2c-.6.2-1.3.3-2 .3" />
         <path d="M14 3.9V10h6.1A8.6 8.6 0 0 0 14 3.9z" />
         <path d="M8.6 10.4h.01M13.4 10.4h.01" />
+      </svg>
+    );
+  }
+  if (name === "pose") {
+    return (
+      <svg {...common}>
+        <circle cx="12" cy="5" r="2.2" />
+        <path d="M12 7.4v5.1M12 12.5l-3.2 7.5M12 12.5l3.2 7.5M5.5 9.5 12 11l6.5-1.5" />
       </svg>
     );
   }

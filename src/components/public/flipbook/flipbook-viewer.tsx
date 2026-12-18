@@ -15,9 +15,11 @@ import {
 
 import { BoothToast, type ToastType } from "@/components/public/booth/booth-toast"
 
+import { FlipbookCutouts } from "@/components/public/flipbook/flipbook-cutouts"
 import { FramedPhoto } from "@/components/public/flipbook/framed-photo"
-import { FLIPBOOK_PLAYBACK_INTERVAL_MS } from "@/lib/constants"
+import { FLIPBOOK_BINDING_MARGIN } from "@/lib/flipbook/constants"
 import {
+  FLIPBOOK_PAGE_WIDTH,
   buildMeta,
   createCoverPng,
   createFlipbookGif,
@@ -62,11 +64,16 @@ type BookPage =
   | { kind: "cover" }
   | { kind: "photo"; index: number }
 
-/** Durasi animasi balik halaman manual (klik/swipe). Autoplay tidak memakainya. */
-const FLIP_MS = 130
+/** Durasi animasi balik halaman manual (klik/swipe). */
+const FLIP_MS = 430
 
-/** Saat autoplay, tiap halaman dibalik secepat interval putar (dikurangi jeda render). */
-const AUTOPLAY_FLIP_MS = Math.max(90, Math.round(FLIPBOOK_PLAYBACK_INTERVAL_MS) - 10)
+/**
+ * Saat putar otomatis, tiap lembar berputar dengan tempo yang terbaca jelas
+ * tapi tetap cepat, seperti membalik halaman buku sungguhan.
+ */
+const AUTOPLAY_FLIP_MS = 480
+/** Jeda singkat setelah satu lembar selesai sebelum lembar berikutnya dibalik. */
+const AUTOPLAY_REST_MS = 90
 
 const FOCUS_RING =
   "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BF3131] focus-visible:ring-offset-2 focus-visible:ring-offset-[#FEF3E2]"
@@ -84,8 +91,9 @@ function pad(value: number): string {
  * digambar di belakang overlay; area transparan PNG memperlihatkannya.
  */
 /**
- * Cover/penutup dengan overlay PNG dari admin. Cover sendiri tanpa foto,
- * tapi area bolongnya transparan sehingga foto layer berikutnya terlihat.
+ * Cover/penutup dengan overlay PNG dari admin.
+ * Area bolong (arsiran) dirender di layar agar terlihat sama seperti di edit
+ * cover: foto terlihat melalui area bolong + pola arsiran penanda.
  */
 function OverlayCoverPage({
   photo,
@@ -120,6 +128,14 @@ function OverlayCoverPage({
         decoding="async"
         className="absolute inset-0 z-10 h-full w-full object-cover"
       />
+      {/* Area bolong menampilkan foto secara bersih, tanpa arsir penanda
+       * cutout yang hanya dibutuhkan saat mengedit cover. */}
+      <FlipbookCutouts
+        asset={asset}
+        photo={photo}
+        className="z-20"
+        showGuides={false}
+      />
       <span className="sr-only">
         {meta.dateLabel} · {total} halaman
       </span>
@@ -130,13 +146,16 @@ function OverlayCoverPage({
 /**
  * Cover hasil edit yang sudah diratakan. Cover sendiri tanpa foto, tapi area
  * bolongnya transparan sehingga foto layer berikutnya tetap terlihat.
+ * Arsiran area bolong tetap ditampilkan (indikator visual) bila frame punya cutout.
  */
 function FlatCoverPage({
   image,
   photo,
+  asset,
 }: {
   image: string
   photo: string | null
+  asset: FlipbookAsset | null
 }) {
   return (
     <div className="relative h-full w-full overflow-hidden bg-[#FFFBF3]">
@@ -156,7 +175,14 @@ function FlatCoverPage({
         draggable={false}
         className="absolute inset-0 z-10 h-full w-full object-cover"
       />
-
+      {asset && asset.cutouts.length > 0 ? (
+        <FlipbookCutouts
+          asset={asset}
+          photo={photo}
+          className="z-20"
+          showGuides={false}
+        />
+      ) : null}
     </div>
   )
 }
@@ -175,7 +201,7 @@ function CoverPage({
   flatImage: string | null
 }) {
   if (flatImage) {
-    return <FlatCoverPage image={flatImage} photo={photo} />
+    return <FlatCoverPage image={flatImage} photo={photo} asset={asset} />
   }
 
   if (asset) {
@@ -274,27 +300,54 @@ function PlainCoverPage({
 
 function PhotoPage({
   photo,
+  preview = null,
   asset,
 }: {
   photo: string
+  /** Halaman datar hasil komposisi kanvas (foto + overlay sudah menyatu). */
+  preview?: string | null
   asset: FlipbookAsset | null
 }) {
   /* Halaman foto tampil penuh: hanya foto dan overlay frame, tanpa header,
-   * tanggal, atau nomor halaman. */
-  return (
-    <div className="relative h-full w-full overflow-hidden bg-[#FFFBF3]">
-      {asset ? (
-        <FramedPhoto photo={photo} asset={asset} />
-      ) : (
+   * tanggal, atau nomor halaman. Versi datar diprioritaskan supaya pergantian
+   * halaman cepat tidak menunggu overlay DOM digambar ulang. */
+  if (preview) {
+    return (
+      <div className="relative h-full w-full overflow-hidden bg-[#FFFBF3]">
         <img
-          key={photo}
-          src={photo}
+          key={preview}
+          src={preview}
           alt=""
           draggable={false}
-          decoding="async"
+          decoding="sync"
           className="h-full w-full object-cover"
         />
-      )}
+      </div>
+    )
+  }
+
+  /* Cadangan sebelum versi datar siap: pita lem kiri tetap disediakan. */
+  return (
+    <div className="relative h-full w-full overflow-hidden bg-[#FFFBF3]">
+      <div
+        className="absolute inset-y-0 right-0"
+        style={{
+          left: `${(FLIPBOOK_BINDING_MARGIN / FLIPBOOK_PAGE_WIDTH) * 100}%`,
+        }}
+      >
+        {asset ? (
+          <FramedPhoto photo={photo} asset={asset} />
+        ) : (
+          <img
+            key={photo}
+            src={photo}
+            alt=""
+            draggable={false}
+            decoding="async"
+            className="h-full w-full object-contain"
+          />
+        )}
+      </div>
     </div>
   )
 }
@@ -302,12 +355,14 @@ function PhotoPage({
 function PageVisual({
   page,
   photos,
+  previewPhotos,
   meta,
   frame,
   coverImage,
 }: {
   page: BookPage
   photos: string[]
+  previewPhotos: string[] | null
   meta: FlipbookMeta
   frame: FlipbookFrame | null
   coverImage: string | null
@@ -326,6 +381,7 @@ function PageVisual({
   return (
     <PhotoPage
       photo={photos[page.index]}
+      preview={previewPhotos?.[page.index] ?? null}
       asset={pageAssetAt(frame?.pages ?? [], page.index)}
     />
   )
@@ -356,12 +412,15 @@ function ArrowIcon({
 
 export function FlipbookViewer({
   photos,
+  previewPhotos,
   frame,
   coverImage = null,
   onRetake,
   onEdit,
 }: {
   photos: string[]
+  /** Foto mentah + overlay frame yang sudah diratakan lewat kanvas. */
+  previewPhotos: string[] | null
   frame: FlipbookFrame | null
   /** Cover yang sudah diedit (overlay + dekorasi sudah menyatu). */
   coverImage?: string | null
@@ -382,10 +441,23 @@ export function FlipbookViewer({
   const [current, setCurrent] = useState(0)
   const [flip, setFlip] = useState<FlipState | null>(null)
   const [autoplay, setAutoplay] = useState(false)
-  /** False sampai semua foto dan overlay selesai di-decode. */
-  const [isReady, setIsReady] = useState(false)
+  /** Disimpan bersama referensi halaman supaya halaman lama tidak dianggap siap. */
+  const [readyState, setReadyState] = useState<{
+    previewPhotos: string[]
+    coverImage: string | null
+    frameId: number | null
+  } | null>(null)
   const [toast, setToast] = useState<ToastState | null>(null)
   const [busy, setBusy] = useState<BusyState | null>(null)
+
+  const frameId = frame?.id ?? null
+  /** False sampai semua halaman datar, cover, dan overlay selesai di-decode. */
+  const isReady =
+    previewPhotos !== null &&
+    readyState !== null &&
+    readyState.previewPhotos === previewPhotos &&
+    readyState.coverImage === coverImage &&
+    readyState.frameId === frameId
 
   const nonceRef = useRef(0)
   const committedRef = useRef(0)
@@ -411,24 +483,28 @@ export function FlipbookViewer({
   const dismissToast = useCallback(() => setToast(null), [])
 
   /**
-   * Semua foto dan overlay di-decode lebih dulu. Tanpa ini halaman yang baru
-   * dibalik sempat tampil kosong beberapa frame saat putar cepat.
+   * Semua halaman datar (foto + overlay sudah menyatu) dan cover di-decode
+   * lebih dulu. Tanpa ini halaman yang baru dibalik sempat tampil tanpa frame
+   * beberapa saat ketika putar cepat.
    */
   useEffect(() => {
+    if (!previewPhotos) {
+      return
+    }
     let cancelled = false
     const urls = new Set<string>()
-    for (const photo of photos) {
+    for (const photo of previewPhotos) {
       urls.add(photo)
+    }
+    /* Cover masih memakai foto asli + overlay terpisah. */
+    if (photos[0]) {
+      urls.add(photos[0])
     }
     if (coverImage) {
       urls.add(coverImage)
     }
-    if (frame) {
-      for (const asset of [frame.cover, ...frame.pages]) {
-        if (asset) {
-          urls.add(asset.imageUrl)
-        }
-      }
+    if (frame?.cover) {
+      urls.add(frame.cover.imageUrl)
     }
     const images = Array.from(urls, (url) => {
       const image = new window.Image()
@@ -440,13 +516,17 @@ export function FlipbookViewer({
       images.map((image) => image.decode().catch(() => undefined)),
     ).then(() => {
       if (!cancelled) {
-        setIsReady(true)
+        setReadyState({
+          previewPhotos,
+          coverImage,
+          frameId: frame?.id ?? null,
+        })
       }
     })
     return () => {
       cancelled = true
     }
-  }, [coverImage, frame, photos])
+  }, [coverImage, frame, frameId, photos, previewPhotos])
 
   const commitFlip = useCallback((target: FlipState) => {
     if (committedRef.current === target.nonce) {
@@ -488,14 +568,14 @@ export function FlipbookViewer({
     const dir = holdDirRef.current
     const id = window.setTimeout(() => {
       if (holdDirRef.current === dir && !flipRef.current) triggerFlip(dir)
-    }, 30)
+    }, 20)
     return () => window.clearTimeout(id)
   }, [flip, autoplay, triggerFlip])
 
   /**
-   * Putar seperti video: hanya halaman foto 1..N, seluruh foto dalam 4 detik
-   * dengan animasi balik halaman cepat, lalu berhenti di foto terakhir. Tombol
-   * yang sama dipakai untuk jeda, lanjut, atau memutar ulang dari foto pertama.
+   * Putar seperti buku: lembar dibalik satu per satu (3D) dari cover menuju
+   * foto terakhir dengan tempo yang terbaca, lalu berhenti di foto terakhir.
+   * Tombol yang sama dipakai untuk jeda, lanjut, atau memutar ulang dari cover.
    */
   const toggleAutoplay = useCallback(() => {
     if (autoplay) {
@@ -508,7 +588,8 @@ export function FlipbookViewer({
     if (photos.length === 0) {
       return
     }
-    setCurrent((value) => (value === 0 || value >= photos.length ? 1 : value))
+    /* Di halaman terakhir, ulang dari cover agar lembar cover ikut terbalik. */
+    setCurrent((value) => (value >= photos.length ? 0 : value))
     setAutoplay(true)
   }, [autoplay, isReady, photos.length])
 
@@ -521,15 +602,15 @@ export function FlipbookViewer({
     return () => window.clearTimeout(timer)
   }, [commitFlip, flip])
 
-  /* Autoplay: balik halaman berantai dengan animasi cepat. Setelah satu
-   * balikan selesai (flip === null), balikan berikutnya langsung dimulai.
-   * Berhenti di foto terakhir; tombol putar dipakai lagi untuk mengulang. */
+  /* Autoplay: balik lembar satu per satu dengan putaran 3D yang terbaca,
+   * dimulai dari cover. Setelah satu balikan selesai (flip === null), beri
+   * jeda singkat lalu lembar berikutnya dibalik. Berhenti di foto terakhir. */
   useEffect(() => {
     if (!autoplay || flip || !isReady || photos.length === 0) {
       return
     }
     const timer = window.setTimeout(() => {
-      if (current >= photos.length) {
+      if (current >= totalPages - 1) {
         setAutoplay(false)
         return
       }
@@ -541,9 +622,9 @@ export function FlipbookViewer({
         nonce: nonceRef.current,
         ms: AUTOPLAY_FLIP_MS,
       })
-    }, 0)
+    }, AUTOPLAY_REST_MS)
     return () => window.clearTimeout(timer)
-  }, [autoplay, current, flip, isReady, photos.length])
+  }, [autoplay, current, flip, isReady, photos.length, totalPages])
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -619,7 +700,7 @@ export function FlipbookViewer({
   const handleDownloadAll = async () => {
     if (busy) return
     setBusy({
-      label: `Menyiapkan ${photos.length} foto...`,
+      label: "Menyiapkan cover & foto...",
       progress: 0,
     })
     try {
@@ -628,15 +709,16 @@ export function FlipbookViewer({
         meta,
         frame,
         (progress, label) => setBusy({ label, progress }),
+        coverImage,
       )
       downloadBlob(blob, flipbookPhotosZipFilename())
       showToast(
-        `${photos.length} foto tersimpan dalam satu file ZIP.`,
+        `Cover + ${photos.length} foto tersimpan dalam satu file ZIP.`,
         "success",
         4000,
       )
     } catch {
-      showToast("Gagal menyiapkan semua foto. Coba lagi.", "error")
+      showToast("Gagal menyiapkan file ZIP. Coba lagi.", "error")
     } finally {
       setBusy(null)
     }
@@ -714,56 +796,84 @@ export function FlipbookViewer({
             </div>
           </div>
 
-          <div
-            className="flipbook-stage mt-5 cursor-pointer touch-pan-y select-none"
-            onPointerDown={handlePointerDown}
-            onPointerUp={handlePointerUp}
-            onPointerLeave={handlePointerUp}
-            onPointerCancel={() => {
-              stopHold()
-            }}
-          >
+          <div className="flipbook-showcase relative mt-5 rounded-[14px] border border-[#BF3131]/10 px-4 pb-5 pt-7 sm:px-10 sm:pb-6 sm:pt-10">
             <div
-              className="flipbook-book relative mx-auto aspect-video w-full max-w-[620px]"
-              style={
-                {
-                  "--flip-ms": `${flip?.ms ?? FLIP_MS}ms`,
-                } as CSSProperties
-              }
+              className="flipbook-stage cursor-pointer touch-pan-y select-none"
+              onPointerDown={handlePointerDown}
+              onPointerUp={handlePointerUp}
+              onPointerLeave={handlePointerUp}
+              onPointerCancel={() => {
+                stopHold()
+              }}
             >
               <div
-                aria-hidden="true"
-                className="absolute inset-0 translate-x-[7px] translate-y-[7px] rounded-[3px] border border-[#BF3131]/20 bg-[#FEF3E2]"
-              />
-              <div
-                aria-hidden="true"
-                className="absolute inset-0 translate-x-[3px] translate-y-[3px] rounded-[3px] border border-[#BF3131]/25 bg-[#FFFBF3]"
-              />
+                className="flipbook-book relative mx-auto aspect-video w-full max-w-[500px]"
+                style={
+                  {
+                    "--flip-ms": `${flip?.ms ?? FLIP_MS}ms`,
+                    "--read-progress": Math.min(
+                      1,
+                      Math.max(0, current / Math.max(1, totalPages - 1)),
+                    ),
+                  } as CSSProperties
+                }
+              >
+              {/* Bentuk fisik flipbook: bayangan kontak, papan cover, blok
+               * halaman yang tebal, dan punggung buku di sisi kiri. */}
+              <span aria-hidden="true" className="flipbook-contact-shadow" />
+              <div aria-hidden="true" className="flipbook-cover-board" />
+              <div aria-hidden="true" className="flipbook-page-block" />
+              <div aria-hidden="true" className="flipbook-spine" />
 
               <div
-                className="flipbook-page-window absolute inset-0 overflow-hidden rounded-[3px] shadow-[0_30px_70px_-34px_rgba(42,10,10,0.7)] ring-1 ring-[#2A0A0A]/20"
+                className="flipbook-page-window absolute inset-0 overflow-hidden rounded-[3px]"
                 aria-live={autoplay ? "off" : "polite"}
               >
                 <PageVisual
                   page={bookPages[baseIndex]}
                   photos={photos}
+                  previewPhotos={previewPhotos}
                   meta={meta}
                   frame={frame}
                   coverImage={coverImage}
                 />
                 <span aria-hidden="true" className="flipbook-gutter" />
+                {/* Bayangan di halaman bawah saat lembar di atasnya terangkat. */}
+                {flip ? (
+                  <span
+                    aria-hidden="true"
+                    className={`flipbook-under-shadow ${
+                      flip.direction === "next"
+                        ? "flipbook-under-shadow--next"
+                        : "flipbook-under-shadow--prev"
+                    }`}
+                  />
+                ) : null}
+                {/* Lipatan pojok: isyarat "halaman ini bisa dibalik". Hilang
+                 * saat lembar terangkat supaya tidak ada dua lipatan. */}
+                {flip || autoplay ? null : (
+                  <span aria-hidden="true" className="flipbook-page-curl" />
+                )}
               </div>
 
               {!isReady ? (
-                <div className="absolute inset-0 z-[4] flex items-center justify-center rounded-[3px] bg-[#FEF3E2]/90">
+                <div className="absolute inset-0 z-[4] flex items-center justify-center rounded-[3px] bg-[#FEF3E2]/92">
                   <span className="text-[10px] font-bold uppercase tracking-[0.18em] text-[#7A5A50]">
                     Menyiapkan halaman…
                   </span>
                 </div>
               ) : null}
 
+              {/* Bayangan jatuh ke halaman bawah, mengikuti arah balik. */}
               {flip ? (
-                <div aria-hidden="true" className="flipbook-cast-shadow" />
+                <div
+                  aria-hidden="true"
+                  className={`flipbook-cast-shadow ${
+                    flip.direction === "next"
+                      ? "flipbook-cast-shadow--next"
+                      : "flipbook-cast-shadow--prev"
+                  }`}
+                />
               ) : null}
 
               {flip && leafIndex !== null ? (
@@ -773,36 +883,76 @@ export function FlipbookViewer({
                 >
                   <div
                     onAnimationEnd={handleAnimationEnd}
-                    className={`flipbook-leaf overflow-hidden rounded-[3px] shadow-[0_26px_60px_-30px_rgba(42,10,10,0.75)] ring-1 ring-[#2A0A0A]/20 ${
+                    className={`flipbook-leaf overflow-hidden rounded-[3px] ring-1 ring-[#2A0A0A]/10 ${
                       flip.direction === "next"
                         ? "flipbook-leaf--next"
                         : "flipbook-leaf--prev"
                     }`}
                   >
-                    <PageVisual
-                      page={bookPages[leafIndex]}
-                      photos={photos}
-                      meta={meta}
-                      frame={frame}
-                      coverImage={coverImage}
-                    />
-                    <div aria-hidden="true" className="flipbook-leaf-shade" />
+                    {/* Depan lembar: halaman yang sedang dibalik pergi. */}
+                    <div className="flipbook-leaf-face flipbook-leaf-face--front absolute inset-0">
+                      <PageVisual
+                        page={bookPages[leafIndex]}
+                        photos={photos}
+                        previewPhotos={previewPhotos}
+                        meta={meta}
+                        frame={frame}
+                        coverImage={coverImage}
+                      />
+                      <div aria-hidden="true" className="flipbook-leaf-shade" />
+                      <div aria-hidden="true" className="flipbook-leaf-specular" />
+                      <div aria-hidden="true" className="flipbook-leaf-fold" />
+                    </div>
+                    {/* Belakang lembar: halaman di sisi lain kertas, jadi saat
+                     * lembar melewati 90deg isinya menyambung tanpa celah
+                     * kosong seperti membalik kertas sungguhan. */}
+                    <div className="flipbook-leaf-face flipbook-leaf-face--back absolute inset-0">
+                      <PageVisual
+                        page={
+                          bookPages[
+                            flip.direction === "next" ? flip.to : flip.from
+                          ]
+                        }
+                        photos={photos}
+                        previewPhotos={previewPhotos}
+                        meta={meta}
+                        frame={frame}
+                        coverImage={coverImage}
+                      />
+                      <div aria-hidden="true" className="flipbook-leaf-back-tint" />
+                    </div>
                   </div>
                 </div>
               ) : null}
+              </div>
+            </div>
+
+            <div className="mt-6 flex items-center justify-center gap-3">
+              <button
+                type="button"
+                onClick={goPrev}
+                disabled={current === 0}
+                aria-label="Halaman sebelumnya"
+                className={`flex h-10 w-10 items-center justify-center rounded-full border border-[#BF3131]/30 bg-[#FFFBF3] text-[#BF3131] transition hover:border-[#BF3131] hover:bg-[#BF3131] hover:text-[#FEF3E2] disabled:pointer-events-none disabled:opacity-35 ${FOCUS_RING}`}
+              >
+                <ArrowIcon direction="prev" className="h-4 w-4" />
+              </button>
+              <p className="min-w-[10rem] text-center text-[11px] font-bold uppercase tracking-[0.18em] text-[#7A5A50]">
+                {currentLabel}
+              </p>
+              <button
+                type="button"
+                onClick={goNext}
+                disabled={current >= totalPages - 1}
+                aria-label="Halaman berikutnya"
+                className={`flex h-10 w-10 items-center justify-center rounded-full border border-[#BF3131]/30 bg-[#FFFBF3] text-[#BF3131] transition hover:border-[#BF3131] hover:bg-[#BF3131] hover:text-[#FEF3E2] disabled:pointer-events-none disabled:opacity-35 ${FOCUS_RING}`}
+              >
+                <ArrowIcon direction="next" className="h-4 w-4" />
+              </button>
             </div>
           </div>
 
-          <div className="mt-4 text-center">
-            <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-[#7A5A50]">
-              {currentLabel}
-            </p>
-            <p className="mt-1 text-[10px] font-medium uppercase tracking-[0.14em] text-[#9A7A72]">
-              Tekan sisi kanan/kiri flipbook untuk membalik halaman
-            </p>
-          </div>
-
-          <div className="mt-3 flex flex-wrap items-center justify-center gap-2">
+          <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
             <button
               type="button"
               onClick={toggleAutoplay}
@@ -845,29 +995,9 @@ export function FlipbookViewer({
             </button>
           </div>
 
-          <p className="mt-3 text-center text-[10px] font-medium uppercase tracking-[0.16em] text-[#7A5A50]">
-            Tekan area flipbook atau pakai tombol ← → di keyboard.
+          <p className="mt-3 text-center text-[10px] font-medium uppercase tracking-[0.14em] text-[#9A7A72]">
+            Tekan sisi kanan/kiri flipbook atau pakai tombol ← → di keyboard.
           </p>
-
-          {current === totalPages - 1 ? (
-            <div className="mt-5 border border-[#BF3131]/30 bg-[#FFFBF3] p-4 text-center shadow-[0_20px_50px_-40px_rgba(42,10,10,0.7)]">
-              <p className="text-[10px] font-bold uppercase tracking-[0.22em] text-[#BF3131]">
-                Selesai
-              </p>
-              <p className="mt-1.5 text-sm leading-relaxed text-[#7A5A50]">
-                Bawa pulang semua {photos.length} foto sekaligus dalam satu
-                file ZIP.
-              </p>
-              <button
-                type="button"
-                onClick={handleDownloadAll}
-                disabled={Boolean(busy)}
-                className={`${BTN_PRIMARY} mt-3 w-full`}
-              >
-                Unduh semua foto ({photos.length})
-              </button>
-            </div>
-          ) : null}
         </div>
 
         <aside className="space-y-4 lg:sticky lg:top-6">

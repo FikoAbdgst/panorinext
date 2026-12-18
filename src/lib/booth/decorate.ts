@@ -1,4 +1,5 @@
 import { loadImage, loadImageFromUrl } from "@/lib/frames/image";
+import type { FrameSlot } from "@/lib/frames/types";
 
 import {
   stripFontFamily,
@@ -36,7 +37,7 @@ export const STRIP_FILTERS: {
 
 export type StripOverlay = {
   id: string;
-  type: "text" | "sticker";
+  type: "text" | "sticker" | "pose";
   /** Posisi pusat elemen, 0–1 terhadap lebar/tinggi strip. */
   x: number;
   y: number;
@@ -52,6 +53,12 @@ export type StripOverlay = {
   stickerId?: number;
   imageUrl?: string;
   label?: string;
+  /** Referensi pose (type = pose). */
+  poseId?: number;
+  /** Slot tempat pose dikunci (type = pose, 0-based). */
+  slotIndex?: number;
+  /** Rasio tinggi/lebar gambar pose, supaya batas slot bisa dihitung. */
+  aspectRatio?: number;
 };
 
 /** Palet cepat untuk teks strip: netral, brand, lalu warna hangat–sejuk. */
@@ -139,10 +146,17 @@ export function createOverlayId(): string {
  * dikomposit. Hasilnya PNG resolusi penuh, dipakai untuk preview, unduh,
  * email, dan cetak.
  */
+export type StripPoseContext = {
+  frameWidth: number;
+  frameHeight: number;
+  slots: FrameSlot[];
+};
+
 export async function composeDecoratedStrip(
   baseImageSrc: string,
   overlays: StripOverlay[],
   filter: StripFilterValue,
+  poseContext?: StripPoseContext,
 ): Promise<string> {
   await ensureTextFonts(overlays);
   const base = await loadImage(baseImageSrc);
@@ -170,6 +184,55 @@ export async function composeDecoratedStrip(
   ctx.filter = "none";
 
   for (const overlay of overlays) {
+    /* Pose digambar terpisah dan dipotong mengikuti batas slot, jadi tidak
+     * pernah keluar dari area foto slot tersebut. */
+    if (overlay.type === "pose") {
+      const slot =
+        overlay.slotIndex !== undefined && poseContext
+          ? poseContext.slots[overlay.slotIndex]
+          : undefined;
+      if (!slot || !overlay.imageUrl || !poseContext) continue;
+      try {
+        const { image, objectUrl } = await loadImageFromUrl(overlay.imageUrl);
+        const imageWidth = image.naturalWidth || image.width;
+        const imageHeight = image.naturalHeight || image.height;
+        if (imageWidth > 0 && imageHeight > 0) {
+          ctx.save();
+          const frameWidth = poseContext.frameWidth;
+          const frameHeight = poseContext.frameHeight;
+          const slotCx = ((slot.x + slot.w / 2) / frameWidth) * width;
+          const slotCy = ((slot.y + slot.h / 2) / frameHeight) * height;
+          const slotW = (slot.w / frameWidth) * width;
+          const slotH = (slot.h / frameHeight) * height;
+          const slotRotation = ((slot.rotation ?? 0) * Math.PI) / 180;
+          ctx.translate(slotCx, slotCy);
+          ctx.rotate(slotRotation);
+          ctx.beginPath();
+          ctx.rect(-slotW / 2, -slotH / 2, slotW, slotH);
+          ctx.clip();
+          ctx.rotate(-slotRotation);
+          ctx.translate(-slotCx, -slotCy);
+
+          ctx.translate(overlay.x * width, overlay.y * height);
+          ctx.rotate((overlay.rotation * Math.PI) / 180);
+          const drawWidth = overlay.size * width;
+          const drawHeight = (drawWidth * imageHeight) / imageWidth;
+          ctx.drawImage(
+            image,
+            -drawWidth / 2,
+            -drawHeight / 2,
+            drawWidth,
+            drawHeight,
+          );
+          ctx.restore();
+        }
+        if (objectUrl) URL.revokeObjectURL(objectUrl);
+      } catch {
+        // Pose gagal dimuat: lewati tanpa menggagalkan seluruh ekspor.
+      }
+      continue;
+    }
+
     ctx.save();
     ctx.translate(overlay.x * width, overlay.y * height);
     ctx.rotate((overlay.rotation * Math.PI) / 180);

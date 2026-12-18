@@ -43,7 +43,6 @@ export function FlipbookFrameForm({
   const [slug, setSlug] = useState(frame?.slug ?? "");
   const [slugTouched, setSlugTouched] = useState(mode === "edit");
   const [isActive, setIsActive] = useState(frame?.is_active ?? true);
-  const [sortOrder, setSortOrder] = useState(String(frame?.sort_order ?? 0));
 
   useEffect(() => {
     onSuccessRef.current = onSuccess;
@@ -101,22 +100,7 @@ export function FlipbookFrameForm({
           />
         </label>
 
-        <label className="flex flex-col gap-1 text-sm">
-          <span className="font-medium text-neutral-700">Urutan tampil</span>
-          <input
-            name="sort_order"
-            type="number"
-            min={0}
-            value={sortOrder}
-            onChange={(event) => setSortOrder(event.target.value)}
-            className="rounded-lg border border-neutral-300 px-3 py-2"
-          />
-          <span className="text-xs text-neutral-500">
-            Angka kecil tampil lebih dulu di pemilih frame.
-          </span>
-        </label>
-
-        <label className="flex items-start gap-2 text-sm sm:pt-7">
+        <label className="flex items-start gap-2 text-sm">
           <input
             name="is_active"
             type="checkbox"

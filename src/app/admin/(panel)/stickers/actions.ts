@@ -6,6 +6,7 @@ import { STORAGE_BUCKETS } from "@/lib/constants";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { requireAdmin } from "@/lib/supabase/auth";
 import { isSupabaseAdminConfigured } from "@/lib/supabase/config";
+import { getNextSortOrder } from "@/lib/supabase/next-sort-order";
 
 export type StickerFormState = {
   status: "idle" | "error" | "success";
@@ -19,7 +20,6 @@ type StickerFields = {
   name: string;
   imagePath: string;
   isActive: boolean;
-  sortOrder: number;
 };
 
 function asString(formData: FormData, key: string): string {
@@ -29,7 +29,6 @@ function asString(formData: FormData, key: string): string {
 function readFields(formData: FormData): { error: string } | StickerFields {
   const name = asString(formData, "name");
   const imagePath = asString(formData, "image_path");
-  const sortOrder = Number(asString(formData, "sort_order"));
   const isActive = formData.get("is_active") === "on";
 
   if (!name) {
@@ -37,9 +36,6 @@ function readFields(formData: FormData): { error: string } | StickerFields {
   }
   if (name.length > 80) {
     return { error: "Nama sticker maksimal 80 karakter." };
-  }
-  if (!Number.isInteger(sortOrder) || sortOrder < 0 || sortOrder > 9999) {
-    return { error: "Urutan harus bilangan bulat 0–9999." };
   }
 
   if (!imagePath) {
@@ -53,7 +49,6 @@ function readFields(formData: FormData): { error: string } | StickerFields {
     name,
     imagePath,
     isActive,
-    sortOrder,
   };
 }
 
@@ -101,13 +96,14 @@ export async function createStickerAction(
   }
 
   const supabase = createAdminClient();
+  const sortOrder = await getNextSortOrder("stickers");
   const { error } = await supabase.from("stickers").insert({
     name: fields.name,
     kind: "image",
     glyph: null,
     image_path: fields.imagePath,
     is_active: fields.isActive,
-    sort_order: fields.sortOrder,
+    sort_order: sortOrder,
   });
   if (error) {
     return { status: "error", message: `Gagal menyimpan sticker: ${error.message}` };
@@ -148,7 +144,6 @@ export async function updateStickerAction(
       glyph: null,
       image_path: fields.imagePath,
       is_active: fields.isActive,
-      sort_order: fields.sortOrder,
     })
     .eq("id", stickerId);
   if (error) {

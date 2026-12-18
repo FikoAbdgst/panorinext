@@ -52,7 +52,6 @@ export function StickerForm({
   }, [state]);
 
   const [name, setName] = useState(sticker?.name ?? "");
-  const [sortOrder, setSortOrder] = useState(String(sticker?.sort_order ?? 0));
   const [isActive, setIsActive] = useState(sticker?.is_active ?? true);
 
   const previewUrl = sticker?.image_path
@@ -92,39 +91,21 @@ export function StickerForm({
         removeBackground
       />
 
-      <div className="grid gap-3 sm:grid-cols-2">
-        <label className="flex flex-col gap-1 text-sm">
-          <span className="font-medium text-neutral-700">Urutan</span>
-          <input
-            type="number"
-            name="sort_order"
-            min={0}
-            max={9999}
-            value={sortOrder}
-            onChange={(event) => setSortOrder(event.target.value)}
-            className={INPUT_CLASS}
-          />
-          <span className="text-[11px] text-neutral-500">
-            Angka kecil tampil lebih dulu.
+      <label className="flex items-center gap-2.5 rounded-lg border border-neutral-200 bg-neutral-50 px-3 py-2.5 text-sm">
+        <input
+          type="checkbox"
+          name="is_active"
+          checked={isActive}
+          onChange={(event) => setIsActive(event.target.checked)}
+          className="h-4 w-4 accent-[#BF3131]"
+        />
+        <span>
+          <span className="block font-medium text-neutral-800">Aktif</span>
+          <span className="block text-[11px] text-neutral-500">
+            Tampil di editor booth.
           </span>
-        </label>
-
-        <label className="flex items-center gap-2.5 self-end rounded-lg border border-neutral-200 bg-neutral-50 px-3 py-2.5 text-sm">
-          <input
-            type="checkbox"
-            name="is_active"
-            checked={isActive}
-            onChange={(event) => setIsActive(event.target.checked)}
-            className="h-4 w-4 accent-[#BF3131]"
-          />
-          <span>
-            <span className="block font-medium text-neutral-800">Aktif</span>
-            <span className="block text-[11px] text-neutral-500">
-              Tampil di editor booth.
-            </span>
-          </span>
-        </label>
-      </div>
+        </span>
+      </label>
 
       {state.status === "error" ? (
         <p className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">

@@ -375,15 +375,6 @@ export function PrintProductsPanel({ products }: { products: PrintProduct[] }) {
               className={INPUT_CLASS}
             />
           </Field>
-          <Field label="Urutan" hint="Hanya urutan tampil (angka kecil lebih dulu), bukan dasar perhitungan tarif.">
-            <input
-              name="sort_order"
-              type="number"
-              min={0}
-              defaultValue={1}
-              className={INPUT_CLASS}
-            />
-          </Field>
           <div className="flex items-end">
             <label className="flex items-center gap-2 text-sm text-neutral-700">
               <input
@@ -507,15 +498,6 @@ export function PrintProductsPanel({ products }: { products: PrintProduct[] }) {
                       className={INPUT_CLASS}
                     />
                   </Field>
-                  <Field label="Urutan" hint="Hanya urutan tampil (angka kecil lebih dulu), bukan dasar perhitungan tarif.">
-                    <input
-                      name="sort_order"
-                      type="number"
-                      min={0}
-                      defaultValue={product.sortOrder}
-                      className={INPUT_CLASS}
-                    />
-                  </Field>
                   <div className="flex items-end">
                     <label className="flex items-center gap-2 text-sm text-neutral-700">
                       <input
@@ -635,15 +617,6 @@ export function PrintZonesPanel({ zones }: { zones: PrintZone[] }) {
               className={INPUT_CLASS}
             />
           </Field>
-          <Field label="Urutan" hint="Hanya urutan tampil (angka kecil lebih dulu), bukan dasar perhitungan tarif.">
-            <input
-              name="sort_order"
-              type="number"
-              min={0}
-              defaultValue={1}
-              className={INPUT_CLASS}
-            />
-          </Field>
           <div className="flex items-end">
             <label className="flex items-center gap-2 text-sm text-neutral-700">
               <input
@@ -729,15 +702,6 @@ export function PrintZonesPanel({ zones }: { zones: PrintZone[] }) {
                       step="0.01"
                       required
                       defaultValue={zone.maxKm}
-                      className={INPUT_CLASS}
-                    />
-                  </Field>
-                  <Field label="Urutan" hint="Hanya urutan tampil (angka kecil lebih dulu), bukan dasar perhitungan tarif.">
-                    <input
-                      name="sort_order"
-                      type="number"
-                      min={0}
-                      defaultValue={zone.sortOrder}
                       className={INPUT_CLASS}
                     />
                   </Field>

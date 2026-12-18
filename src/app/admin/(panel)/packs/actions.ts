@@ -5,6 +5,7 @@ import { redirect } from "next/navigation";
 
 import { createAdminClient } from "@/lib/supabase/admin";
 import { requireAdmin } from "@/lib/supabase/auth";
+import { getNextSortOrder } from "@/lib/supabase/next-sort-order";
 import { slugify } from "@/lib/utils/slug";
 
 export type PackFormState = {
@@ -19,7 +20,6 @@ type PackFields = {
   price: number;
   durationDays: number;
   isActive: boolean;
-  sortOrder: number;
   frameIds: number[];
 };
 
@@ -41,8 +41,6 @@ function readPackFields(formData: FormData): PackFields | { error: string } {
     return { error: "Masa aktif harus minimal 1 hari." };
   }
 
-  const sortOrderRaw = Number(String(formData.get("sort_order") ?? "0").trim());
-  const sortOrder = Number.isInteger(sortOrderRaw) ? sortOrderRaw : 0;
   const isActive = String(formData.get("is_active") ?? "") === "on";
 
   const frameIds = [
@@ -64,7 +62,6 @@ function readPackFields(formData: FormData): PackFields | { error: string } {
     price,
     durationDays,
     isActive,
-    sortOrder,
     frameIds,
   };
 }
@@ -104,6 +101,7 @@ export async function createPackAction(
   if (frameError) return { status: "error", message: frameError };
 
   const supabase = createAdminClient();
+  const sortOrder = await getNextSortOrder("packs");
   const { data: pack, error: packError } = await supabase
     .from("packs")
     .insert({
@@ -113,7 +111,7 @@ export async function createPackAction(
       price: fields.price,
       duration_days: fields.durationDays,
       is_active: fields.isActive,
-      sort_order: fields.sortOrder,
+      sort_order: sortOrder,
     })
     .select("id")
     .single();
@@ -171,7 +169,6 @@ export async function updatePackAction(
       price: fields.price,
       duration_days: fields.durationDays,
       is_active: fields.isActive,
-      sort_order: fields.sortOrder,
     })
     .eq("id", packId);
 

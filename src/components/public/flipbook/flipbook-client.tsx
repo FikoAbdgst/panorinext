@@ -6,6 +6,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useSearchParams } from "next/navigation"
 
 import { StripEditor } from "@/components/public/booth/strip-editor"
+import { AspectFit } from "@/components/public/flipbook/aspect-fit"
+import { FlipbookCutouts } from "@/components/public/flipbook/flipbook-cutouts"
 import {
   BoothToast,
   type ToastType,
@@ -17,6 +19,7 @@ import { useFlipbookStage } from "@/components/public/flipbook/flipbook-stage"
 import { FlipbookViewer } from "@/components/public/flipbook/flipbook-viewer"
 import { FlipbookWizard } from "@/components/public/flipbook/flipbook-wizard"
 import { FramedPhoto } from "@/components/public/flipbook/framed-photo"
+import { useFramedPhotos } from "@/components/public/flipbook/use-framed-photos"
 import type { StripFilterValue, StripOverlay } from "@/lib/booth/decorate"
 import {
   FLIPBOOK_CLIP_MS,
@@ -46,7 +49,7 @@ type ToastState = {
   duration: number
 }
 
-const COUNTDOWN_OPTIONS = [3, 5, 10, 0] as const
+const COUNTDOWN_OPTIONS = [3, 5, 10] as const
 
 const FILTER_OPTIONS = [
   { value: "none", label: "Asli" },
@@ -480,6 +483,8 @@ export function FlipbookClient({
   const hasRecording = takenCount > 0
   const selectedFrame =
     frames.find((frame) => frame.id === selectedFrameId) ?? null
+  /** Versi datar halaman (foto + overlay menyatu) untuk pratinjau & viewer. */
+  const framedPhotos = useFramedPhotos(takenPhotos, selectedFrame, allFilled)
   const activePages = selectedFrame?.pages ?? []
   const activePageAsset = pageAssetAt(activePages, activeIndex)
   /** Overlay yang sedang tampil. Semua overlay sudah terpasang di layar,
@@ -535,9 +540,6 @@ export function FlipbookClient({
 
   const waitCountdown = useCallback(
     async (token: number): Promise<boolean> => {
-      if (countdownSetting === 0) {
-        return true
-      }
       for (let remaining = countdownSetting; remaining > 0; remaining -= 1) {
         if (token !== captureRunRef.current) {
           return false
@@ -875,7 +877,7 @@ export function FlipbookClient({
                   </button>
                 )}
                 <span className="text-[10px] font-bold uppercase tracking-[0.18em] tabular-nums text-[#7A5A50]">
-                  {takenCount}/{photos.length} terisi
+                  {takenCount + 1}/{photos.length + 1} lembar
                 </span>
               </div>
             </div>
@@ -1109,7 +1111,7 @@ export function FlipbookClient({
                         : "border-[#BF3131]/25 bg-[#FFFBF3] text-[#7A3E32] hover:border-[#BF3131]/60"
                     } ${FOCUS_RING}`}
                   >
-                    {option === 0 ? "Off" : `${option}s`}
+                    {`${option}s`}
                   </button>
                 ))}
               </div>
@@ -1120,7 +1122,7 @@ export function FlipbookClient({
                 ? `Rekaman ${FLIPBOOK_CLIP_SECONDS} detik sudah tersimpan. Pakai “Rekam ulang” bila ingin mengambil video baru.`
                 : hasRecording
                   ? "Rekaman sedang disiapkan. Tombol rekam aktif lagi setelah rekam ulang."
-                  : `Tekan rekam untuk merekam video ${FLIPBOOK_CLIP_SECONDS} detik (${photos.length} frame).`}
+                  : `Tekan rekam untuk merekam video ${FLIPBOOK_CLIP_SECONDS} detik (${photos.length} foto + cover).`}
             </p>
           </div>
 
@@ -1137,7 +1139,43 @@ export function FlipbookClient({
                 Hasil
               </h3>
 
+              {/* 21 lembar = 1 cover + 20 foto, ukuran tetap seperti sebelumnya. */}
               <div className="mt-3 grid grid-cols-4 gap-1.5 sm:grid-cols-6 sm:gap-2 lg:grid-cols-3">
+                {selectedFrame?.cover ? (
+                  <div className="relative aspect-video overflow-hidden rounded-[2px] border border-[#BF3131]/35 bg-[#BF3131]">
+                    <AspectFit
+                      ratio={
+                        selectedFrame.cover.width > 0 &&
+                        selectedFrame.cover.height > 0
+                          ? selectedFrame.cover.width / selectedFrame.cover.height
+                          : FLIPBOOK_FRAME_ASPECT
+                      }
+                      boxClassName="bg-[#FEF3E2]"
+                    >
+                      <img
+                        src={selectedFrame.cover.imageUrl}
+                        alt="Cover flipbook"
+                        draggable={false}
+                        decoding="async"
+                        className="absolute inset-0 h-full w-full object-cover"
+                      />
+                      <FlipbookCutouts
+                        asset={selectedFrame.cover}
+                        photo={photos[0] ?? null}
+                        showGuides={false}
+                      />
+                    </AspectFit>
+                    <span className="absolute inset-x-0 bottom-0 bg-[#2A0A0A]/70 py-px text-center text-[7px] font-extrabold uppercase leading-tight tracking-[0.1em] text-[#FEF3E2]">
+                      Cover
+                    </span>
+                  </div>
+                ) : (
+                  <div className="relative aspect-video overflow-hidden rounded-[2px] border border-dashed border-[#BF3131]/30 bg-[#FEF3E2]/70">
+                    <span className="flex h-full w-full items-center justify-center text-[8px] font-extrabold uppercase tracking-[0.08em] text-[#BF3131]/40">
+                      Cover
+                    </span>
+                  </div>
+                )}
                 {photos.map((photo, index) => {
                   const pageAsset = pageAssetAt(
                     selectedFrame?.pages ?? [],
@@ -1149,7 +1187,16 @@ export function FlipbookClient({
                       className="relative aspect-video overflow-hidden rounded-[2px] border border-[#BF3131]/20 bg-[#FEF3E2]/70"
                     >
                       {photo ? (
-                        pageAsset ? (
+                        framedPhotos?.[index] ? (
+                          <img
+                            key={framedPhotos[index]}
+                            src={framedPhotos[index]}
+                            alt={`Halaman ${index + 1}`}
+                            draggable={false}
+                            decoding="async"
+                            className="h-full w-full object-cover"
+                          />
+                        ) : pageAsset ? (
                           <FramedPhoto photo={photo} asset={pageAsset} />
                         ) : (
                           <img
@@ -1250,6 +1297,7 @@ export function FlipbookClient({
               <div className="mx-auto w-full max-w-6xl px-4 pb-8 pt-4 sm:px-6 sm:pb-10 sm:pt-5">
                 <FlipbookViewer
                   photos={takenPhotos}
+                  previewPhotos={framedPhotos}
                   frame={selectedFrame}
                   coverImage={coverImage}
                   onRetake={requestRetake}
@@ -1290,6 +1338,14 @@ export function FlipbookClient({
           showStickers={stickers.length > 0}
           showFilters={false}
           initialAspectRatio={FLIPBOOK_FRAME_ASPECT}
+          stageOverlay={
+            selectedFrame?.cover ? (
+              <FlipbookCutouts
+                asset={selectedFrame.cover}
+                photo={photos[0] ?? null}
+              />
+            ) : null
+          }
         />
       ) : null}
 
@@ -1297,6 +1353,7 @@ export function FlipbookClient({
         <FlipbookAssembleOverlay
           coverImage={coverImage}
           photos={takenPhotos}
+          previewPhotos={framedPhotos}
           frame={selectedFrame}
           pageCount={photos.length}
         />

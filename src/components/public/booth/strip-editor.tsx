@@ -32,8 +32,14 @@ import {
   type StripFont,
   type StripFontGroup,
 } from "@/lib/booth/strip-fonts"
+import {
+  constrainPoseToSlot,
+  getPoseClipPath,
+  normalizeSlot,
+} from "@/lib/booth/slot-pose"
 import { loadImage } from "@/lib/frames/image"
 import { getSlotOuterSize } from "@/lib/frames/rotation"
+import type { FrameSlot } from "@/lib/frames/types"
 
 const FOCUS_RING =
   "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BF3131] focus-visible:ring-offset-2 focus-visible:ring-offset-[#FFFBF3]"
@@ -139,7 +145,53 @@ function layerLabel(overlay: StripOverlay): string {
     const text = (overlay.text ?? "").replace(/\s+/g, " ").trim()
     return text.length > 16 ? `${text.slice(0, 16)}…` : text || "Teks"
   }
+  if (overlay.type === "pose") return overlay.label ?? "Pose"
   return overlay.label ?? "Sticker"
+}
+
+type PoseStageContext = {
+  slots: FrameSlot[]
+  frameWidth: number
+  frameHeight: number
+}
+
+/** Pose dikunci di dalam area slot-nya; sticker tetap di dalam bingkai. */
+function constrainOverlay(
+  current: StripOverlay,
+  candidate: StripOverlay,
+  stageRect: DOMRect | null,
+  dimensions: { width: number; height: number } | null,
+  poseContext: PoseStageContext | null,
+): StripOverlay {
+  if (candidate.type === "pose") {
+    if (!poseContext) return candidate
+    const slot =
+      candidate.slotIndex !== undefined
+        ? poseContext.slots[candidate.slotIndex]
+        : undefined
+    const normalized = slot
+      ? normalizeSlot(slot, poseContext.frameWidth, poseContext.frameHeight)
+      : null
+    const aspect = candidate.aspectRatio ?? current.aspectRatio ?? 1
+    if (!normalized) return candidate
+    const stripAspect = poseContext.frameHeight / poseContext.frameWidth
+    const next = constrainPoseToSlot(
+      {
+        x: candidate.x,
+        y: candidate.y,
+        size: candidate.size,
+        rotation: candidate.rotation,
+      },
+      aspect,
+      normalized,
+      stripAspect,
+    )
+    return { ...candidate, x: next.x, y: next.y, size: next.size }
+  }
+  if (candidate.type === "sticker" && dimensions && stageRect) {
+    return constrainStickerToFrame(current, candidate, stageRect, dimensions)
+  }
+  return candidate
 }
 
 function layerFontWeight(font: StripFont | undefined): number {
@@ -209,6 +261,10 @@ export function StripEditor({
   showFilters = true,
   initialAspectRatio,
   underlayImage,
+  stageOverlay,
+  poseSlots,
+  frameWidth,
+  frameHeight,
 }: {
   baseImage: string
   stickers: BoothSticker[]
@@ -244,7 +300,17 @@ export function StripEditor({
   initialAspectRatio?: number
   /** Gambar di belakang baseImage (mis. foto layer bawah yang terlihat lewat lubang cover). */
   underlayImage?: string | null
+  /** Overlay non-interaktif di atas gambar (mis. arsiran area bolong cover). */
+  stageOverlay?: ReactNode
+  /** Slot frame, dipakai untuk mengunci pose di dalam area slot foto. */
+  poseSlots?: FrameSlot[]
+  frameWidth?: number
+  frameHeight?: number
 }) {
+  const poseContext: PoseStageContext | null =
+    poseSlots && frameWidth && frameHeight
+      ? { slots: poseSlots, frameWidth, frameHeight }
+      : null
   const [overlays, setOverlays] = useState<StripOverlay[]>(() =>
     initialOverlays.map((overlay) => ({ ...overlay })),
   )
@@ -390,9 +456,13 @@ export function StripEditor({
       current.map((overlay) => {
         if (overlay.id !== selectedId) return overlay
         const candidate = { ...overlay, ...patch }
-        return stageRect && dimensions
-          ? constrainStickerToFrame(overlay, candidate, stageRect, dimensions)
-          : candidate
+        return constrainOverlay(
+          overlay,
+          candidate,
+          stageRect ?? null,
+          dimensions,
+          poseContext,
+        )
       }),
     )
   }
@@ -413,13 +483,15 @@ export function StripEditor({
     const stage = stageRef.current
     const element = stage ? getOverlayElement(stage, selected.id) : null
     const stageRect = stage?.getBoundingClientRect()
-    const copy =
-      stageRect && element
-        ? constrainStickerToFrame(selected, candidate, stageRect, {
-            width: element.offsetWidth,
-            height: element.offsetHeight,
-          })
-        : candidate
+    const copy = constrainOverlay(
+      selected,
+      candidate,
+      stageRect ?? null,
+      element
+        ? { width: element.offsetWidth, height: element.offsetHeight }
+        : null,
+      poseContext,
+    )
     setOverlays((current) => [...current, copy])
     setSelectedId(copy.id)
   }
@@ -438,7 +510,7 @@ export function StripEditor({
     setOverlays((current) =>
       current.map((overlay) =>
         overlay.id === overlayId
-          ? constrainStickerToFrame(overlay, overlay, stageRect, dimensions)
+          ? constrainOverlay(overlay, overlay, stageRect, dimensions, poseContext)
           : overlay,
       ),
     )
@@ -483,6 +555,9 @@ export function StripEditor({
         current.map((item) => {
           if (item.id !== overlay.id) return item
           const candidate = { ...item, x, y }
+          if (item.type === "pose") {
+            return constrainOverlay(item, candidate, rect, dimensions, poseContext)
+          }
           if (item.type === "sticker" && dimensions) {
             return constrainStickerToFrame(item, candidate, rect, dimensions)
           }
@@ -555,6 +630,15 @@ export function StripEditor({
         current.map((item) => {
           if (item.id !== overlay.id) return item
           const candidate = { ...item, size, rotation }
+          if (item.type === "pose") {
+            return constrainOverlay(
+              item,
+              candidate,
+              stageRect,
+              dimensions,
+              poseContext,
+            )
+          }
           return item.type === "sticker"
             ? constrainStickerToFrame(item, candidate, stageRect, dimensions)
             : candidate
@@ -586,17 +670,23 @@ export function StripEditor({
         stage && stageRect
           ? overlays.map((overlay) => {
               const element = getOverlayElement(stage, overlay.id)
-              if (!element) return overlay
-              return constrainStickerToFrame(overlay, overlay, stageRect, {
-                width: element.offsetWidth,
-                height: element.offsetHeight,
-              })
+              if (!element) return constrainOverlay(overlay, overlay, stageRect, null, poseContext)
+              return constrainOverlay(
+                overlay,
+                overlay,
+                stageRect,
+                {
+                  width: element.offsetWidth,
+                  height: element.offsetHeight,
+                },
+                poseContext,
+              )
             })
           : overlays
       const image =
         boundedOverlays.length === 0 && filter === "none"
           ? baseImage
-          : await composeDecoratedStrip(baseImage, boundedOverlays, filter)
+          : await composeDecoratedStrip(baseImage, boundedOverlays, filter, poseContext ?? undefined)
       onApply({ image, overlays: boundedOverlays, filter })
     } catch {
       setError("Gagal menyusun hasil edit. Coba lagi.")
@@ -865,6 +955,11 @@ export function StripEditor({
                         className="pointer-events-none absolute inset-0 h-full w-full object-cover"
                         style={{ filter: stripFilterCss(filter) }}
                       />
+                      {stageOverlay ? (
+                        <div className="pointer-events-none absolute inset-0">
+                          {stageOverlay}
+                        </div>
+                      ) : null}
 
                       {overlays.map((overlay) => {
                         const isSelected = overlay.id === selectedId
@@ -872,6 +967,36 @@ export function StripEditor({
                         const outline = isSelected
                           ? "outline outline-2 outline-dashed outline-offset-4 outline-[#BF3131]/70"
                           : "outline-none"
+                        const poseSlot =
+                          overlay.type === "pose" &&
+                          poseContext &&
+                          overlay.slotIndex !== undefined
+                            ? poseContext.slots[overlay.slotIndex]
+                            : undefined
+                        const poseClip =
+                          overlay.type === "pose" && poseSlot && poseContext
+                            ? getPoseClipPath(
+                                {
+                                  x: overlay.x,
+                                  y: overlay.y,
+                                  size: overlay.size,
+                                  rotation: overlay.rotation,
+                                },
+                                overlay.aspectRatio ?? 1,
+                                normalizeSlot(
+                                  poseSlot,
+                                  poseContext.frameWidth,
+                                  poseContext.frameHeight,
+                                ) ?? {
+                                  x: 0,
+                                  y: 0,
+                                  w: 1,
+                                  h: 1,
+                                  rotation: 0,
+                                },
+                                poseContext.frameHeight / poseContext.frameWidth,
+                              )
+                            : undefined
 
                         return (
                           <div
@@ -908,12 +1033,19 @@ export function StripEditor({
                             ) : overlay.imageUrl ? (
                               <button
                                 type="button"
-                                aria-label={`Sticker: ${layerLabel(overlay)}`}
+                                aria-label={
+                                  overlay.type === "pose"
+                                    ? `Pose: ${layerLabel(overlay)}`
+                                    : `Sticker: ${layerLabel(overlay)}`
+                                }
                                 onPointerDown={(event) =>
                                   startDrag(event, overlay)
                                 }
                                 className={`block cursor-grab touch-none active:cursor-grabbing ${outline}`}
-                                style={{ width: `${overlay.size * 100}cqw` }}
+                                style={{
+                                  width: `${overlay.size * 100}cqw`,
+                                  clipPath: poseClip,
+                                }}
                               >
                                 <img
                                   src={overlay.imageUrl}

@@ -7,23 +7,6 @@ import type { FlipbookFrame } from "@/lib/flipbook/types"
 const FOCUS_RING =
   "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BF3131] focus-visible:ring-offset-2 focus-visible:ring-offset-[#FEF3E2]"
 
-function CheckIcon() {
-  return (
-    <svg
-      aria-hidden="true"
-      viewBox="0 0 24 24"
-      className="h-3.5 w-3.5"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="3"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    >
-      <path d="M5 13l4 4L19 7" />
-    </svg>
-  )
-}
-
 export function FlipbookWizard({
   frames,
   selectedFrameId,
@@ -63,21 +46,11 @@ export function FlipbookWizard({
                   onStartCapture()
                 }}
                 title={`Pakai frame ${frame.name}`}
-                className={`relative flex flex-col overflow-hidden rounded-[2px] border-2 bg-[#FEF3E2]/50 p-2 transition ${
-                  active
-                    ? "border-[#BF3131] bg-[#FEF3E2] shadow-[3px_3px_0_#BF3131]"
-                    : "border-[#BF3131]/20 hover:border-[#BF3131]/60"
-                } ${FOCUS_RING}`}
+                className={`relative flex flex-col overflow-hidden rounded-[2px] border-2 border-[#BF3131]/20 bg-[#FEF3E2]/50 p-2 transition hover:border-[#BF3131]/60 ${FOCUS_RING}`}
               >
                 <span className="relative flex h-28 w-full items-center justify-center overflow-hidden bg-[#FFFBF3] sm:h-32">
                   <FramePickerThumb frame={frame} />
                 </span>
-
-                {active ? (
-                  <span className="absolute right-1.5 top-1.5 flex h-5 w-5 items-center justify-center rounded-full bg-[#BF3131] text-[#FEF3E2]">
-                    <CheckIcon />
-                  </span>
-                ) : null}
               </button>
             )
           })}

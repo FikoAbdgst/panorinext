@@ -606,6 +606,39 @@ export type Database = {
         };
         Relationships: [];
       };
+      pose_references: {
+        Row: {
+          id: number;
+          title: string;
+          category: string | null;
+          image_path: string;
+          is_active: boolean;
+          sort_order: number;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: number;
+          title: string;
+          category?: string | null;
+          image_path: string;
+          is_active?: boolean;
+          sort_order?: number;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: number;
+          title?: string;
+          category?: string | null;
+          image_path?: string;
+          is_active?: boolean;
+          sort_order?: number;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
       app_settings: {
         Row: {
           id: boolean;

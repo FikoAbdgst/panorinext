@@ -11,6 +11,7 @@ import type {
 import type { FrameSlot } from "@/lib/frames/types";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { requireAdmin } from "@/lib/supabase/auth";
+import { getNextSortOrder } from "@/lib/supabase/next-sort-order";
 import { slugify } from "@/lib/utils/slug";
 
 export type FlipbookFrameFormState = {
@@ -49,11 +50,6 @@ function parsePageIndex(
     return value >= 1 && value <= FLIPBOOK_OVERLAY_PAGE_COUNT ? value : null;
   }
   return value === 0 ? 0 : null;
-}
-
-function parseNonNegativeInt(raw: FormDataEntryValue | null): number {
-  const value = Number(String(raw ?? "").trim());
-  return Number.isInteger(value) && value >= 0 ? value : 0;
 }
 
 function parseSlots(raw: FormDataEntryValue | null): FrameSlot[] | null {
@@ -188,7 +184,7 @@ async function assetExists(
 
 function readFrameFields(formData: FormData):
   | { error: string }
-  | { name: string; slug: string; isActive: boolean; sortOrder: number } {
+  | { name: string; slug: string; isActive: boolean } {
   const name = String(formData.get("name") ?? "").trim();
   if (!name) {
     return { error: "Nama tipe frame wajib diisi." };
@@ -203,7 +199,6 @@ function readFrameFields(formData: FormData):
     name,
     slug,
     isActive: formData.get("is_active") === "on",
-    sortOrder: parseNonNegativeInt(formData.get("sort_order")),
   };
 }
 
@@ -218,13 +213,14 @@ export async function createFlipbookFrameAction(
   }
 
   const supabase = createAdminClient();
+  const sortOrder = await getNextSortOrder("flipbook_frames");
   const { data, error } = await supabase
     .from("flipbook_frames")
     .insert({
       name: fields.name,
       slug: fields.slug,
       is_active: fields.isActive,
-      sort_order: fields.sortOrder,
+      sort_order: sortOrder,
     })
     .select("id")
     .maybeSingle();
@@ -268,7 +264,6 @@ export async function updateFlipbookFrameAction(
       name: fields.name,
       slug: fields.slug,
       is_active: fields.isActive,
-      sort_order: fields.sortOrder,
     })
     .eq("id", frameId);
 

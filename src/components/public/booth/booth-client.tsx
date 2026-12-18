@@ -27,13 +27,22 @@ import { incrementFrameUsedAction } from "@/app/booth/actions"
 import { StripEditor } from "@/components/public/booth/strip-editor"
 import { WelcomeModal } from "@/components/public/booth/welcome-modal"
 import { PrintOrderModal } from "@/components/public/print/print-order-modal"
+import { PoseReferenceButton } from "@/components/public/pose-references/pose-reference-button"
 import {
   composeDecoratedStrip,
   type StripFilterValue,
   type StripOverlay,
 } from "@/lib/booth/decorate"
+import {
+  LIVE_CLIP_SECONDS,
+  LiveClipRecorder,
+  type LiveClip,
+} from "@/lib/booth/live-clip"
+import { composeFramedVideoBlob } from "@/lib/booth/framed-video"
 import { useSingleSession } from "@/lib/booth/single-session"
 import type { BoothFrameOption, BoothSticker } from "@/lib/booth/types"
+import { createZipBlob, type ZipEntry } from "@/lib/flipbook/zip"
+import type { BoothPoseReference } from "@/lib/pose-references/types"
 import { STORAGE_BUCKETS } from "@/lib/constants"
 import { composeStrip } from "@/lib/frames/compose-strip"
 import {
@@ -63,7 +72,7 @@ type ToastState = {
   duration: number
 }
 
-const COUNTDOWN_OPTIONS = [3, 5, 10, 0]
+const COUNTDOWN_OPTIONS = [3, 5, 10]
 const TESTIMONI_EMOJIS = ["😊", "😍", "🤩", "😎", "🥰"]
 
 const FILTER_OPTIONS = [
@@ -81,7 +90,6 @@ const BTN_PRIMARY = `inline-flex min-h-12 items-center justify-center gap-2 roun
 
 const BTN_SECONDARY = `inline-flex min-h-12 items-center justify-center gap-2 rounded-[2px] border border-[#BF3131]/35 bg-[#FFFBF3]/70 px-5 py-3 text-sm font-semibold text-[#BF3131] transition duration-200 hover:bg-[#FFFBF3] disabled:pointer-events-none disabled:opacity-40 ${FOCUS_RING}`
 
-const BTN_SLOT_DOWNLOAD = `inline-flex min-h-11 items-center justify-center gap-2 rounded-[2px] border border-[#7A1C1C] bg-[#BF3131] px-3 py-2 text-xs font-bold text-[#FEF3E2] shadow-[2px_2px_0_#7A1C1C] transition duration-200 hover:-translate-y-0.5 hover:bg-[#A02828] hover:shadow-[3px_3px_0_#7A1C1C] active:translate-y-0 disabled:pointer-events-none disabled:opacity-50 ${FOCUS_RING}`
 
 const BTN_GHOST = `inline-flex min-h-11 items-center justify-center gap-2 rounded-[2px] px-4 py-2.5 text-sm font-semibold text-[#7A3E32] transition duration-200 hover:bg-[#BF3131]/8 hover:text-[#2A0A0A] disabled:pointer-events-none disabled:opacity-40 ${FOCUS_RING}`
 
@@ -459,6 +467,7 @@ type BoothClientProps = {
   frame: BoothFrame
   frames: BoothFrameOption[]
   stickers: BoothSticker[]
+  poseReferences: BoothPoseReference[]
   orderId: string | null
   accessExpiresAt: string | null
 }
@@ -480,6 +489,7 @@ function BoothSession({
   frame: initialFrame,
   frames,
   stickers,
+  poseReferences,
   orderId,
   accessExpiresAt,
 }: BoothClientProps) {
@@ -503,6 +513,10 @@ function BoothSession({
    * dipakai untuk preview, unduh per slot, GIF, serta strip final. */
   const [photoPans, setPhotoPans] = useState<Array<{ x: number; y: number }>>(
     () => slots.map(() => ({ x: 0, y: 0 })),
+  )
+  /* Klip video 3 detik sebelum foto diambil, satu untuk tiap slot. */
+  const [photoClips, setPhotoClips] = useState<Array<LiveClip | null>>(() =>
+    slots.map(() => null),
   )
   const [isMirrored, setIsMirrored] = useState(false)
   const [filter, setFilter] = useState("none")
@@ -582,6 +596,8 @@ function BoothSession({
   const [sessionAlert, setSessionAlert] = useState<null | "takeover">(null)
 
   const videoRef = useRef<HTMLVideoElement | null>(null)
+  const liveClipRef = useRef<LiveClipRecorder | null>(null)
+  const liveStyleRef = useRef({ filter: "none", mirrored: false })
   const frameRef = useRef<HTMLDivElement | null>(null)
   const stripRowRef = useRef<HTMLDivElement | null>(null)
   const streamRef = useRef<MediaStream | null>(null)
@@ -703,9 +719,13 @@ function BoothSession({
   const applyDecorations = useCallback(
     async (base: string): Promise<string> => {
       if (overlays.length === 0 && stripFilter === "none") return base
-      return composeDecoratedStrip(base, overlays, stripFilter)
+      return composeDecoratedStrip(base, overlays, stripFilter, {
+        frameWidth: frame.width,
+        frameHeight: frame.height,
+        slots,
+      })
     },
-    [overlays, stripFilter],
+    [frame.height, frame.width, overlays, slots, stripFilter],
   )
 
   const handleFrameSelect = useCallback(
@@ -726,6 +746,9 @@ function BoothSession({
       )
       setPhotoPans((previous) =>
         next.slots.map((_, index) => previous[index] ?? { x: 0, y: 0 }),
+      )
+      setPhotoClips((previous) =>
+        next.slots.map((_, index) => previous[index] ?? null),
       )
       setRevealedSlot(null)
       setRetakeIndex(null)
@@ -809,7 +832,27 @@ function BoothSession({
 
   /* --- Kamera ------------------------------------------------------------ */
 
+  const getLiveClipRecorder = useCallback((): LiveClipRecorder => {
+    if (!liveClipRef.current) liveClipRef.current = new LiveClipRecorder()
+    return liveClipRef.current
+  }, [])
+
+  useEffect(() => {
+    liveStyleRef.current = { filter, mirrored: isMirrored }
+    liveClipRef.current?.setStyle(filter, isMirrored)
+  }, [filter, isMirrored])
+
+  /** Mulai merekam klip untuk slot yang sedang dihitung mundur. */
+  const startSlotClip = useCallback(() => {
+    const video = videoRef.current
+    if (!video) return
+    const recorder = getLiveClipRecorder()
+    recorder.setStyle(liveStyleRef.current.filter, liveStyleRef.current.mirrored)
+    recorder.start(video)
+  }, [getLiveClipRecorder])
+
   const stopStream = useCallback(() => {
+    liveClipRef.current?.cancel()
     if (streamRef.current) {
       streamRef.current.getTracks().forEach((track) => track.stop())
       streamRef.current = null
@@ -937,10 +980,16 @@ function BoothSession({
         video.videoWidth === 0 ||
         video.videoHeight === 0
       ) {
+        liveClipRef.current?.cancel()
         setIsCapturing(false)
         setCountdownDisplay(null)
         return
       }
+
+      /* Hentikan rekaman slot ini tepat sebelum jepretan. finishClip menunggu
+       * MediaRecorder selesai menulis file agar hasil MP4/WebM utuh. */
+      const clipPromise =
+        liveClipRef.current?.finishClip() ?? Promise.resolve(null)
 
       // Simpan seluruh frame kamera (tidak langsung dipotong ke rasio slot)
       // supaya pengguna masih bisa memilih area potong lewat Recrop. Penyesuaian
@@ -959,6 +1008,7 @@ function BoothSession({
       canvas.height = Math.round(videoHeight * outputScale)
       const ctx = canvas.getContext("2d")
       if (!ctx) {
+        liveClipRef.current?.cancel()
         setIsCapturing(false)
         setCountdownDisplay(null)
         return
@@ -993,6 +1043,16 @@ function BoothSession({
         return next
       })
       setPhotoPanAt(target, 0, 0)
+
+      const clip = await clipPromise
+      if (clip) {
+        setPhotoClips((previous) => {
+          const next = [...previous]
+          next[target] = clip
+          return next
+        })
+      }
+
       setIsCapturing(false)
       setCountdownDisplay(null)
     },
@@ -1026,16 +1086,25 @@ function BoothSession({
       if (isCapturing) return
       setIsCapturing(true)
 
-      if (countdownSetting === 0) {
-        void captureWithFlash(target)
-        return
+      /* Flash menambah ±1 detik sebelum jepretan, jadi rekaman dimulai sedetik
+       * lebih lambat agar durasi klip tetap ±3 detik sampai foto ditangkap. */
+      const clipLeadSeconds = flashEnabled
+        ? Math.max(1, LIVE_CLIP_SECONDS - 1)
+        : LIVE_CLIP_SECONDS
+      let remaining = countdownSetting
+      let clipStarted = false
+      const ensureClipStarted = () => {
+        if (clipStarted || remaining > clipLeadSeconds) return
+        clipStarted = true
+        startSlotClip()
       }
 
-      let remaining = countdownSetting
+      ensureClipStarted()
       setCountdownDisplay(String(remaining))
       countdownTimerRef.current = window.setInterval(() => {
         remaining -= 1
         if (remaining > 0) {
+          ensureClipStarted()
           setCountdownDisplay(String(remaining))
           return
         }
@@ -1047,7 +1116,13 @@ function BoothSession({
         void captureWithFlash(target)
       }, 1000)
     },
-    [captureWithFlash, countdownSetting, isCapturing],
+    [
+      captureWithFlash,
+      countdownSetting,
+      flashEnabled,
+      isCapturing,
+      startSlotClip,
+    ],
   )
 
   function handleCaptureClick() {
@@ -1062,11 +1137,15 @@ function BoothSession({
   }
 
   async function captureWithCountdown(target: number) {
-    if (countdownSetting === 0) {
-      await captureWithFlash(target)
-      return
-    }
+    const clipLeadSeconds = flashEnabled
+      ? Math.max(1, LIVE_CLIP_SECONDS - 1)
+      : LIVE_CLIP_SECONDS
+    let clipStarted = false
     for (let remaining = countdownSetting; remaining > 0; remaining -= 1) {
+      if (!clipStarted && remaining <= clipLeadSeconds) {
+        clipStarted = true
+        startSlotClip()
+      }
       setCountdownDisplay(String(remaining))
       await sleep(1000)
     }
@@ -1093,8 +1172,8 @@ function BoothSession({
         await captureWithCountdown(target)
         filled.add(target)
         target = slots.findIndex((_, index) => !filled.has(index))
-        /* Tanpa timer, tetap beri jeda antar slot agar tidak diambil serentak. */
-        if (target !== -1 && isAutoCapturingRef.current && countdownSetting === 0) {
+        /* Tanpa timer antar slot, tetap beri jeda agar tidak diambil serentak. */
+        if (target !== -1 && isAutoCapturingRef.current) {
           await sleep(1000)
         }
       }
@@ -1155,6 +1234,13 @@ function BoothSession({
       next[to] = moved
       return next
     })
+    setPhotoClips((previous) => {
+      const next = [...previous]
+      const moved = next[from] ?? null
+      next[from] = next[to] ?? null
+      next[to] = moved
+      return next
+    })
     setRevealedSlot(null)
     showToast(
       targetHadPhoto
@@ -1183,6 +1269,11 @@ function BoothSession({
 
   function clearPhotoSlot(index: number) {
     setPhotos((previous) => {
+      const next = [...previous]
+      next[index] = null
+      return next
+    })
+    setPhotoClips((previous) => {
       const next = [...previous]
       next[index] = null
       return next
@@ -1219,9 +1310,11 @@ function BoothSession({
       window.clearInterval(countdownTimerRef.current)
       countdownTimerRef.current = null
     }
+    liveClipRef.current?.cancel()
     setIsCapturing(false)
     setCountdownDisplay(null)
     setPhotos(slots.map(() => null))
+    setPhotoClips(slots.map(() => null))
     setPhotoPans(slots.map(() => ({ x: 0, y: 0 })))
     setPreviewImage(null)
     setIsPreviewOpen(false)
@@ -1261,6 +1354,11 @@ function BoothSession({
         mode: "crop",
         onConfirm: (dataUrl) => {
           setPhotoAt(index, dataUrl)
+          setPhotoClips((previous) => {
+            const next = [...previous]
+            next[index] = null
+            return next
+          })
           setCrop(null)
         },
       })
@@ -1289,51 +1387,59 @@ function BoothSession({
 
   /* --- Unduh per slot ---------------------------------------------------- */
 
-  async function downloadSlotPhoto(index: number) {
+  /** Potong foto slot (mode cover, resolusi tinggi) menjadi PNG blob. */
+  async function buildSlotPhotoBlob(index: number): Promise<Blob | null> {
     const photo = photos[index]
     const slot = slots[index]
-    if (!photo || !slot || downloadingSlot !== null) return
+    if (!photo || !slot) return null
+
+    const image = await loadImage(photo)
+    const sourceWidth = image.naturalWidth || image.width
+    const sourceHeight = image.naturalHeight || image.height
+    if (sourceWidth <= 0 || sourceHeight <= 0) {
+      throw new Error("Ukuran foto tidak valid")
+    }
+
+    // Potong dengan mode cover persis seperti yang tampil di slot.
+    const pan = photoPans[index] ?? { x: 0, y: 0 }
+    const { sx, sy, sw, sh } = getCoverSourceRect(
+      sourceWidth,
+      sourceHeight,
+      slot.w,
+      slot.h,
+      pan.x,
+      pan.y,
+    )
+
+    let outputWidth = Math.max(1, Math.round(sw))
+    let outputHeight = Math.max(1, Math.round(sh))
+    const longEdge = Math.max(outputWidth, outputHeight)
+    if (longEdge < SLOT_EXPORT_MIN_LONG_EDGE) {
+      const upscale = SLOT_EXPORT_MIN_LONG_EDGE / longEdge
+      outputWidth = Math.round(outputWidth * upscale)
+      outputHeight = Math.round(outputHeight * upscale)
+    }
+
+    const canvas = document.createElement("canvas")
+    canvas.width = outputWidth
+    canvas.height = outputHeight
+    const ctx = canvas.getContext("2d")
+    if (!ctx) throw new Error("Canvas tidak tersedia")
+
+    ctx.imageSmoothingEnabled = true
+    ctx.imageSmoothingQuality = "high"
+    ctx.drawImage(image, sx, sy, sw, sh, 0, 0, outputWidth, outputHeight)
+
+    return canvasToBlob(canvas, "image/png")
+  }
+
+  async function downloadSlotPhoto(index: number) {
+    if (!photos[index] || downloadingSlot !== null) return
 
     setDownloadingSlot(index)
     try {
-      const image = await loadImage(photo)
-      const sourceWidth = image.naturalWidth || image.width
-      const sourceHeight = image.naturalHeight || image.height
-      if (sourceWidth <= 0 || sourceHeight <= 0) {
-        throw new Error("Ukuran foto tidak valid")
-      }
-
-      // Potong dengan mode cover persis seperti yang tampil di slot.
-      const pan = photoPans[index] ?? { x: 0, y: 0 }
-      const { sx, sy, sw, sh } = getCoverSourceRect(
-        sourceWidth,
-        sourceHeight,
-        slot.w,
-        slot.h,
-        pan.x,
-        pan.y,
-      )
-
-      let outputWidth = Math.max(1, Math.round(sw))
-      let outputHeight = Math.max(1, Math.round(sh))
-      const longEdge = Math.max(outputWidth, outputHeight)
-      if (longEdge < SLOT_EXPORT_MIN_LONG_EDGE) {
-        const upscale = SLOT_EXPORT_MIN_LONG_EDGE / longEdge
-        outputWidth = Math.round(outputWidth * upscale)
-        outputHeight = Math.round(outputHeight * upscale)
-      }
-
-      const canvas = document.createElement("canvas")
-      canvas.width = outputWidth
-      canvas.height = outputHeight
-      const ctx = canvas.getContext("2d")
-      if (!ctx) throw new Error("Canvas tidak tersedia")
-
-      ctx.imageSmoothingEnabled = true
-      ctx.imageSmoothingQuality = "high"
-      ctx.drawImage(image, sx, sy, sw, sh, 0, 0, outputWidth, outputHeight)
-
-      const blob = await canvasToBlob(canvas, "image/png")
+      const blob = await buildSlotPhotoBlob(index)
+      if (!blob) return
       const url = URL.createObjectURL(blob)
       triggerDownload(url, `Panoricam-slot-${index + 1}.png`)
       window.setTimeout(() => URL.revokeObjectURL(url), 1000)
@@ -1517,9 +1623,13 @@ function BoothSession({
     }
   }
 
-  async function downloadPhotoStrip() {
+  /**
+   * Satu tombol unduh berisi bundel ZIP: strip PNG, GIF (frame gratis),
+   * foto tanpa frame per slot, dan satu klip video MP4.
+   */
+  async function downloadPhotoBundle() {
     if (isComposing) return
-    showToast("Menyiapkan PNG…", "info", 3000)
+    showToast("Menyiapkan bundel ZIP…", "info", 4000)
     setIsComposing(true)
     try {
       const base = await buildStripDataUrl(0.9)
@@ -1531,13 +1641,76 @@ function BoothSession({
       /* Jangan turunkan base full-res yang sudah dipakai meja edit. */
       setBaseStripImage((current) => current ?? base)
       setPreviewImage(image)
-      triggerDownload(image, "Panoricam-strip.png")
-      showToast("PNG tersimpan.", "success", 2000)
+
+      const entries: ZipEntry[] = [
+        { name: "Panoricam-strip.png", data: dataUrlToBlob(image) },
+      ]
+
+      if (frame.isFree) {
+        try {
+          let gifBlob = gifBlobRef.current
+          if (!gifBlob) {
+            setIsGifLoading(true)
+            setGifProgress({ percentage: 0, text: "Membuat GIF HD..." })
+            gifBlob = await createGifBlob()
+            gifBlobRef.current = gifBlob
+            setHasGif(true)
+          }
+          entries.push({ name: "Panoricam.gif", data: gifBlob })
+        } catch {
+          /* GIF gagal dibuat; file lain tetap diunduh */
+        } finally {
+          setIsGifLoading(false)
+        }
+      }
+
+      for (let index = 0; index < slots.length; index += 1) {
+        if (!photos[index]) continue
+        try {
+          const photoBlob = await buildSlotPhotoBlob(index)
+          if (photoBlob) {
+            entries.push({
+              name: `foto-tanpa-frame/foto-${index + 1}.png`,
+              data: photoBlob,
+            })
+          }
+        } catch {
+          /* lewati foto yang gagal diproses */
+        }
+      }
+
+      /* Satu file MP4: frame yang berisi klip video tiap slot (masing-masing
+       * sekitar 3 detik) diputar bersamaan dalam posisi slotnya. */
+      const framedVideoBlob = await composeFramedVideoBlob({
+        width: frame.width,
+        height: frame.height,
+        slots,
+        clips: photoClips,
+        photos,
+        photoPans,
+        overlayUrl: frame.imageUrl,
+      })
+      if (framedVideoBlob) {
+        entries.push({
+          name: `klip-video/klip-1.mp4`,
+          data: framedVideoBlob,
+        })
+      }
+
+      const zipBlob = await createZipBlob(entries)
+      const url = URL.createObjectURL(zipBlob)
+      triggerDownload(url, "Panoricam-photostrip.zip")
+      window.setTimeout(() => URL.revokeObjectURL(url), 2000)
+      showToast(
+        "Bundel tersimpan: strip, GIF, foto tanpa frame, dan video frame.",
+        "success",
+        3500,
+      )
       if (!hasShownTestimoniRef.current) {
         window.setTimeout(() => showTestimoniModal(), 1000)
       }
     } catch {
-      showToast("Gagal membuat foto strip HD. Coba lagi.", "error")
+      showToast("Gagal membuat bundel. Coba lagi.", "error")
     } finally {
       setIsComposing(false)
     }
@@ -1670,30 +1843,6 @@ function BoothSession({
       })
     })
   }, [photoPans, photos, slots])
-
-  async function handleCreateGif() {
-    setIsGifLoading(true)
-    setGifProgress({ percentage: 0, text: "Membuat GIF HD..." })
-    try {
-      const blob = await createGifBlob()
-      gifBlobRef.current = blob
-      setHasGif(true)
-      setIsGifLoading(false)
-
-      const url = URL.createObjectURL(blob)
-      triggerDownload(url, "Panoricam.gif")
-      window.setTimeout(() => URL.revokeObjectURL(url), 1000)
-
-      showToast(
-        "GIF siap. Kamu juga bisa mengirimnya lewat email.",
-        "success",
-        3000,
-      )
-    } catch {
-      setIsGifLoading(false)
-      showToast("GIF gagal dibuat. Coba lagi.", "error")
-    }
-  }
 
   /* --- Email ------------------------------------------------------------- */
 
@@ -2103,6 +2252,25 @@ function BoothSession({
               </div>
             </div>
 
+            {poseReferences.length > 0 ? (
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-2 rounded-[3px] border border-[#BF3131]/30 bg-[#FEF3E2] px-3 py-2.5 sm:px-4">
+                <div className="min-w-0">
+                  <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-[#7A5A50]">
+                    Ide pose
+                  </p>
+                  <p className="text-xs text-[#5B3A32]">
+                    Bingung bergaya? Lihat referensi pose sebelum memotret.
+                  </p>
+                </div>
+                <PoseReferenceButton
+                  references={poseReferences}
+                  disabled={isCapturing}
+                  triggerLabel="Butuh ide pose?"
+                  triggerClassName={`inline-flex min-h-10 shrink-0 items-center justify-center gap-1.5 rounded-[2px] bg-[#BF3131] px-4 py-2 text-xs font-semibold text-[#FEF3E2] shadow-[3px_3px_0_#7A1C1C] transition hover:-translate-y-0.5 hover:bg-[#A02828] disabled:pointer-events-none disabled:opacity-40 ${FOCUS_RING}`}
+                />
+              </div>
+            ) : null}
+
             <div className="mt-3 border border-[#BF3131]/25 bg-[#FFFBF3]">
               <div className="flex items-stretch border-b border-dashed border-[#BF3131]/20">
                 <span className="flex w-14 shrink-0 items-center justify-center border-r border-dashed border-[#BF3131]/20 px-1 text-center text-[9px] font-bold uppercase leading-[1.2] tracking-[0.12em] text-[#7A5A50] sm:w-16">
@@ -2153,7 +2321,6 @@ function BoothSession({
 
                   <button
                     type="button"
-                    aria-pressed={countdownSetting !== 0}
                     onClick={() => {
                       const currentIndex =
                         COUNTDOWN_OPTIONS.indexOf(countdownSetting)
@@ -2161,16 +2328,10 @@ function BoothSession({
                         (currentIndex + 1) % COUNTDOWN_OPTIONS.length
                       setCountdownSetting(COUNTDOWN_OPTIONS[nextIndex])
                     }}
-                    className={`inline-flex min-h-9 items-center justify-center gap-1.5 rounded-[2px] border px-2 text-[11px] font-semibold tabular-nums transition ${
-                      countdownSetting !== 0
-                        ? "border-[#BF3131] bg-[#BF3131]/[0.1] text-[#BF3131]"
-                        : "border-[#BF3131]/20 bg-[#FFFBF3] text-[#7A3E32] hover:border-[#BF3131]/45 hover:bg-[#FEF3E2]"
-                    } ${FOCUS_RING}`}
+                    className={`inline-flex min-h-9 items-center justify-center gap-1.5 rounded-[2px] border border-[#BF3131] bg-[#BF3131]/[0.1] px-2 text-[11px] font-semibold text-[#BF3131] tabular-nums transition ${FOCUS_RING}`}
                   >
                     <Icon name="timer" className="h-4 w-4 shrink-0" />
-                    {countdownSetting === 0
-                      ? "No timer"
-                      : `Timer ${countdownSetting}s`}
+                    Timer {countdownSetting}s
                   </button>
 
                   {showFlashToggle ? (
@@ -2972,8 +3133,8 @@ function BoothSession({
               Strip kamu siap.
             </h2>
             <p className="mt-1 text-xs text-[#7A5A50]">
-              PNG resolusi tinggi · simpan strip, cetak, atau bagikan
-              {frame.isFree ? " · GIF bisa dibuat di sini" : ""}.
+              Satu file ZIP berisi strip PNG, {frame.isFree ? "GIF, " : ""}
+              foto tanpa frame, dan satu video frame (klip 3 detik per slot).
             </p>
 
             <div className="mt-4 flex justify-center">
@@ -3047,46 +3208,15 @@ function BoothSession({
                 id="modalDownloadButton"
                 disabled={isComposing}
                 onClick={() => {
-                  void downloadPhotoStrip()
+                  void downloadPhotoBundle()
                 }}
                 className={`${BTN_PRIMARY} w-full`}
               >
                 <Icon name="download" />
-                {isComposing ? "Menyiapkan…" : "Unduh PNG"}
+                {isComposing ? "Menyiapkan…" : "Unduh Semua (ZIP)"}
               </button>
 
-              {takenCount > 0 ? (
-                <div className="border-2 border-[#BF3131]/35 bg-[#FFF1E7] p-3 shadow-[3px_3px_0_rgba(122,28,28,0.12)]">
-                  <p className="flex items-center gap-2 text-xs font-bold text-[#2A0A0A]">
-                    <span className="flex h-7 w-7 items-center justify-center rounded-[2px] bg-[#BF3131] text-[#FEF3E2]">
-                      <Icon name="download" className="h-4 w-4" />
-                    </span>
-                    Unduh foto per slot
-                  </p>
-                  <p className="mt-2 text-[10px] leading-relaxed text-[#7A5A50]">
-                    Posisi geser foto ikut tersimpan.
-                  </p>
-                  <div className="mt-2 grid grid-cols-2 gap-2">
-                    {slots.map((_, index) =>
-                      photos[index] ? (
-                        <button
-                          key={`modal-download-slot-${index}`}
-                          type="button"
-                          disabled={downloadingSlot !== null}
-                          onClick={() => {
-                            void downloadSlotPhoto(index)
-                          }}
-                          className={BTN_SLOT_DOWNLOAD}
-                        >
-                          <Icon name="download" className="h-4 w-4" />
-                        </button>
-                      ) : null,
-                    )}
-                  </div>
-                </div>
-              ) : null}
-
-              <div className="grid grid-cols-2 gap-2">
+              <div className={`grid gap-2 ${frame.isFree ? "grid-cols-2" : ""}`}>
                 <button
                   type="button"
                   id="modalDriveButton"
@@ -3099,24 +3229,11 @@ function BoothSession({
                 {frame.isFree ? (
                   <button
                     type="button"
-                    id="modalGifButton"
-                    onClick={() => {
-                      void handleCreateGif()
-                    }}
-                    className={BTN_SECONDARY}
-                  >
-                    <Icon name="film" className="h-4 w-4" />
-                    Unduh GIF
-                  </button>
-                ) : null}
-                {frame.isFree ? (
-                  <button
-                    type="button"
                     id="modalShareButton"
                     onClick={() => {
                       void sharePhotoStrip()
                     }}
-                    className={`${BTN_SECONDARY} col-span-2`}
+                    className={BTN_SECONDARY}
                   >
                     <Icon name="share" className="h-4 w-4" />
                     Bagikan
@@ -3650,6 +3767,9 @@ function BoothSession({
           initialFilter={stripFilter}
           onClose={handleEditorClose}
           onApply={handleEditorApply}
+          poseSlots={slots}
+          frameWidth={frame.width}
+          frameHeight={frame.height}
         />
       ) : null}
 

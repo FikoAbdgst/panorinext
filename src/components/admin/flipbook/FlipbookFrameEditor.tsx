@@ -26,7 +26,7 @@ export function FlipbookFrameEditor({ frame }: { frame: FlipbookFrame }) {
               Pengaturan tipe frame
             </h2>
             <p className="text-xs text-neutral-500">
-              Nama, slug, urutan, dan status tampil di pemilih frame user.
+              Nama, slug, dan status tampil di pemilih frame user. Urutan diatur otomatis.
             </p>
           </div>
           <span

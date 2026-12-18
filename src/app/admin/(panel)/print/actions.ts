@@ -7,6 +7,7 @@ import { STORAGE_BUCKETS } from "@/lib/constants";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { requireAdmin } from "@/lib/supabase/auth";
 import { isSupabaseAdminConfigured } from "@/lib/supabase/config";
+import { getNextSortOrder } from "@/lib/supabase/next-sort-order";
 import type { Database } from "@/lib/supabase/database.types";
 import type { PrintOrderStatus } from "@/lib/supabase/database.types";
 
@@ -128,7 +129,6 @@ type ProductFields = {
   minQty: number;
   maxQty: number;
   isActive: boolean;
-  sortOrder: number;
 };
 
 function readProductFields(
@@ -140,7 +140,6 @@ function readProductFields(
   const price = asInt(formData, "price");
   const minQty = asInt(formData, "min_qty");
   const maxQty = asInt(formData, "max_qty");
-  const sortOrder = asInt(formData, "sort_order");
   const isActive = formData.get("is_active") === "on";
 
   if (!name) return { error: "Nama produk wajib diisi." };
@@ -163,9 +162,6 @@ function readProductFields(
   if (maxQty < minQty) {
     return { error: "Jumlah maksimum tidak boleh lebih kecil dari minimum." };
   }
-  if (!Number.isInteger(sortOrder) || sortOrder < 0) {
-    return { error: "Urutan harus bilangan bulat ≥ 0." };
-  }
 
   return {
     name,
@@ -175,7 +171,6 @@ function readProductFields(
     minQty,
     maxQty,
     isActive,
-    sortOrder,
   };
 }
 
@@ -212,6 +207,7 @@ export async function createPrintProductAction(formData: FormData): Promise<void
   if ("error" in fields) back("products", fields.error, "error");
 
   const supabase = createAdminClient();
+  const sortOrder = await getNextSortOrder("print_products");
   const { error } = await supabase.from("print_products").insert({
     name: fields.name,
     description: fields.description,
@@ -220,7 +216,7 @@ export async function createPrintProductAction(formData: FormData): Promise<void
     min_qty: fields.minQty,
     max_qty: fields.maxQty,
     is_active: fields.isActive,
-    sort_order: fields.sortOrder,
+    sort_order: sortOrder,
   });
   if (error) {
     back("products", `Gagal menambah produk: ${error.message}`, "error");
@@ -256,7 +252,6 @@ export async function updatePrintProductAction(formData: FormData): Promise<void
       min_qty: fields.minQty,
       max_qty: fields.maxQty,
       is_active: fields.isActive,
-      sort_order: fields.sortOrder,
     })
     .eq("id", id);
   if (error) {
@@ -316,7 +311,6 @@ type ZoneFields = {
   maxKm: number;
   price: number;
   isActive: boolean;
-  sortOrder: number;
 };
 
 function readZoneFields(formData: FormData): { error: string } | ZoneFields {
@@ -324,7 +318,6 @@ function readZoneFields(formData: FormData): { error: string } | ZoneFields {
   const minKm = asNumber(formData, "min_km");
   const maxKm = asNumber(formData, "max_km");
   const price = asInt(formData, "price");
-  const sortOrder = asInt(formData, "sort_order");
   const isActive = formData.get("is_active") === "on";
 
   if (!label) return { error: "Label zona wajib diisi." };
@@ -339,11 +332,8 @@ function readZoneFields(formData: FormData): { error: string } | ZoneFields {
   if (!Number.isInteger(price) || price < 0) {
     return { error: "Ongkir harus bilangan bulat ≥ 0." };
   }
-  if (!Number.isInteger(sortOrder) || sortOrder < 0) {
-    return { error: "Urutan harus bilangan bulat ≥ 0." };
-  }
 
-  return { label, minKm, maxKm, price, isActive, sortOrder };
+  return { label, minKm, maxKm, price, isActive };
 }
 
 async function findOverlappingZone(
@@ -378,13 +368,14 @@ export async function createPrintZoneAction(formData: FormData): Promise<void> {
   }
 
   const supabase = createAdminClient();
+  const sortOrder = await getNextSortOrder("print_shipping_zones");
   const { error } = await supabase.from("print_shipping_zones").insert({
     label: fields.label,
     min_km: fields.minKm,
     max_km: fields.maxKm,
     price: fields.price,
     is_active: fields.isActive,
-    sort_order: fields.sortOrder,
+    sort_order: sortOrder,
   });
   if (error) {
     back("zones", `Gagal menambah zona: ${error.message}`, "error");
@@ -417,7 +408,6 @@ export async function updatePrintZoneAction(formData: FormData): Promise<void> {
       max_km: fields.maxKm,
       price: fields.price,
       is_active: fields.isActive,
-      sort_order: fields.sortOrder,
     })
     .eq("id", id);
   if (error) {
