@@ -2826,8 +2826,8 @@ body.modal-open {
 }
 
 .lab-marquee {
-  width: 100vw;
-  margin-left: calc(50% - 50vw);
+  width: 100%;
+  margin-left: 0;
   -webkit-mask-image: linear-gradient(to right,
       transparent,
       #000 5%,

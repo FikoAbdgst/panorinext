@@ -49,7 +49,7 @@ function Stars({ rating }: { rating: number }) {
         <svg
           key={index}
           aria-hidden="true"
-          className={`h-3.5 w-3.5 ${
+          className={`h-3 w-3 sm:h-3.5 sm:w-3.5 ${
             index < rating ? "fill-[#BF3131]" : "fill-[#BF3131]/20"
           }`}
           viewBox="0 0 20 20"
@@ -67,21 +67,23 @@ function TestimonialMeta({ testimonial }: { testimonial: TestimonialItem }) {
   const initial = name.charAt(0).toUpperCase()
 
   return (
-    <div className="flex items-center justify-between gap-3">
-      <div className="flex min-w-0 items-center gap-3">
-        <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#BF3131] text-sm font-bold text-[#FEF3E2]">
+    <div className="flex items-center justify-between gap-2">
+      <div className="flex min-w-0 items-center gap-2">
+        <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#BF3131] text-[11px] font-bold text-[#FEF3E2] sm:h-8 sm:w-8 sm:text-xs">
           {initial}
         </div>
         <div className="min-w-0">
-          <h3 className="truncate text-sm font-bold text-[#2A0A0A]">{name}</h3>
-          <p className="text-[9px] font-semibold uppercase tracking-[0.18em] text-[#9A6B5E]">
+          <h3 className="truncate text-[11px] font-bold text-[#2A0A0A] sm:text-xs">
+            {name}
+          </h3>
+          <p className="truncate text-[8px] font-semibold uppercase tracking-[0.12em] text-[#9A6B5E] sm:text-[9px] sm:tracking-[0.18em]">
             {formatDate(testimonial.created_at)}
           </p>
         </div>
       </div>
       <span
         aria-hidden="true"
-        className="flex h-8 w-8 shrink-0 items-center justify-center border border-[#BF3131]/20 bg-[#FEF3E2] text-base"
+        className="flex h-6 w-6 shrink-0 items-center justify-center border border-[#BF3131]/20 bg-[#FEF3E2] text-xs sm:h-7 sm:w-7 sm:text-sm"
       >
         {pickEmoji(testimonial.emoji, testimonial.rating)}
       </span>
@@ -102,9 +104,9 @@ function TestimonialFrameTag({
       : "Photobooth"
 
   return (
-    <div className="mt-auto pt-3">
-      <div className="flex items-center justify-between gap-3 border-t border-dashed border-[#BF3131]/20 pt-3">
-        <span className="truncate text-[9px] font-bold uppercase tracking-[0.12em] text-[#BF3131]">
+    <div className="mt-auto pt-2 sm:pt-3">
+      <div className="flex items-center justify-between gap-2 border-t border-dashed border-[#BF3131]/20 pt-2 sm:gap-3 sm:pt-3">
+        <span className="truncate text-[8px] font-bold uppercase tracking-[0.1em] text-[#BF3131] sm:text-[9px] sm:tracking-[0.12em]">
           {label}
         </span>
       </div>
@@ -131,7 +133,7 @@ function TestimonialCard({
   return (
     <article
       className={`relative shrink-0 ${rotation} ${
-        isPhoto ? "w-[262px] sm:w-[300px]" : "w-[292px] sm:w-[336px]"
+        isPhoto ? "w-[164px] sm:w-[228px]" : "w-[178px] sm:w-[248px]"
       }`}
     >
       <button
@@ -142,45 +144,45 @@ function TestimonialCard({
         aria-haspopup="dialog"
         className={`group relative flex w-full flex-col border text-left transition duration-300 hover:-translate-y-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BF3131] focus-visible:ring-offset-2 focus-visible:ring-offset-[#FEF3E2] ${
           isPhoto
-            ? "border-[#BF3131]/25 bg-[#FFFBF3] p-3 shadow-[5px_5px_0_rgba(191,49,49,0.08)] hover:border-[#BF3131]/55 hover:shadow-[7px_7px_0_rgba(191,49,49,0.14)]"
-            : "min-h-[236px] border-[#BF3131]/20 bg-[#FFFBF3] p-6 shadow-[5px_5px_0_rgba(191,49,49,0.06)] hover:border-[#BF3131]/50 hover:shadow-[7px_7px_0_rgba(191,49,49,0.12)]"
+            ? "border-[#BF3131]/25 bg-[#FFFBF3] p-2 shadow-[3px_3px_0_rgba(191,49,49,0.08)] hover:border-[#BF3131]/55 hover:shadow-[5px_5px_0_rgba(191,49,49,0.14)] sm:p-2.5"
+            : "min-h-[150px] border-[#BF3131]/20 bg-[#FFFBF3] p-3.5 shadow-[3px_3px_0_rgba(191,49,49,0.06)] hover:border-[#BF3131]/50 hover:shadow-[5px_5px_0_rgba(191,49,49,0.12)] sm:min-h-[176px] sm:p-4"
         }`}
       >
         {isFlipbook ? (
           <span
             aria-hidden="true"
-            className="absolute -top-2 right-6 rotate-2 border border-[#BF3131]/25 bg-[#BF3131] px-2 py-0.5 text-[8px] font-bold uppercase tracking-[0.16em] text-[#FEF3E2] shadow-[2px_2px_0_#7A1C1C]"
+            className="absolute -top-2 right-4 rotate-2 border border-[#BF3131]/25 bg-[#BF3131] px-1.5 py-0.5 text-[7px] font-bold uppercase tracking-[0.14em] text-[#FEF3E2] shadow-[2px_2px_0_#7A1C1C] sm:right-6 sm:px-2 sm:text-[8px]"
           >
             Flipbook
           </span>
         ) : null}
         <span
           aria-hidden="true"
-          className="absolute -top-2 left-8 h-4 w-16 -rotate-2 bg-[#F16767]/20"
+          className="absolute -top-2 left-5 h-3 w-12 -rotate-2 bg-[#F16767]/20 sm:left-8 sm:h-4 sm:w-16"
         />
 
         {isPhoto ? (
           <>
-            <div className="relative flex h-[330px] items-center justify-center overflow-hidden border border-[#2A0A0A]/10 bg-[#F6E7D0] p-2 sm:h-[380px]">
+            <div className="relative flex h-[196px] items-center justify-center overflow-hidden border border-[#2A0A0A]/10 bg-[#F6E7D0] p-1.5 sm:h-[264px] sm:p-2">
               <Image
                 src={testimonial.photo_url ?? ""}
                 alt={`Fotostrip ${name}`}
                 fill
-                sizes="(max-width: 640px) 90vw, 420px"
+                sizes="(max-width: 640px) 50vw, 320px"
                 loading="lazy"
                 className="object-contain"
               />
             </div>
 
-            <div className="mt-4">
+            <div className="mt-2.5 sm:mt-3">
               <TestimonialMeta testimonial={testimonial} />
             </div>
 
-            <div className="mt-3">
+            <div className="mt-2">
               <Stars rating={testimonial.rating} />
             </div>
 
-            <p className="mt-2 line-clamp-2 min-h-[42px] text-sm leading-relaxed text-[#4A2A22]">
+            <p className="mt-1.5 line-clamp-2 min-h-[32px] text-[11px] leading-snug text-[#4A2A22] sm:min-h-[36px] sm:text-xs">
               {testimonial.message}
             </p>
 
@@ -190,7 +192,7 @@ function TestimonialCard({
           <>
             <span
               aria-hidden="true"
-              className="pointer-events-none absolute right-4 top-1 select-none font-serif text-[88px] leading-none text-[#BF3131]/15"
+              className="pointer-events-none absolute right-3 top-0 select-none font-serif text-[56px] leading-none text-[#BF3131]/15 sm:right-4 sm:text-[72px]"
             >
               &rdquo;
             </span>
@@ -199,11 +201,11 @@ function TestimonialCard({
               <Stars rating={testimonial.rating} />
             </div>
 
-            <p className="relative mt-3 line-clamp-4 min-h-[96px] text-[15px] leading-relaxed text-[#3A1B14]">
+            <p className="relative mt-2 line-clamp-3 min-h-[52px] text-[11px] leading-relaxed text-[#3A1B14] sm:min-h-[64px] sm:text-[13px]">
               {testimonial.message}
             </p>
 
-            <div className="relative mt-5">
+            <div className="relative mt-3">
               <TestimonialMeta testimonial={testimonial} />
             </div>
 
@@ -410,10 +412,10 @@ export function TestimonialMarquee({ items }: { items: TestimonialItem[] }) {
         />
 
         {/* Wrapper diam: fade tipis kiri-kanan + ruang vertikal agar kartu tidak terpotong */}
-        <div className="relative py-6 [--fade:20px] sm:[--fade:36px] [-webkit-mask-image:linear-gradient(to_right,transparent,#000_var(--fade),#000_calc(100%_-_var(--fade)),transparent)] [mask-image:linear-gradient(to_right,transparent,#000_var(--fade),#000_calc(100%_-_var(--fade)),transparent)]">
+        <div className="relative py-4 [--fade:10px] [-webkit-mask-image:linear-gradient(to_right,transparent,#000_var(--fade),#000_calc(100%_-_var(--fade)),transparent)] [mask-image:linear-gradient(to_right,transparent,#000_var(--fade),#000_calc(100%_-_var(--fade)),transparent)] sm:py-5 sm:[--fade:28px]">
           <div
             ref={scrollerRef}
-            className="relative overflow-x-auto overflow-y-hidden [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+            className="relative overflow-x-auto overflow-y-hidden [overscroll-behavior-x:contain] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
             style={{ cursor: "grab", touchAction: "pan-x" }}
             onPointerDown={onPointerDown}
             onPointerMove={onPointerMove}
@@ -446,7 +448,7 @@ export function TestimonialMarquee({ items }: { items: TestimonialItem[] }) {
                   {loopItems.map((testimonial, index) => (
                     <div
                       key={`${group}-${testimonial.id}-${index}`}
-                      className="mx-2 flex"
+                      className="mx-1.5 flex sm:mx-2"
                     >
                       <TestimonialCard
                         testimonial={testimonial}
@@ -480,21 +482,21 @@ export function TestimonialMarquee({ items }: { items: TestimonialItem[] }) {
             >
               <div
                 data-lenis-prevent
-                className="relative max-h-[90vh] w-full max-w-lg overflow-y-auto border border-[#BF3131]/30 bg-[#FEF3E2] p-6 shadow-[10px_10px_0_rgba(42,10,10,0.25)] sm:p-8"
+                className="relative max-h-[90svh] w-full max-w-lg overflow-y-auto rounded-t-[16px] border border-[#BF3131]/30 bg-[#FEF3E2] p-5 shadow-[0_-18px_50px_-30px_rgba(42,10,10,0.45)] sm:max-h-[90vh] sm:rounded-[2px] sm:p-8 sm:shadow-[10px_10px_0_rgba(42,10,10,0.25)]"
               >
                 <button
                   ref={closeRef}
                   type="button"
                   onClick={closeModal}
                   aria-label="Tutup testimoni"
-                  className="absolute right-4 top-4 flex h-10 w-10 items-center justify-center border border-[#BF3131]/25 bg-[#FFFBF3] text-2xl leading-none text-[#BF3131] transition hover:bg-[#FEF3E2] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BF3131] focus-visible:ring-offset-2 focus-visible:ring-offset-[#FEF3E2]"
+                  className="absolute right-3 top-3 flex h-11 w-11 items-center justify-center border border-[#BF3131]/25 bg-[#FFFBF3] text-2xl leading-none text-[#BF3131] transition hover:bg-[#FEF3E2] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BF3131] focus-visible:ring-offset-2 focus-visible:ring-offset-[#FEF3E2] sm:right-4 sm:top-4"
                 >
                   ×
                 </button>
 
                 <h2
                   id="testimonial-dialog-title"
-                  className="mt-4 pr-10 text-3xl font-extrabold leading-tight tracking-[-0.04em] text-[#2A0A0A]"
+                  className="mt-3 pr-12 text-2xl font-extrabold leading-tight tracking-[-0.04em] text-[#2A0A0A] sm:mt-4 sm:text-3xl"
                 >
                   {current.name?.trim() || "Tamu PanoriCam"}
                 </h2>
@@ -519,11 +521,11 @@ export function TestimonialMarquee({ items }: { items: TestimonialItem[] }) {
                   </div>
                 ) : null}
 
-                <p className="mt-6 text-base leading-relaxed text-[#4A2A22]">
+                <p className="mt-5 text-[15px] leading-relaxed text-[#4A2A22] sm:mt-6 sm:text-base">
                   {current.message ?? ""}
                 </p>
 
-                <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-dashed border-[#BF3131]/25 pt-4">
+                <div className="mt-5 flex flex-col items-stretch gap-3 border-t border-dashed border-[#BF3131]/25 pt-4 sm:mt-6 sm:flex-row sm:items-center sm:justify-between">
                   <span className="text-[10px] font-bold uppercase tracking-[0.16em] text-[#BF3131]">
                     {current.source === "flipbook"
                       ? "Flipbook · 20 halaman"
@@ -534,7 +536,7 @@ export function TestimonialMarquee({ items }: { items: TestimonialItem[] }) {
                   <Link
                     href={current.source === "flipbook" ? "/flipbook" : "/frame"}
                     onClick={closeModal}
-                    className="inline-flex min-h-11 items-center justify-center gap-2 rounded-[2px] bg-[#BF3131] px-5 py-3 text-sm font-semibold text-[#FEF3E2] shadow-[3px_3px_0_#7A1C1C] transition hover:-translate-y-0.5 hover:bg-[#A02828] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BF3131] focus-visible:ring-offset-2 focus-visible:ring-offset-[#FEF3E2]"
+                    className="inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-[2px] bg-[#BF3131] px-5 py-3 text-sm font-semibold text-[#FEF3E2] shadow-[3px_3px_0_#7A1C1C] transition hover:-translate-y-0.5 hover:bg-[#A02828] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BF3131] focus-visible:ring-offset-2 focus-visible:ring-offset-[#FEF3E2] sm:min-h-11 sm:w-auto"
                   >
                     {current.source === "flipbook"
                       ? "Coba flipbook"

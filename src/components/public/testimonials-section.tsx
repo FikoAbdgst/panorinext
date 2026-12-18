@@ -15,7 +15,7 @@ export async function TestimonialsSection() {
   return (
     <section
       id="testimoni"
-      className="relative scroll-mt-28 overflow-hidden bg-[#FEF3E2] pb-16 pt-10 font-['Poppins'] sm:pb-20 sm:pt-14"
+      className="relative scroll-mt-28 overflow-hidden bg-[#FEF3E2] pb-14 pt-9 font-['Poppins'] sm:pb-20 sm:pt-14"
     >
       <div
         aria-hidden="true"
@@ -29,7 +29,7 @@ export async function TestimonialsSection() {
               suppressHydrationWarning
               data-aos="lab-sweep"
               data-aos-duration="1100"
-              className="text-balance text-3xl font-extrabold leading-[0.98] tracking-[-0.035em] text-[#2A0A0A] sm:text-5xl"
+              className="text-balance text-[2rem] font-extrabold leading-[0.98] tracking-[-0.035em] text-[#2A0A0A] sm:text-5xl"
             >
               Catatan dari{" "}
               <span className="text-[#BF3131]">Kustomer kami.</span>
@@ -39,7 +39,7 @@ export async function TestimonialsSection() {
               data-aos="lab-focus"
               data-aos-duration="1000"
               data-aos-delay="140"
-              className="mt-4 max-w-xl text-sm leading-relaxed text-[#5B3A32] sm:text-base"
+              className="mt-3 max-w-xl text-[13px] leading-relaxed text-[#5B3A32] sm:mt-4 sm:text-base"
             >
               Mereka yang udah nyobain PanoriCam, ini katanya!
             </p>

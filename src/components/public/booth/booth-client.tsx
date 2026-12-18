@@ -823,6 +823,36 @@ function BoothSession({
   )
   const panelWidth = Math.round(frame.width * scale)
   const panelHeight = Math.round(frame.height * scale)
+  /* Tombol ganti/unduh diletakkan di gutter kiri & kanan frame. Slot dalam
+   * satu baris (frame 2 kolom) punya pusat vertikal yang sama, sehingga
+   * tanpa penumpukan tombol slot kanan menutupi tombol slot kiri dan klik
+   * selalu mengenai slot terakhir. Sebar tombol yang bertabrakan ke bawah. */
+  const slotActionTops = useMemo(() => {
+    const ACTION_SIZE = 40
+    const ACTION_GAP = 4
+    const desiredTops = slots.map(
+      (slot) => (slot.y + slot.h / 2) * scale - ACTION_SIZE / 2,
+    )
+    const order = slots
+      .map((_, index) => index)
+      .sort(
+        (a, b) => desiredTops[a] - desiredTops[b] || slots[a].x - slots[b].x,
+      )
+    const tops = new Array<number>(slots.length).fill(0)
+    let cursor = 0
+    for (const index of order) {
+      const top = Math.max(Math.max(0, desiredTops[index]), cursor)
+      tops[index] = top
+      cursor = top + ACTION_SIZE + ACTION_GAP
+    }
+    const overflow = cursor - ACTION_GAP - panelHeight
+    if (overflow > 0) {
+      for (const index of order) {
+        tops[index] -= overflow
+      }
+    }
+    return tops
+  }, [slots, scale, panelHeight])
   const showFlashToggle =
     facingMode === "user" || (isMobile && facingMode === "environment")
   /* Flash hanya berlaku saat tombolnya tampil: di Laravel, menyembunyikan tombol
@@ -2864,7 +2894,7 @@ function BoothSession({
                       disabled={!photos[index] || isCapturing}
                       className={`group absolute left-0 z-40 flex h-10 w-10 items-center justify-center rounded-[3px] text-[#BF3131] transition-colors hover:bg-[#BF3131]/10 hover:text-[#A02828] active:bg-[#BF3131]/15 disabled:cursor-not-allowed disabled:pointer-events-none disabled:opacity-30 ${FOCUS_RING}`}
                       style={{
-                        top: (slot.y + slot.h / 2) * scale - 20,
+                        top: slotActionTops[index],
                       }}
                       onClick={() => setRetakeIndex(index)}
                     >
@@ -2881,7 +2911,7 @@ function BoothSession({
                       className={`group absolute z-40 flex h-10 w-10 items-center justify-center rounded-[3px] text-[#BF3131] transition-colors hover:bg-[#BF3131]/10 hover:text-[#A02828] active:bg-[#BF3131]/15 disabled:cursor-not-allowed disabled:pointer-events-none disabled:opacity-30 ${FOCUS_RING}`}
                       style={{
                         left: panelWidth + 48,
-                        top: (slot.y + slot.h / 2) * scale - 20,
+                        top: slotActionTops[index],
                       }}
                       onClick={() => {
                         void downloadSlotPhoto(index)

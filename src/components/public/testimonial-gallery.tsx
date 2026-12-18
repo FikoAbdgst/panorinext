@@ -51,7 +51,7 @@ export function TestimonialGallery({ items }: { items: TestimonialItem[] }) {
   const showTabs = tabs.length > 1
 
   return (
-    <div className="mt-10">
+    <div className="mt-8 sm:mt-10">
       <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
         <div
           className={`flex flex-col gap-4 sm:flex-row sm:items-end ${
@@ -66,7 +66,7 @@ export function TestimonialGallery({ items }: { items: TestimonialItem[] }) {
               data-aos="lab-focus"
               data-aos-duration="900"
               data-aos-delay="80"
-              className="flex flex-wrap gap-1 border border-[#BF3131]/25 bg-[#FFFBF3] p-1"
+              className="flex max-w-full gap-1 self-start overflow-x-auto border border-[#BF3131]/25 bg-[#FFFBF3] p-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
             >
               {tabs.map((tab) => {
                 const isActive = tab.key === active.key
@@ -79,7 +79,7 @@ export function TestimonialGallery({ items }: { items: TestimonialItem[] }) {
                     aria-selected={isActive}
                     aria-controls="testimoni-panel"
                     onClick={() => setFilter(tab.key)}
-                    className={`inline-flex min-h-10 items-center gap-2 px-4 text-[10px] font-bold uppercase tracking-[0.18em] transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BF3131] focus-visible:ring-offset-2 focus-visible:ring-offset-[#FEF3E2] ${
+                    className={`inline-flex min-h-10 shrink-0 items-center gap-2 whitespace-nowrap px-3 text-[10px] font-bold uppercase tracking-[0.18em] transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BF3131] focus-visible:ring-offset-2 focus-visible:ring-offset-[#FEF3E2] sm:px-4 ${
                       isActive
                         ? "bg-[#BF3131] text-[#FEF3E2] shadow-[2px_2px_0_#7A1C1C]"
                         : "text-[#7A5A50] hover:bg-[#BF3131]/10 hover:text-[#2A0A0A]"
@@ -107,7 +107,7 @@ export function TestimonialGallery({ items }: { items: TestimonialItem[] }) {
         id="testimoni-panel"
         role="tabpanel"
         aria-labelledby={showTabs ? `testimoni-tab-${active.key}` : undefined}
-        className="mt-4 w-full"
+        className="mt-3 w-full sm:mt-4"
       >
         <TestimonialMarquee key={active.key} items={active.items} />
       </div>
