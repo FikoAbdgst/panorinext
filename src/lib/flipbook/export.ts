@@ -682,38 +682,61 @@ function emptyPageAssets(): Array<LoadedAsset | null> {
   return Array.from({ length: FLIPBOOK_OVERLAY_PAGE_COUNT }, () => null);
 }
 
+/**
+ * Foto pertama dipasang di belakang cover, bukan di atasnya. Area bolong cover
+ * transparan sehingga foto tetap terlihat, sementara teks/sticker yang menutup
+ * area bolong tetap berada di lapisan paling atas.
+ */
+async function drawPhotoBehindCover(
+  canvas: HTMLCanvasElement,
+  photo: string | null | undefined,
+): Promise<void> {
+  if (!photo) {
+    return;
+  }
+  const image = await loadImageElement(photo).catch(() => null);
+  if (!image) {
+    return;
+  }
+  const ctx = getContext(canvas);
+  ctx.save();
+  ctx.globalCompositeOperation = "destination-over";
+  drawCoverImage(ctx, image, 0, 0, canvas.width, canvas.height);
+  ctx.restore();
+}
+
 export async function createCoverPng(
   photos: string[],
   meta: FlipbookMeta,
   frame: FlipbookFrame | null = null,
   editedCover: string | null = null,
 ): Promise<Blob> {
+  let canvas: HTMLCanvasElement | null = null;
+
   if (editedCover) {
     const [flatCover, coverAsset] = await Promise.all([
       loadImageElement(editedCover).catch(() => null),
       loadAsset(frame?.cover),
     ]);
     if (flatCover) {
-      return canvasToPngBlob(
-        renderPageCanvas(
-          [null],
-          meta,
-          { type: "cover" },
-          photos.length,
-          undefined,
-          {
-            cover: coverAsset,
-            pages: emptyPageAssets(),
-          },
-          flatCover,
-        ),
+      canvas = renderPageCanvas(
+        [null],
+        meta,
+        { type: "cover" },
+        photos.length,
+        undefined,
+        {
+          cover: coverAsset,
+          pages: emptyPageAssets(),
+        },
+        flatCover,
       );
     }
   }
 
-  const coverAsset = await loadAsset(frame?.cover);
-  return canvasToPngBlob(
-    renderPageCanvas(
+  if (!canvas) {
+    const coverAsset = await loadAsset(frame?.cover);
+    canvas = renderPageCanvas(
       [null],
       meta,
       { type: "cover" },
@@ -723,8 +746,11 @@ export async function createCoverPng(
         cover: coverAsset,
         pages: emptyPageAssets(),
       },
-    ),
-  );
+    );
+  }
+
+  await drawPhotoBehindCover(canvas, photos[0]);
+  return canvasToPngBlob(canvas);
 }
 
 /**

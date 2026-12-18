@@ -145,17 +145,16 @@ function OverlayCoverPage({
 
 /**
  * Cover hasil edit yang sudah diratakan. Cover sendiri tanpa foto, tapi area
- * bolongnya transparan sehingga foto layer berikutnya tetap terlihat.
- * Arsiran area bolong tetap ditampilkan (indikator visual) bila frame punya cutout.
+ * bolongnya transparan sehingga foto layer di bawahnya tetap terlihat. Foto
+ * sengaja tetap di bawah cover agar teks/sticker yang menutup area bolong
+ * tidak tertimpa foto lagi.
  */
 function FlatCoverPage({
   image,
   photo,
-  asset,
 }: {
   image: string
   photo: string | null
-  asset: FlipbookAsset | null
 }) {
   return (
     <div className="relative h-full w-full overflow-hidden bg-[#FFFBF3]">
@@ -175,14 +174,6 @@ function FlatCoverPage({
         draggable={false}
         className="absolute inset-0 z-10 h-full w-full object-cover"
       />
-      {asset && asset.cutouts.length > 0 ? (
-        <FlipbookCutouts
-          asset={asset}
-          photo={photo}
-          className="z-20"
-          showGuides={false}
-        />
-      ) : null}
     </div>
   )
 }
@@ -201,7 +192,7 @@ function CoverPage({
   flatImage: string | null
 }) {
   if (flatImage) {
-    return <FlatCoverPage image={flatImage} photo={photo} asset={asset} />
+    return <FlatCoverPage image={flatImage} photo={photo} />
   }
 
   if (asset) {
@@ -1024,7 +1015,7 @@ export function FlipbookViewer({
                 >
                   <path d="M12 3v10M8 9l4 4 4-4M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3" />
                 </svg>
-                Unduh semua foto ({photos.length})
+                Unduh semua (cover + {photos.length} foto)
               </button>
               <button
                 type="button"
@@ -1067,8 +1058,8 @@ export function FlipbookViewer({
               </div>
             ) : (
               <p className="mt-3 text-xs leading-relaxed text-[#7A5A50]">
-                Unduh halaman aktif atau GIF beranimasi. Semua diproses
-                di perangkatmu.
+                Unduh semua (cover + seluruh halaman), halaman aktif, atau GIF
+                beranimasi. Semua diproses di perangkatmu.
               </p>
             )}
           </div>

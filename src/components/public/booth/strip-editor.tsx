@@ -956,7 +956,7 @@ export function StripEditor({
                         style={{ filter: stripFilterCss(filter) }}
                       />
                       {stageOverlay ? (
-                        <div className="pointer-events-none absolute inset-0">
+                        <div className="pointer-events-none absolute inset-0 z-10">
                           {stageOverlay}
                         </div>
                       ) : null}
@@ -1002,7 +1002,7 @@ export function StripEditor({
                           <div
                             key={overlay.id}
                             data-overlay-id={overlay.id}
-                            className="absolute"
+                            className="absolute z-20"
                             style={{
                               left: `${overlay.x * 100}%`,
                               top: `${overlay.y * 100}%`,
