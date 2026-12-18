@@ -21,6 +21,7 @@ export type TestimoniRow = {
   photo_url: string | null;
   photo_consent: boolean;
   is_featured: boolean;
+  source: "booth" | "flipbook";
 };
 
 function Stars({ rating }: { rating: number }) {
@@ -141,7 +142,7 @@ export function TestimoniTable({ rows }: { rows: TestimoniRow[] }) {
               <th className="px-4 py-3">Rating</th>
               <th className="px-4 py-3">Nama</th>
               <th className="px-4 py-3">Pesan</th>
-              <th className="px-4 py-3">Frame</th>
+              <th className="px-4 py-3">Sumber</th>
               <th className="px-4 py-3">Tanggal</th>
               <th className="px-4 py-3">Landing</th>
               <th className="px-4 py-3 text-right">Aksi</th>
@@ -199,7 +200,13 @@ export function TestimoniTable({ rows }: { rows: TestimoniRow[] }) {
                     </button>
                   ) : null}
                 </td>
-                <td className="px-4 py-3 text-neutral-500">{row.frame_name ?? "—"}</td>
+                <td className="px-4 py-3 text-neutral-500">
+                  {row.source === "flipbook" ? (
+                    <span className="font-medium text-[#BF3131]">Flipbook</span>
+                  ) : (
+                    <span>{row.frame_name ?? "Photobooth"}</span>
+                  )}
+                </td>
                 <td className="px-4 py-3 text-neutral-500">{formatDate(row.created_at)}</td>
                 <td className="px-4 py-3">
                   <button
@@ -250,7 +257,9 @@ export function TestimoniTable({ rows }: { rows: TestimoniRow[] }) {
               </span>
               <Stars rating={viewMessage.rating} />
             </div>
-            {viewMessage.frame_name ? (
+            {viewMessage.source === "flipbook" ? (
+              <p className="text-xs text-neutral-500">Sumber: Flipbook</p>
+            ) : viewMessage.frame_name ? (
               <p className="text-xs text-neutral-500">Frame: {viewMessage.frame_name}</p>
             ) : null}
             {viewMessage.photo_url ? (

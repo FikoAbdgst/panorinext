@@ -142,6 +142,7 @@ export function FlipbookPromo() {
   const busyRef = useRef(false)
   const timeoutRef = useRef<number | null>(null)
   const autoplayIntervalRef = useRef<number | null>(null)
+  const autoplayTimeoutRef = useRef<number | null>(null)
   const autoplayStartedRef = useRef(false)
   const holdTimerRef = useRef<number | null>(null)
   const holdIntervalRef = useRef<number | null>(null)
@@ -169,6 +170,10 @@ export function FlipbookPromo() {
     if (autoplayIntervalRef.current !== null) {
       window.clearInterval(autoplayIntervalRef.current)
       autoplayIntervalRef.current = null
+    }
+    if (autoplayTimeoutRef.current !== null) {
+      window.clearTimeout(autoplayTimeoutRef.current)
+      autoplayTimeoutRef.current = null
     }
   }, [])
 
@@ -449,6 +454,9 @@ export function FlipbookPromo() {
       if (autoplayIntervalRef.current !== null) {
         window.clearInterval(autoplayIntervalRef.current)
       }
+      if (autoplayTimeoutRef.current !== null) {
+        window.clearTimeout(autoplayTimeoutRef.current)
+      }
       if (holdTimerRef.current !== null) {
         window.clearTimeout(holdTimerRef.current)
       }
@@ -477,14 +485,20 @@ export function FlipbookPromo() {
         if (autoplayStartedRef.current) {
           return
         }
-        autoplayStartedRef.current = true
-        autoplayIntervalRef.current = window.setInterval(() => {
-          if (pageRef.current >= FRAME_COUNT - 1) {
-            stopAutoplay()
-            return
-          }
-          flip("next", QUICK_TURN_MS)
-        }, AUTOPLAY_STEP_MS)
+        /* Beri jeda supaya animasi masuk buku selesai dulu sebelum halaman
+         * mulai disapu otomatis. */
+        autoplayTimeoutRef.current = window.setTimeout(() => {
+          autoplayTimeoutRef.current = null
+          if (autoplayStartedRef.current) return
+          autoplayStartedRef.current = true
+          autoplayIntervalRef.current = window.setInterval(() => {
+            if (pageRef.current >= FRAME_COUNT - 1) {
+              stopAutoplay()
+              return
+            }
+            flip("next", QUICK_TURN_MS)
+          }, AUTOPLAY_STEP_MS)
+        }, 1000)
       },
       { threshold: 0.35 }
     )
@@ -518,58 +532,164 @@ export function FlipbookPromo() {
   return (
     <section
       id="flipbook"
-      className="relative isolate scroll-mt-28 bg-[#FEF3E2] font-['Poppins'] text-[#2A0A0A]"
+      className="relative isolate scroll-mt-28 overflow-hidden bg-[#FEF3E2] font-['Poppins'] text-[#2A0A0A]"
     >
-      <div className="mx-auto max-w-7xl px-5 py-12 sm:px-6 lg:h-[560px] lg:max-h-[560px] lg:px-14 lg:py-14">
-        <div className="flex flex-col items-start gap-8 lg:grid lg:h-full lg:grid-cols-[40%_60%] lg:items-center lg:gap-0">
+      <div
+        aria-hidden="true"
+        className="lab-paper pointer-events-none absolute inset-0 opacity-70"
+      />
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute -right-24 top-8 h-[420px] w-[420px] rounded-full bg-[#BF3131]/10 blur-3xl"
+      />
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute -left-32 bottom-0 h-72 w-72 rounded-full bg-[#F16767]/10 blur-3xl"
+      />
+
+      <div className="relative mx-auto max-w-7xl px-5 py-12 sm:px-6 lg:px-14 lg:py-16">
+        <div className="flex flex-col items-start gap-8 lg:grid lg:grid-cols-[42%_58%] lg:items-center lg:gap-0">
           {/* Teks desktop */}
-          <div className="hidden lg:flex lg:flex-col lg:items-start lg:pr-8">
-            <h2 className="text-[2.9rem] font-extrabold leading-[0.98] tracking-[-0.03em] text-[#2A0A0A]">
+          <div className="hidden lg:flex lg:flex-col lg:items-start lg:pr-10">
+            <span
+              suppressHydrationWarning
+              data-aos="lab-focus"
+              data-aos-duration="900"
+              className="inline-flex items-center gap-2 border-l-2 border-[#BF3131] pl-3 text-[10px] font-bold uppercase tracking-[0.24em] text-[#BF3131]"
+            >
+              Flipbook · 20 halaman
+            </span>
+            <h2
+              suppressHydrationWarning
+              data-aos="lab-sweep"
+              data-aos-duration="1100"
+              data-aos-delay="80"
+              className="mt-4 text-[2.9rem] font-extrabold leading-[0.98] tracking-[-0.03em] text-[#2A0A0A]"
+            >
               Rekam 6 detik.
               <br />
               <span className="text-[#BF3131]">Balik sendiri.</span>
             </h2>
-            <p className="mt-4 text-lg leading-relaxed text-[#5A342C]">
-              20 foto, jadi 1 buku.
+            <p
+              suppressHydrationWarning
+              data-aos="lab-focus"
+              data-aos-duration="1000"
+              data-aos-delay="160"
+              className="mt-5 max-w-md text-lg leading-relaxed text-[#5A342C]"
+            >
+              20 foto, jadi 1 buku. Geser halaman atau tahan untuk menyapu
+              cepat, lalu unduh sebagai PNG atau GIF.
             </p>
-            <PlayButton className="mt-7" />
+            <div
+              suppressHydrationWarning
+              data-aos="lab-focus"
+              data-aos-duration="900"
+              data-aos-delay="220"
+              className="mt-5 flex flex-wrap gap-2 text-[10px] font-bold uppercase tracking-[0.16em] text-[#7A3E32]"
+            >
+              {["20 halaman", "6 detik", "PNG + GIF"].map((chip) => (
+                <span
+                  key={chip}
+                  className="border border-[#BF3131]/20 bg-[#FFFBF3]/80 px-2.5 py-1"
+                >
+                  {chip}
+                </span>
+              ))}
+            </div>
+            <div
+              suppressHydrationWarning
+              data-aos="lab-pop"
+              data-aos-duration="1000"
+              data-aos-delay="300"
+              className="mt-7"
+            >
+              <PlayButton />
+            </div>
           </div>
 
           {/* Teks mobile */}
           <div className="lg:hidden">
-            <h2 className="text-[2.4rem] font-extrabold leading-[0.98] tracking-[-0.03em] text-[#2A0A0A]">
+            <span
+              suppressHydrationWarning
+              data-aos="lab-focus"
+              data-aos-duration="900"
+              className="inline-flex items-center gap-2 border-l-2 border-[#BF3131] pl-3 text-[10px] font-bold uppercase tracking-[0.24em] text-[#BF3131]"
+            >
+              Flipbook · 20 halaman
+            </span>
+            <h2
+              suppressHydrationWarning
+              data-aos="lab-sweep"
+              data-aos-duration="1000"
+              data-aos-delay="80"
+              className="mt-3 text-[2.4rem] font-extrabold leading-[0.98] tracking-[-0.03em] text-[#2A0A0A]"
+            >
               Rekam 6 detik.
               <br />
               <span className="text-[#BF3131]">Balik sendiri.</span>
             </h2>
-            <p className="mt-3 text-base leading-relaxed text-[#5A342C]">
-              20 foto, jadi 1 buku.
+            <p
+              suppressHydrationWarning
+              data-aos="lab-focus"
+              data-aos-duration="900"
+              data-aos-delay="140"
+              className="mt-3 text-base leading-relaxed text-[#5A342C]"
+            >
+              20 foto, jadi 1 buku. Geser halaman atau tahan untuk menyapu
+              cepat.
             </p>
           </div>
 
-          {/* Buku + strip frame */}
+          {/* Buku + strip frame di atas panel meja kerja */}
           <div className="flex w-full flex-col items-center lg:justify-center">
-            <div className="relative flex w-full max-w-[440px] justify-center px-3 pb-1 pt-5">
-              {/* Bayangan lembut dan lebar di atas meja */}
-              <span
-                aria-hidden="true"
-                className="pointer-events-none absolute inset-x-7 bottom-0 h-9 rounded-[50%] bg-[#2A0A0A]/25 blur-2xl"
-              />
-
+            <div className="relative w-full max-w-[520px]">
               <div
-                ref={bookRef}
-                role="group"
-                aria-roledescription="buku flipbook"
-                aria-label="Buku flipbook mini 20 halaman. Geser atau tarik ujung kanan bawah untuk membalik. Tahan untuk menyapu cepat. Bisa juga dengan tombol panah keyboard."
-                tabIndex={0}
-                onKeyDown={handleKeyDown}
-                onPointerDown={handlePointerDown}
-                onPointerMove={handlePointerMove}
-                onPointerUp={handlePointerUp}
-                onPointerCancel={handlePointerCancel}
-                onDragStart={(event) => event.preventDefault()}
-                className="landing-fb-book relative w-full max-w-[440px] -rotate-[5deg] cursor-grab touch-pan-y select-none rounded-[2px] drop-shadow-[0_30px_36px_rgba(42,10,10,0.22)] outline-none transition-shadow duration-300 active:cursor-grabbing focus-visible:ring-2 focus-visible:ring-[#BF3131] focus-visible:ring-offset-4 focus-visible:ring-offset-[#FEF3E2]"
+                suppressHydrationWarning
+                data-aos="lab-develop"
+                data-aos-duration="1100"
+                data-aos-delay="80"
+                className="relative overflow-hidden rounded-[22px] border border-[#BF3131]/20 bg-[#FFFBF3]/85 px-4 pb-4 pt-7 shadow-[0_34px_70px_-46px_rgba(42,10,10,0.55)] sm:px-6 sm:pb-5 sm:pt-8"
               >
+                <div
+                  aria-hidden="true"
+                  className="lab-dots pointer-events-none absolute inset-0 opacity-50"
+                />
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute left-4 top-4 h-4 w-4 border-l-2 border-t-2 border-[#BF3131]/35"
+                />
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute right-4 top-4 h-4 w-4 border-r-2 border-t-2 border-[#BF3131]/35"
+                />
+
+                <div
+                  suppressHydrationWarning
+                  data-aos="lab-hang"
+                  data-aos-duration="1200"
+                  data-aos-delay="200"
+                  className="relative flex w-full justify-center px-3 pb-1 pt-3"
+                >
+                  {/* Bayangan lembut dan lebar di atas meja */}
+                  <span
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-x-7 bottom-0 h-9 rounded-[50%] bg-[#2A0A0A]/25 blur-2xl"
+                  />
+
+                  <div
+                    ref={bookRef}
+                    role="group"
+                    aria-roledescription="buku flipbook"
+                    aria-label="Buku flipbook mini 20 halaman. Geser atau tarik ujung kanan bawah untuk membalik. Tahan untuk menyapu cepat. Bisa juga dengan tombol panah keyboard."
+                    tabIndex={0}
+                    onKeyDown={handleKeyDown}
+                    onPointerDown={handlePointerDown}
+                    onPointerMove={handlePointerMove}
+                    onPointerUp={handlePointerUp}
+                    onPointerCancel={handlePointerCancel}
+                    onDragStart={(event) => event.preventDefault()}
+                    className="landing-fb-book relative w-full max-w-[440px] -rotate-[5deg] cursor-grab touch-pan-y select-none rounded-[2px] drop-shadow-[0_30px_36px_rgba(42,10,10,0.22)] outline-none transition-shadow duration-300 active:cursor-grabbing focus-visible:ring-2 focus-visible:ring-[#BF3131] focus-visible:ring-offset-4 focus-visible:ring-offset-[#FEF3E2]"
+                  >
                 {/* Tebal tumpukan: 6 lapis kertas, bergeser 2px ke kanan dan bawah */}
                 {Array.from({ length: STACK_LAYERS }, (_, index) => {
                   const layer = STACK_LAYERS - index
@@ -678,11 +798,17 @@ export function FlipbookPromo() {
                 >
                   <path d="M8 20v33a5 5 0 0 0 10 0V15a8 8 0 0 0-16 0v41a10.5 10.5 0 0 0 21 0V24" />
                 </svg>
-              </div>
-            </div>
+                  </div>
+                </div>
 
-            {/* Strip 20 frame */}
-            <div className="mt-3 flex w-full max-w-[500px] items-end gap-3 px-1">
+                {/* Strip 20 frame */}
+                <div
+                  suppressHydrationWarning
+                  data-aos="lab-focus"
+                  data-aos-duration="1000"
+                  data-aos-delay="360"
+                  className="relative mt-4 flex w-full items-end gap-3 px-1 sm:px-3"
+                >
               <div
                 role="group"
                 aria-label="Pilih halaman flipbook"
@@ -725,17 +851,27 @@ export function FlipbookPromo() {
                   {timeLabel(baseIndex)}
                 </p>
               </div>
-            </div>
+                </div>
 
-            <p className="sr-only">
-              Geser ke kiri atau kanan, tarik sudut kanan bawah, tahan untuk
-              menyapu cepat, atau gunakan tombol panah keyboard. Bisa juga
-              pilih halaman lewat strip frame.
-            </p>
+                <p className="sr-only">
+                  Geser ke kiri atau kanan, tarik sudut kanan bawah, tahan untuk
+                  menyapu cepat, atau gunakan tombol panah keyboard. Bisa juga
+                  pilih halaman lewat strip frame.
+                </p>
+              </div>
+            </div>
           </div>
 
           {/* Tombol mobile, urut setelah buku */}
-          <PlayButton className="lg:hidden" />
+          <div
+            suppressHydrationWarning
+            data-aos="lab-pop"
+            data-aos-duration="1000"
+            data-aos-delay="300"
+            className="lg:hidden"
+          >
+            <PlayButton />
+          </div>
         </div>
       </div>
     </section>

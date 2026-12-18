@@ -1,94 +1,216 @@
 "use client";
 
-import AOS from "aos";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef } from "react";
 
 /**
- * Konfigurasi mengikuti `layouts/app.blade.php` (init terakhir di DOMContentLoaded,
- * jadi ini yang efektif dipakai semua halaman).
+ * Entrance animation untuk elemen `[data-aos]`.
  *
- * AOS menulis kelas `aos-init`/`aos-animate` ke `className` elemen `[data-aos]`.
- * Halaman publik memakai Partial Prerender + banyak `<Suspense>`, sehingga layout
- * (tempat `<AosProvider/>`) dan tiap boundary halaman terhidrasi pada waktu yang
- * berbeda. Bila `AOS.init`/`refreshHard` dijalankan langsung dari `useEffect`, ia
- * memutasi elemen `[data-aos]` milik subtree yang belum selesai dihidrasi, dan React
- * melaporkan hydration mismatch.
+ * Versi AOS bawaan menghitung posisi elemen sekali di awal lalu mengandalkan
+ * event scroll. Kalau layout bergeser setelah itu (font, gambar, konten
+ * `<Suspense>` yang datang belakangan), posisi tersimpan jadi basi: elemen bisa
+ * sudah diberi `aos-animate` saat masih di luar layar, lalu tampil tanpa
+ * animasi ketika digulir. Sebaliknya, elemen yang baru di-stream bisa langsung
+ * mendapat `aos-animate` sebelum frame pertamanya sempat dilukis, sehingga
+ * transisinya terlewat.
  *
- * Karena itu init/refresh ditunda sampai main thread idle — yaitu setelah task
- * hidrasi yang sedang berjalan selesai — lalu beberapa permintaan digabung menjadi
- * satu flush. AOS tetap berjalan dari `useEffect` (client-only), jadi tidak pernah
- * dieksekusi saat SSR.
+ * Di sini posisi dihitung ulang langsung dari `getBoundingClientRect()` setiap
+ * frame scroll/resize (dan saat layout berubah). `IntersectionObserver` tidak
+ * dipakai karena `lab-develop`/`lab-sweep`/`lab-frame` memakai `clip-path`
+ * untuk menyembunyikan elemen; di Chromium irisan elemen yang ter-clip jadi
+ * nol sehingga observer tidak pernah menganggapnya masuk layar dan elemen
+ * (mis. galeri testimoni) tertinggal tak terlihat selamanya.
+ *
+ * Kelas `aos-animate` baru ditambahkan setelah dua frame kondisi awal
+ * (tersembunyi) sempat dilukis supaya transisinya selalu terlihat.
  */
-const AOS_OPTIONS = {
-  duration: 1000,
-  easing: "ease-out-cubic",
-  once: true,
-  offset: 90,
-  disableMutationObserver: true,
-} as const;
+const DEFAULT_OFFSET = 90;
 
-let initialized = false;
+const pending = new Set<Element>();
 let scheduled = false;
+let listenersAttached = false;
 
-function flush() {
-  scheduled = false;
-  if (!initialized) {
-    initialized = true;
-    AOS.init(AOS_OPTIONS);
+function prefersReducedMotion(): boolean {
+  return (
+    typeof window.matchMedia === "function" &&
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches
+  );
+}
+
+function getOffset(element: Element): number {
+  const raw = element.getAttribute("data-aos-offset");
+  if (raw === null) return DEFAULT_OFFSET;
+  const value = Number.parseInt(raw, 10);
+  return Number.isFinite(value) ? value : DEFAULT_OFFSET;
+}
+
+function reveal(element: Element): void {
+  if (!element.isConnected) return;
+
+  if (prefersReducedMotion()) {
+    element.classList.add("aos-animate");
     return;
   }
-  AOS.refreshHard();
+
+  /* Tunggu dua frame: frame pertama melukis kondisi awal yang tersembunyi,
+   * frame kedua baru memicu transisi. Tanpa jeda ini, elemen yang baru
+   * disisipkan (Suspense / navigasi klien) bisa langsung tampil tanpa animasi. */
+  window.requestAnimationFrame(() => {
+    window.requestAnimationFrame(() => {
+      if (element.isConnected) {
+        element.classList.add("aos-animate");
+      }
+    });
+  });
 }
 
-function scheduleRefresh() {
-  if (scheduled) return;
-  scheduled = true;
+function checkPending(): void {
+  if (typeof window === "undefined") return;
 
-  const requestIdle = (
-    window as Window & {
-      requestIdleCallback?: (
-        callback: () => void,
-        options?: { timeout?: number },
-      ) => number;
+  const viewportHeight = window.innerHeight || 0;
+  if (viewportHeight <= 0) return;
+
+  const ready: Element[] = [];
+  for (const element of pending) {
+    if (!element.isConnected) {
+      pending.delete(element);
+      continue;
     }
-  ).requestIdleCallback;
 
-  if (typeof requestIdle === "function") {
-    requestIdle(flush, { timeout: 300 });
-  } else {
-    window.setTimeout(flush, 150);
+    const rect = element.getBoundingClientRect();
+    const triggerLine = viewportHeight - getOffset(element);
+    if (rect.top <= triggerLine) {
+      pending.delete(element);
+      ready.push(element);
+    }
+  }
+
+  for (const element of ready) {
+    reveal(element);
   }
 }
 
-export function ensureAosInit() {
-  scheduleRefresh();
+function scheduleCheck(): void {
+  if (typeof window === "undefined" || scheduled) return;
+  scheduled = true;
+
+  window.requestAnimationFrame(() => {
+    scheduled = false;
+    checkPending();
+  });
 }
 
-export function refreshAos() {
-  scheduleRefresh();
+function attachListeners(): void {
+  if (listenersAttached || typeof window === "undefined") return;
+  listenersAttached = true;
+
+  window.addEventListener("scroll", scheduleCheck, { passive: true });
+  window.addEventListener("resize", scheduleCheck, { passive: true });
+  window.addEventListener("orientationchange", scheduleCheck, {
+    passive: true,
+  });
+  window.addEventListener("load", scheduleCheck);
+
+  if (typeof ResizeObserver === "function") {
+    const resizeObserver = new ResizeObserver(scheduleCheck);
+    if (document.body) {
+      resizeObserver.observe(document.body);
+    }
+  }
+
+  if (document.fonts?.ready) {
+    document.fonts.ready.then(scheduleCheck).catch(() => undefined);
+  }
 }
 
-export function resetAos() {
+function observeElement(element: Element): void {
+  if (element.classList.contains("aos-animate")) return;
+  if (pending.has(element)) return;
+
+  if (prefersReducedMotion()) {
+    element.classList.add("aos-init", "aos-animate");
+    return;
+  }
+
+  if (!element.classList.contains("aos-init")) {
+    element.classList.add("aos-init");
+  }
+
+  pending.add(element);
+}
+
+function observeTree(root: ParentNode): void {
+  if (root instanceof Element && root.matches("[data-aos]")) {
+    observeElement(root);
+  }
+  root.querySelectorAll("[data-aos]").forEach(observeElement);
+}
+
+function cleanStale(): void {
+  for (const element of pending) {
+    if (!element.isConnected) {
+      pending.delete(element);
+    }
+  }
+}
+
+function runScan(): void {
   if (typeof document === "undefined") return;
+  attachListeners();
+  cleanStale();
+  observeTree(document);
+  scheduleCheck();
+}
+
+function scheduleScan(delay = 0): void {
+  if (typeof window === "undefined") return;
+
+  const run = () => {
+    runScan();
+  };
+
+  if (delay > 0) {
+    window.setTimeout(run, delay);
+    return;
+  }
+
+  /* Satu frame jeda supaya elemen dari streaming/Suspense sempat terpasang. */
+  window.requestAnimationFrame(run);
+}
+
+export function ensureAosInit(): void {
+  scheduleScan();
+}
+
+export function refreshAos(): void {
+  scheduleScan();
+}
+
+export function resetAos(): void {
+  if (typeof document === "undefined") return;
+
+  pending.clear();
 
   document.querySelectorAll<HTMLElement>("[data-aos]").forEach((element) => {
     element.classList.remove("aos-init", "aos-animate");
   });
 
-  scheduleRefresh();
+  scheduleScan();
 }
 
 export function AosProvider() {
   const pathname = usePathname();
   const firstRoute = useRef(true);
+  const mounted = useRef(false);
 
   useEffect(() => {
-    scheduleRefresh();
+    mounted.current = true;
+    ensureAosInit();
 
     if (typeof MutationObserver === "undefined") return;
 
     const observer = new MutationObserver((mutations) => {
+      let found = false;
       for (const mutation of mutations) {
         if (mutation.type !== "childList") continue;
 
@@ -99,16 +221,22 @@ export function AosProvider() {
             node.matches("[data-aos]") ||
             node.querySelector("[data-aos]")
           ) {
-            scheduleRefresh();
-            return;
+            observeTree(node);
+            found = true;
           }
         }
+      }
+      if (found) {
+        scheduleCheck();
       }
     });
 
     observer.observe(document.body, { childList: true, subtree: true });
 
-    return () => observer.disconnect();
+    return () => {
+      mounted.current = false;
+      observer.disconnect();
+    };
   }, []);
 
   useEffect(() => {
@@ -117,6 +245,7 @@ export function AosProvider() {
       return;
     }
 
+    if (!mounted.current) return;
     resetAos();
   }, [pathname]);
 

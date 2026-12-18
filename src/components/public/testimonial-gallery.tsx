@@ -5,11 +5,16 @@ import { useState } from "react"
 import { TestimonialMarquee } from "@/components/public/testimonial-marquee"
 import type { TestimonialItem } from "@/lib/testimonials/types"
 
-type FilterKey = "photo" | "note"
+type FilterKey = "photo" | "flipbook" | "note"
 
 export function TestimonialGallery({ items }: { items: TestimonialItem[] }) {
-  const photoItems = items.filter((item) => Boolean(item.photo_url))
-  const noteItems = items.filter((item) => !item.photo_url)
+  const flipbookItems = items.filter((item) => item.source === "flipbook")
+  const photoItems = items.filter(
+    (item) => item.source !== "flipbook" && Boolean(item.photo_url),
+  )
+  const noteItems = items.filter(
+    (item) => item.source !== "flipbook" && !item.photo_url,
+  )
 
   const allTabs: Array<{
     key: FilterKey
@@ -22,6 +27,12 @@ export function TestimonialGallery({ items }: { items: TestimonialItem[] }) {
       label: "Fotostrip",
       count: photoItems.length,
       items: photoItems,
+    },
+    {
+      key: "flipbook",
+      label: "Flipbook",
+      count: flipbookItems.length,
+      items: flipbookItems,
     },
     {
       key: "note",
@@ -51,6 +62,10 @@ export function TestimonialGallery({ items }: { items: TestimonialItem[] }) {
             <div
               role="tablist"
               aria-label="Filter testimoni"
+              suppressHydrationWarning
+              data-aos="lab-focus"
+              data-aos-duration="900"
+              data-aos-delay="80"
               className="flex flex-wrap gap-1 border border-[#BF3131]/25 bg-[#FFFBF3] p-1"
             >
               {tabs.map((tab) => {

@@ -5,6 +5,8 @@ export type TestimonialFrame = {
   image_path: string | null;
 };
 
+export type TestimonialSource = "booth" | "flipbook";
+
 export type TestimonialItem = {
   id: number;
   rating: number;
@@ -15,5 +17,6 @@ export type TestimonialItem = {
   photo_url: string | null;
   photo_consent: boolean;
   is_featured: boolean;
+  source: TestimonialSource;
   frame: TestimonialFrame | null;
 };

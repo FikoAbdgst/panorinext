@@ -149,6 +149,7 @@ async function TestimoniContent({
     photo_url: item.photo_url,
     photo_consent: item.photo_consent,
     is_featured: item.is_featured,
+    source: item.source,
   }));
 
   return (

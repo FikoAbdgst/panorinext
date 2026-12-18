@@ -11,6 +11,7 @@ type TestimonialPayload = {
   frame_id?: unknown;
   photo_consent?: unknown;
   photo_path?: unknown;
+  source?: unknown;
 };
 
 const TESTIMONIAL_PHOTO_PATTERN = /^testimonial-[0-9a-f-]{36}\.png$/i;
@@ -75,7 +76,8 @@ export async function POST(request: Request) {
     );
   }
 
-  const photoConsent = payload.photo_consent === true;
+  const source = payload.source === "flipbook" ? "flipbook" : "booth";
+  const photoConsent = source === "flipbook" ? false : payload.photo_consent === true;
   const photoPathRaw = asOptionalString(payload.photo_path);
   if (photoConsent && (!photoPathRaw || !TESTIMONIAL_PHOTO_PATTERN.test(photoPathRaw))) {
     return NextResponse.json(
@@ -110,6 +112,7 @@ export async function POST(request: Request) {
         photo_path: photoPath,
         photo_consent: photoPath !== null,
         is_featured: shouldFeature,
+        ...(source === "flipbook" ? { source } : {}),
       })
       .select("id, rating, name")
       .single();

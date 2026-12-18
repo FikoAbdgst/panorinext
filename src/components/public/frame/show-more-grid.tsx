@@ -1,8 +1,8 @@
 "use client";
 
-import AOS from "aos";
 import { useEffect, useState } from "react";
 
+import { refreshAos } from "@/components/public/aos-provider";
 import type { CatalogFrame } from "@/lib/frames/types";
 
 import { CatalogFrameCard } from "./catalog-frame-card";
@@ -15,7 +15,7 @@ export function ShowMoreGrid({ frames }: { frames: CatalogFrame[] }) {
   const remaining = Math.max(frames.length - INITIAL_VISIBLE, 0);
 
   useEffect(() => {
-    AOS.refreshHard();
+    refreshAos();
   }, [expanded, frames]);
 
   return (

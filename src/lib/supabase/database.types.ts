@@ -365,6 +365,7 @@ export type Database = {
           photo_path: string | null;
           photo_consent: boolean;
           is_featured: boolean;
+          source: string;
           created_at: string;
           updated_at: string;
         };
@@ -378,6 +379,7 @@ export type Database = {
           photo_path?: string | null;
           photo_consent?: boolean;
           is_featured?: boolean;
+          source?: string;
           created_at?: string;
           updated_at?: string;
         };
@@ -391,6 +393,7 @@ export type Database = {
           photo_path?: string | null;
           photo_consent?: boolean;
           is_featured?: boolean;
+          source?: string;
           created_at?: string;
           updated_at?: string;
         };

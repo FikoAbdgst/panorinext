@@ -8,11 +8,19 @@ import {
   isSupabaseAdminConfigured,
   warnSupabaseNotConfigured,
 } from "@/lib/supabase/config";
-import type { TestimonialFrame, TestimonialItem } from "@/lib/testimonials/types";
+import type {
+  TestimonialFrame,
+  TestimonialItem,
+  TestimonialSource,
+} from "@/lib/testimonials/types";
 
 export type { TestimonialFrame, TestimonialItem };
 
 const PHOTO_URL_TTL_SECONDS = 60 * 60 * 24;
+
+function normalizeSource(value: string | null | undefined): TestimonialSource {
+  return value === "flipbook" ? "flipbook" : "booth";
+}
 
 type TestimonialRow = {
   id: number;
@@ -25,6 +33,7 @@ type TestimonialRow = {
   photo_path: string | null;
   photo_consent: boolean;
   is_featured: boolean;
+  source?: string | null;
 };
 
 async function attachFrames(rows: TestimonialRow[]): Promise<TestimonialItem[]> {
@@ -74,6 +83,7 @@ async function attachFrames(rows: TestimonialRow[]): Promise<TestimonialItem[]> 
     photo_url: row.photo_path ? photoUrlMap.get(row.photo_path) ?? null : null,
     photo_consent: row.photo_consent,
     is_featured: row.is_featured,
+    source: normalizeSource(row.source),
     frame: row.frame_id !== null ? frameMap.get(row.frame_id) ?? null : null,
   }));
 }
@@ -98,9 +108,7 @@ export async function listAdminTestimonials(
   const supabase = createAdminClient();
   let query = supabase
     .from("testimonials")
-    .select(
-      "id, rating, emoji, name, message, created_at, frame_id, photo_path, photo_consent, is_featured",
-    )
+    .select("*")
     .order("created_at", { ascending: false });
 
   if (filters.rating) {
@@ -192,9 +200,7 @@ export async function listFeaturedTestimonials(
   const supabase = createAdminClient();
   const { data, error } = await supabase
     .from("testimonials")
-    .select(
-      "id, rating, emoji, name, message, created_at, frame_id, photo_path, photo_consent, is_featured",
-    )
+    .select("*")
     .eq("is_featured", true)
     .order("created_at", { ascending: false })
     .limit(limit);

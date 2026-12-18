@@ -268,7 +268,7 @@ function PieceView({
         style={{
           ...base,
           filter: "drop-shadow(0 1px 1px rgba(0,0,0,0.28))",
-          animationDelay: `${delay}ms`,
+          animationDelay: floatClass ? `${delay}ms, 680ms` : `${delay}ms`,
         }}
       >
         <svg viewBox="0 0 100 100" className="block h-full w-full">
@@ -298,7 +298,7 @@ function PieceView({
         ...base,
         background: bg,
         boxShadow: "0 1px 2px rgba(0,0,0,0.3)",
-        animationDelay: `${delay}ms`,
+        animationDelay: floatClass ? `${delay}ms, 680ms` : `${delay}ms`,
       }}
     />
   )
@@ -435,23 +435,40 @@ export function CustomPacks() {
         }
 
         .pack-scene-in {
-          animation: pack-scene-in 680ms cubic-bezier(0.25, 0.8, 0.25, 1);
+          animation: pack-scene-in 680ms cubic-bezier(0.25, 0.8, 0.25, 1) both;
+          animation-play-state: paused;
           will-change: opacity, filter, transform;
         }
 
         .pack-photo {
           animation: pack-photo-in 620ms cubic-bezier(0.25, 0.8, 0.25, 1) both;
+          animation-play-state: paused;
           will-change: transform, opacity;
         }
 
         .pack-sticker {
           animation: pack-sticker-in 520ms cubic-bezier(0.34, 1.56, 0.64, 1) both;
+          animation-play-state: paused;
           will-change: transform, opacity;
         }
 
-        .pack-float {
-          animation: pack-float 4.6s ease-in-out infinite;
-          animation-delay: 680ms;
+        .pack-sticker.pack-float {
+          animation-name: pack-sticker-in, pack-float;
+          animation-duration: 520ms, 4.6s;
+          animation-timing-function: cubic-bezier(0.34, 1.56, 0.64, 1), ease-in-out;
+          animation-iteration-count: 1, infinite;
+          animation-fill-mode: both, none;
+          animation-play-state: paused, paused;
+        }
+
+        .aos-animate .pack-scene-in,
+        .aos-animate .pack-photo,
+        .aos-animate .pack-sticker {
+          animation-play-state: running;
+        }
+
+        .aos-animate .pack-sticker.pack-float {
+          animation-play-state: running, running;
         }
 
         @media (prefers-reduced-motion: reduce) {
@@ -498,6 +515,10 @@ export function CustomPacks() {
         <div
           role="group"
           aria-label="Pilih tema custom pack"
+          suppressHydrationWarning
+          data-aos="lab-focus"
+          data-aos-duration="900"
+          data-aos-delay="100"
           className="mx-auto mt-7 grid w-full max-w-md grid-cols-2 gap-2 sm:flex sm:max-w-2xl sm:flex-wrap sm:items-center sm:justify-center"
         >
           {THEMES.map((item, index) => {
@@ -520,7 +541,13 @@ export function CustomPacks() {
           })}
         </div>
 
-        <div className="mx-auto mt-9 w-full max-w-6xl overflow-hidden rounded-[26px] border border-[#BF3131]/15 bg-[#FFFBF3] shadow-[0_34px_90px_-46px_rgba(80,20,20,0.5)]">
+        <div
+          suppressHydrationWarning
+          data-aos="lab-develop"
+          data-aos-duration="1200"
+          data-aos-delay="140"
+          className="mx-auto mt-9 w-full max-w-6xl overflow-hidden rounded-[26px] border border-[#BF3131]/15 bg-[#FFFBF3] shadow-[0_34px_90px_-46px_rgba(80,20,20,0.5)]"
+        >
           <div className="grid grid-cols-1 lg:grid-cols-[0.92fr_1.08fr]">
             <div
               key={`copy-${theme.key}`}

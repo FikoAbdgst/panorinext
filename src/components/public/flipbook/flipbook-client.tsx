@@ -14,6 +14,7 @@ import {
 } from "@/components/public/booth/booth-toast"
 import { FlipbookAssembleOverlay } from "@/components/public/flipbook/flipbook-assemble-overlay"
 import { FlipbookFramePickerModal } from "@/components/public/flipbook/flipbook-frame-picker-modal"
+import { FlipbookTestimonialModal } from "@/components/public/flipbook/flipbook-testimonial-modal"
 import { FlipbookTutorial } from "@/components/public/flipbook/flipbook-tutorial"
 import { useFlipbookStage } from "@/components/public/flipbook/flipbook-stage"
 import { FlipbookViewer } from "@/components/public/flipbook/flipbook-viewer"
@@ -270,6 +271,7 @@ export function FlipbookClient({
   const [isRetakeConfirmOpen, setIsRetakeConfirmOpen] = useState(false)
   /** Dialog konfirmasi sebelum foto yang sudah diambil dibuang lewat "Kembali". */
   const [isBackConfirmOpen, setIsBackConfirmOpen] = useState(false)
+  const [isTestimonialOpen, setIsTestimonialOpen] = useState(false)
 
   const [toast, setToast] = useState<ToastState | null>(null)
 
@@ -286,10 +288,30 @@ export function FlipbookClient({
   const framePickerOpenRef = useRef(false)
   const retakeConfirmRef = useRef(false)
   const coverEditorOpenRef = useRef(false)
+  const testimonialOpenRef = useRef(false)
+  const hasShownTestimonialRef = useRef(false)
+  const testimonialTimerRef = useRef<number | null>(null)
 
   useEffect(() => {
     photosRef.current = photos
   }, [photos])
+
+  useEffect(() => {
+    testimonialOpenRef.current = isTestimonialOpen
+  }, [isTestimonialOpen])
+
+  const promptTestimonial = useCallback(() => {
+    if (hasShownTestimonialRef.current) return
+    hasShownTestimonialRef.current = true
+    if (testimonialTimerRef.current !== null) {
+      window.clearTimeout(testimonialTimerRef.current)
+    }
+    /* Beri jeda supaya toast unduhan selesai dibaca dulu. */
+    testimonialTimerRef.current = window.setTimeout(() => {
+      testimonialTimerRef.current = null
+      setIsTestimonialOpen(true)
+    }, 900)
+  }, [])
 
   useEffect(() => {
     retakeConfirmRef.current = isRetakeConfirmOpen
@@ -314,6 +336,9 @@ export function FlipbookClient({
     return () => {
       if (assemblyTimerRef.current !== null) {
         window.clearTimeout(assemblyTimerRef.current)
+      }
+      if (testimonialTimerRef.current !== null) {
+        window.clearTimeout(testimonialTimerRef.current)
       }
     }
   }, [])
@@ -344,7 +369,8 @@ export function FlipbookClient({
         event.key === "Escape" &&
         !framePickerOpenRef.current &&
         !retakeConfirmRef.current &&
-        !coverEditorOpenRef.current
+        !coverEditorOpenRef.current &&
+        !testimonialOpenRef.current
       ) {
         setStage("capture")
       }
@@ -1304,6 +1330,7 @@ export function FlipbookClient({
                   onEdit={() => {
                     void handleOpenCoverEditor()
                   }}
+                  onDownloaded={promptTestimonial}
                 />
               </div>
             </div>
@@ -1418,6 +1445,15 @@ export function FlipbookClient({
             </div>
           </div>
         </div>
+      ) : null}
+
+      {isTestimonialOpen ? (
+        <FlipbookTestimonialModal
+          onClose={() => setIsTestimonialOpen(false)}
+          onSubmitted={() =>
+            showToast("Terima kasih atas testimoni kamu!", "success", 4000)
+          }
+        />
       ) : null}
 
       {isRetakeConfirmOpen ? (

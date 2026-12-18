@@ -33,13 +33,8 @@ const SAMPLE_PHOTOS = [
   "/images/k3.jpeg",
 ] as const
 
-function formatPrice(price: number): string {
-  return new Intl.NumberFormat("id-ID").format(price)
-}
-
 export function FeaturedFrameCard({
   frame,
-  index,
 }: {
   frame: FeaturedFrameCardData
   index: number
@@ -66,15 +61,11 @@ export function FeaturedFrameCard({
   return (
     <>
       <article className="group relative">
-        <div className="relative border border-[#BF3131]/25 bg-[#FFFBF3] p-3 shadow-[8px_8px_0_rgba(191,49,49,0.08)] transition duration-300 group-hover:-translate-y-1 group-hover:border-[#BF3131]/55 group-hover:shadow-[10px_10px_0_rgba(191,49,49,0.14)]">
+        <div className="relative border border-[#BF3131]/25 bg-[#FFFBF3] p-3 shadow-[8px_8px_0_rgba(0,0,0,0.38)] transition duration-300 group-hover:-translate-y-1 group-hover:border-[#BF3131]/55 group-hover:shadow-[10px_10px_0_rgba(0,0,0,0.52)]">
           <button
             type="button"
             onClick={() => setIsPreviewOpen(true)}
             aria-label={`Preview frame ${frame.name}`}
-            suppressHydrationWarning
-            data-aos="lab-frame"
-            data-aos-duration="1100"
-            data-aos-delay={240 + index * 120}
             className="relative mt-3 block w-full overflow-hidden bg-[#F3D8C8] text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BF3131] focus-visible:ring-offset-2 focus-visible:ring-offset-[#FFFBF3]"
           >
             <span

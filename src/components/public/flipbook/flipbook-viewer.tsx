@@ -408,6 +408,7 @@ export function FlipbookViewer({
   coverImage = null,
   onRetake,
   onEdit,
+  onDownloaded,
 }: {
   photos: string[]
   /** Foto mentah + overlay frame yang sudah diratakan lewat kanvas. */
@@ -418,6 +419,8 @@ export function FlipbookViewer({
   onRetake: () => void
   /** Kembali ke meja edit untuk mengubah cover lagi. */
   onEdit: () => void
+  /** Dipanggil sekali setelah pengguna berhasil mengunduh hasil flipbook. */
+  onDownloaded?: () => void
 }) {
   const meta = useMemo(() => buildMeta(), [])
   const bookPages = useMemo<BookPage[]>(
@@ -681,6 +684,7 @@ export function FlipbookViewer({
       const suffix = current === 0 ? "cover" : `halaman-${pad(current)}`
       downloadBlob(blob, flipbookFilename(suffix))
       showToast("Halaman flipbook tersimpan.", "success", 2500)
+      onDownloaded?.()
     } catch {
       showToast("Gagal menyiapkan halaman. Coba lagi.", "error")
     } finally {
@@ -708,6 +712,7 @@ export function FlipbookViewer({
         "success",
         4000,
       )
+      onDownloaded?.()
     } catch {
       showToast("Gagal menyiapkan file ZIP. Coba lagi.", "error")
     } finally {
@@ -728,6 +733,7 @@ export function FlipbookViewer({
       })
       downloadBlob(blob, flipbookGifFilename())
       showToast("GIF flipbook siap dibagikan.", "success", 3500)
+      onDownloaded?.()
     } catch {
       showToast("GIF gagal dibuat. Coba lagi.", "error")
     } finally {

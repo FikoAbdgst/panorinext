@@ -94,13 +94,18 @@ function TestimonialFrameTag({
 }: {
   testimonial: TestimonialItem
 }) {
+  const isFlipbook = testimonial.source === "flipbook"
+  const label = isFlipbook
+    ? "Flipbook · 20 halaman"
+    : testimonial.frame
+      ? `Frame: ${testimonial.frame.name}`
+      : "Photobooth"
+
   return (
     <div className="mt-auto pt-3">
       <div className="flex items-center justify-between gap-3 border-t border-dashed border-[#BF3131]/20 pt-3">
         <span className="truncate text-[9px] font-bold uppercase tracking-[0.12em] text-[#BF3131]">
-          {testimonial.frame
-            ? `Frame: ${testimonial.frame.name}`
-            : "Photobooth"}
+          {label}
         </span>
       </div>
     </div>
@@ -119,6 +124,7 @@ function TestimonialCard({
   onOpen: () => void
 }) {
   const name = testimonial.name?.trim() || "Tamu PanoriCam"
+  const isFlipbook = testimonial.source === "flipbook"
   const rotation = ROTATIONS[index % ROTATIONS.length]
   const isPhoto = Boolean(testimonial.photo_url)
 
@@ -140,6 +146,14 @@ function TestimonialCard({
             : "min-h-[236px] border-[#BF3131]/20 bg-[#FFFBF3] p-6 shadow-[5px_5px_0_rgba(191,49,49,0.06)] hover:border-[#BF3131]/50 hover:shadow-[7px_7px_0_rgba(191,49,49,0.12)]"
         }`}
       >
+        {isFlipbook ? (
+          <span
+            aria-hidden="true"
+            className="absolute -top-2 right-6 rotate-2 border border-[#BF3131]/25 bg-[#BF3131] px-2 py-0.5 text-[8px] font-bold uppercase tracking-[0.16em] text-[#FEF3E2] shadow-[2px_2px_0_#7A1C1C]"
+          >
+            Flipbook
+          </span>
+        ) : null}
         <span
           aria-hidden="true"
           className="absolute -top-2 left-8 h-4 w-16 -rotate-2 bg-[#F16767]/20"
@@ -511,16 +525,20 @@ export function TestimonialMarquee({ items }: { items: TestimonialItem[] }) {
 
                 <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-dashed border-[#BF3131]/25 pt-4">
                   <span className="text-[10px] font-bold uppercase tracking-[0.16em] text-[#BF3131]">
-                    {current.frame
-                      ? `Frame: ${current.frame.name}`
-                      : "Photobooth"}
+                    {current.source === "flipbook"
+                      ? "Flipbook · 20 halaman"
+                      : current.frame
+                        ? `Frame: ${current.frame.name}`
+                        : "Photobooth"}
                   </span>
                   <Link
-                    href="/frame"
+                    href={current.source === "flipbook" ? "/flipbook" : "/frame"}
                     onClick={closeModal}
                     className="inline-flex min-h-11 items-center justify-center gap-2 rounded-[2px] bg-[#BF3131] px-5 py-3 text-sm font-semibold text-[#FEF3E2] shadow-[3px_3px_0_#7A1C1C] transition hover:-translate-y-0.5 hover:bg-[#A02828] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BF3131] focus-visible:ring-offset-2 focus-visible:ring-offset-[#FEF3E2]"
                   >
-                    Coba frame ini
+                    {current.source === "flipbook"
+                      ? "Coba flipbook"
+                      : "Coba frame ini"}
                     <svg
                       aria-hidden="true"
                       className="h-4 w-4"

@@ -182,7 +182,12 @@ export function Footer() {
           </div>
         </div>
 
-        <div className="mt-12 flex flex-col gap-4 border-t border-[#BF3131]/20 pt-6 text-xs text-[#7A5A50] sm:flex-row sm:items-center sm:justify-between">
+        <div
+          suppressHydrationWarning
+          data-aos="lab-focus"
+          data-aos-duration="900"
+          className="mt-12 flex flex-col gap-4 border-t border-[#BF3131]/20 pt-6 text-xs text-[#7A5A50] sm:flex-row sm:items-center sm:justify-between"
+        >
           <p>
             © 2026 PanoriCam. Dibuat untuk kenangan yang ingin dibawa pulang.
           </p>

@@ -267,7 +267,13 @@ export function HowItWorks() {
           </p>
         </div>
 
-        <div className="relative mx-auto mt-12 max-w-3xl border-y-[10px] border-[#7A1C1C] bg-[#7A1C1C] px-3 py-8 sm:px-5">
+        <div
+          suppressHydrationWarning
+          data-aos="lab-develop"
+          data-aos-duration="1100"
+          data-aos-delay="80"
+          className="relative mx-auto mt-12 max-w-3xl border-y-[10px] border-[#7A1C1C] bg-[#7A1C1C] px-3 py-8 sm:px-5"
+        >
           <Sprockets position="top" />
 
           <ol className="relative m-0 list-none p-0">
