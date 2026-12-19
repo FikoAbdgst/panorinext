@@ -157,6 +157,7 @@ export async function composeDecoratedStrip(
   overlays: StripOverlay[],
   filter: StripFilterValue,
   poseContext?: StripPoseContext,
+  frameOverlaySrc?: string | null,
 ): Promise<string> {
   await ensureTextFonts(overlays);
   const base = await loadImage(baseImageSrc);
@@ -183,101 +184,139 @@ export async function composeDecoratedStrip(
   ctx.drawImage(base, 0, 0, width, height);
   ctx.filter = "none";
 
-  for (const overlay of overlays) {
-    /* Pose digambar terpisah dan dipotong mengikuti batas slot, jadi tidak
-     * pernah keluar dari area foto slot tersebut. */
-    if (overlay.type === "pose") {
-      const slot =
-        overlay.slotIndex !== undefined && poseContext
-          ? poseContext.slots[overlay.slotIndex]
-          : undefined;
-      if (!slot || !overlay.imageUrl || !poseContext) continue;
-      try {
-        const { image, objectUrl } = await loadImageFromUrl(overlay.imageUrl);
-        const imageWidth = image.naturalWidth || image.width;
-        const imageHeight = image.naturalHeight || image.height;
-        if (imageWidth > 0 && imageHeight > 0) {
-          ctx.save();
-          const frameWidth = poseContext.frameWidth;
-          const frameHeight = poseContext.frameHeight;
-          const slotCx = ((slot.x + slot.w / 2) / frameWidth) * width;
-          const slotCy = ((slot.y + slot.h / 2) / frameHeight) * height;
-          const slotW = (slot.w / frameWidth) * width;
-          const slotH = (slot.h / frameHeight) * height;
-          const slotRotation = ((slot.rotation ?? 0) * Math.PI) / 180;
-          ctx.translate(slotCx, slotCy);
-          ctx.rotate(slotRotation);
-          ctx.beginPath();
-          ctx.rect(-slotW / 2, -slotH / 2, slotW, slotH);
-          ctx.clip();
-          ctx.rotate(-slotRotation);
-          ctx.translate(-slotCx, -slotCy);
-
-          ctx.translate(overlay.x * width, overlay.y * height);
-          ctx.rotate((overlay.rotation * Math.PI) / 180);
-          const drawWidth = overlay.size * width;
-          const drawHeight = (drawWidth * imageHeight) / imageWidth;
-          ctx.drawImage(
-            image,
-            -drawWidth / 2,
-            -drawHeight / 2,
-            drawWidth,
-            drawHeight,
-          );
-          ctx.restore();
-        }
-        if (objectUrl) URL.revokeObjectURL(objectUrl);
-      } catch {
-        // Pose gagal dimuat: lewati tanpa menggagalkan seluruh ekspor.
+  /* Urutan gambar: pose dulu (di atas foto), lalu frame di atas pose supaya
+   * pose selalu berada di belakang frame, terakhir teks dan sticker. */
+  for (let pass = 0; pass < 3; pass += 1) {
+    if (pass === 0) {
+      const poseOverlays = overlays.filter((overlay) => overlay.type === "pose")
+      if (poseOverlays.length === 0) continue
+      for (const overlay of poseOverlays) {
+        await drawPoseOverlay(ctx, overlay, width, height, poseContext)
       }
-      continue;
+      continue
     }
-
-    ctx.save();
-    ctx.translate(overlay.x * width, overlay.y * height);
-    ctx.rotate((overlay.rotation * Math.PI) / 180);
-
-    if (overlay.type === "text") {
-      const text = overlay.text ?? "";
-      const sizePx = Math.max(8, overlay.size * width);
-      ctx.font = canvasFont(overlay.font, sizePx);
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      ctx.fillStyle = overlay.color ?? "#FEF3E2";
-      ctx.shadowColor = "rgba(0, 0, 0, 0.35)";
-      ctx.shadowBlur = Math.max(2, sizePx * 0.08);
-      ctx.shadowOffsetY = Math.max(1, sizePx * 0.03);
-
-      const lines = text.split("\n");
-      const lineHeight = sizePx * 1.16;
-      const startY = -((lines.length - 1) * lineHeight) / 2;
-      lines.forEach((line, index) => {
-        ctx.fillText(line, 0, startY + index * lineHeight);
-      });
-    } else if (overlay.imageUrl) {
-      try {
-        const { image, objectUrl } = await loadImageFromUrl(overlay.imageUrl);
-        const imageWidth = image.naturalWidth || image.width;
-        const imageHeight = image.naturalHeight || image.height;
-        if (imageWidth > 0 && imageHeight > 0) {
-          const drawWidth = overlay.size * width;
-          const drawHeight = (drawWidth * imageHeight) / imageWidth;
-          ctx.drawImage(
-            image,
-            -drawWidth / 2,
-            -drawHeight / 2,
-            drawWidth,
-            drawHeight,
-          );
+    if (pass === 1) {
+      if (frameOverlaySrc) {
+        try {
+          const frameImage = await loadImage(frameOverlaySrc)
+          ctx.drawImage(frameImage, 0, 0, width, height)
+        } catch {
+          // Frame gagal dimuat: pose tetap tampil di atas foto.
         }
-        if (objectUrl) URL.revokeObjectURL(objectUrl);
-      } catch {
-        // Sticker gagal dimuat: lewati tanpa menggagalkan seluruh ekspor.
       }
+      continue
     }
-
-    ctx.restore();
+    for (const overlay of overlays) {
+      if (overlay.type === "pose") continue
+      await drawDecorOverlay(ctx, overlay, width, height)
+    }
   }
 
-  return canvas.toDataURL("image/png");
+  return canvas.toDataURL("image/png")
+}
+
+/** Pose digambar di atas foto dan dipotong mengikuti batas slot. */
+async function drawPoseOverlay(
+  ctx: CanvasRenderingContext2D,
+  overlay: StripOverlay,
+  width: number,
+  height: number,
+  poseContext?: StripPoseContext,
+): Promise<void> {
+  const slot =
+    overlay.slotIndex !== undefined && poseContext
+      ? poseContext.slots[overlay.slotIndex]
+      : undefined;
+  if (!slot || !overlay.imageUrl || !poseContext) return;
+  try {
+    const { image, objectUrl } = await loadImageFromUrl(overlay.imageUrl);
+    const imageWidth = image.naturalWidth || image.width;
+    const imageHeight = image.naturalHeight || image.height;
+    if (imageWidth > 0 && imageHeight > 0) {
+      ctx.save();
+      const frameWidth = poseContext.frameWidth;
+      const frameHeight = poseContext.frameHeight;
+      const slotCx = ((slot.x + slot.w / 2) / frameWidth) * width;
+      const slotCy = ((slot.y + slot.h / 2) / frameHeight) * height;
+      const slotW = (slot.w / frameWidth) * width;
+      const slotH = (slot.h / frameHeight) * height;
+      const slotRotation = ((slot.rotation ?? 0) * Math.PI) / 180;
+      ctx.translate(slotCx, slotCy);
+      ctx.rotate(slotRotation);
+      ctx.beginPath();
+      ctx.rect(-slotW / 2, -slotH / 2, slotW, slotH);
+      ctx.clip();
+      ctx.rotate(-slotRotation);
+      ctx.translate(-slotCx, -slotCy);
+
+      ctx.translate(overlay.x * width, overlay.y * height);
+      ctx.rotate((overlay.rotation * Math.PI) / 180);
+      const drawWidth = overlay.size * width;
+      const drawHeight = (drawWidth * imageHeight) / imageWidth;
+      ctx.drawImage(
+        image,
+        -drawWidth / 2,
+        -drawHeight / 2,
+        drawWidth,
+        drawHeight,
+      );
+      ctx.restore();
+    }
+    if (objectUrl) URL.revokeObjectURL(objectUrl);
+  } catch {
+    // Pose gagal dimuat: lewati tanpa menggagalkan seluruh ekspor.
+  }
+}
+
+/** Teks dan sticker digambar di atas frame. */
+async function drawDecorOverlay(
+  ctx: CanvasRenderingContext2D,
+  overlay: StripOverlay,
+  width: number,
+  height: number,
+): Promise<void> {
+  ctx.save();
+  ctx.translate(overlay.x * width, overlay.y * height);
+  ctx.rotate((overlay.rotation * Math.PI) / 180);
+
+  if (overlay.type === "text") {
+    const text = overlay.text ?? "";
+    const sizePx = Math.max(8, overlay.size * width);
+    ctx.font = canvasFont(overlay.font, sizePx);
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillStyle = overlay.color ?? "#FEF3E2";
+    ctx.shadowColor = "rgba(0, 0, 0, 0.35)";
+    ctx.shadowBlur = Math.max(2, sizePx * 0.08);
+    ctx.shadowOffsetY = Math.max(1, sizePx * 0.03);
+
+    const lines = text.split("\n");
+    const lineHeight = sizePx * 1.16;
+    const startY = -((lines.length - 1) * lineHeight) / 2;
+    lines.forEach((line, index) => {
+      ctx.fillText(line, 0, startY + index * lineHeight);
+    });
+  } else if (overlay.imageUrl) {
+    try {
+      const { image, objectUrl } = await loadImageFromUrl(overlay.imageUrl);
+      const imageWidth = image.naturalWidth || image.width;
+      const imageHeight = image.naturalHeight || image.height;
+      if (imageWidth > 0 && imageHeight > 0) {
+        const drawWidth = overlay.size * width;
+        const drawHeight = (drawWidth * imageHeight) / imageWidth;
+        ctx.drawImage(
+          image,
+          -drawWidth / 2,
+          -drawHeight / 2,
+          drawWidth,
+          drawHeight,
+        );
+      }
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    } catch {
+      // Sticker gagal dimuat: lewati tanpa menggagalkan seluruh ekspor.
+    }
+  }
+
+  ctx.restore();
 }

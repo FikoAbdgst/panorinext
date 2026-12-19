@@ -34,12 +34,15 @@ import {
 } from "@/lib/booth/strip-fonts"
 import {
   constrainPoseToSlot,
+  createPosePlacement,
   getPoseClipPath,
   normalizeSlot,
 } from "@/lib/booth/slot-pose"
+import { createPoseOverlay } from "@/lib/booth/pose-overlay"
 import { loadImage } from "@/lib/frames/image"
 import { getSlotOuterSize } from "@/lib/frames/rotation"
 import type { FrameSlot } from "@/lib/frames/types"
+import type { BoothPoseReference } from "@/lib/pose-references/types"
 
 const FOCUS_RING =
   "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BF3131] focus-visible:ring-offset-2 focus-visible:ring-offset-[#FFFBF3]"
@@ -58,7 +61,7 @@ const EYEBROW =
 
 const EYEBROW_RULE = "h-px flex-1 bg-[#BF3131]/15"
 
-type EditorTab = "teks" | "sticker"
+type EditorTab = "teks" | "sticker" | "pose"
 
 const MIN_SIZE = 0.02
 const MAX_SIZE = 0.6
@@ -247,6 +250,7 @@ function EditorSection({
 export function StripEditor({
   baseImage,
   stickers,
+  poseReferences = [],
   initialOverlays,
   initialFilter,
   onClose,
@@ -265,9 +269,12 @@ export function StripEditor({
   poseSlots,
   frameWidth,
   frameHeight,
+  frameOverlayImage,
 }: {
   baseImage: string
   stickers: BoothSticker[]
+  /** Referensi pose yang bisa dimasukkan ke slot frame dari meja edit. */
+  poseReferences?: BoothPoseReference[]
   initialOverlays: StripOverlay[]
   initialFilter: StripFilterValue
   onClose: () => void
@@ -306,17 +313,35 @@ export function StripEditor({
   poseSlots?: FrameSlot[]
   frameWidth?: number
   frameHeight?: number
+  /** Gambar frame transparan, digambar ulang di atas pose supaya pose di belakang frame. */
+  frameOverlayImage?: string | null
 }) {
   const poseContext: PoseStageContext | null =
     poseSlots && frameWidth && frameHeight
       ? { slots: poseSlots, frameWidth, frameHeight }
       : null
+  /* Tab pose di meja edit hanya muncul bila pengguna memang memakai pose di
+   * booth. Tanpa pose, meja edit tidak menampilkan opsi pose sama sekali. */
+  const hasPoseOverlay = initialOverlays.some(
+    (overlay) => overlay.type === "pose",
+  )
+  const canAddPoses = Boolean(
+    hasPoseOverlay &&
+      poseContext &&
+      poseSlots &&
+      poseSlots.length > 0 &&
+      poseReferences.length > 0,
+  )
   const [overlays, setOverlays] = useState<StripOverlay[]>(() =>
     initialOverlays.map((overlay) => ({ ...overlay })),
   )
   const [filter, setFilter] = useState<StripFilterValue>(initialFilter)
   const [selectedId, setSelectedId] = useState<string | null>(null)
   const [tab, setTab] = useState<EditorTab>("teks")
+  const [toolsOpen, setToolsOpen] = useState(false)
+  const [filterOpen, setFilterOpen] = useState(true)
+  const [poseSlot, setPoseSlot] = useState(0)
+  const [addingPoseId, setAddingPoseId] = useState<number | null>(null)
   const [fontGroup, setFontGroup] = useState<StripFontGroup | "all">("all")
   const [aspectRatio, setAspectRatio] = useState(() =>
     initialAspectRatio && Number.isFinite(initialAspectRatio) && initialAspectRatio > 0
@@ -336,6 +361,9 @@ export function StripEditor({
   const currentColor = (selected?.color ?? "#FFFFFF").toUpperCase()
   const activeFilterLabel =
     STRIP_FILTERS.find((option) => option.value === filter)?.label ?? "Asli"
+  const poseSlotCount = poseSlots?.length ?? 0
+  const activePoseSlot = Math.min(poseSlot, Math.max(poseSlotCount - 1, 0))
+  const poseOverlays = overlays.filter((overlay) => overlay.type === "pose")
 
   useEffect(() => {
     let cancelled = false
@@ -355,11 +383,16 @@ export function StripEditor({
 
   useEffect(() => {
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose()
+      if (event.key !== "Escape") return
+      if (toolsOpen) {
+        setToolsOpen(false)
+        return
+      }
+      onClose()
     }
     window.addEventListener("keydown", handleKeyDown)
     return () => window.removeEventListener("keydown", handleKeyDown)
-  }, [onClose])
+  }, [onClose, toolsOpen])
 
   /* Kunci gulir halaman di belakang editor. Tanpa ini, roda tetikus yang
    * mentok di panel edit merambat ke halaman utama. */
@@ -472,6 +505,62 @@ export function StripEditor({
     setSelectedId((current) => (current === id ? null : current))
   }
 
+  async function addPose(reference: BoothPoseReference) {
+    if (!poseSlots || frameWidth === undefined || frameHeight === undefined) return
+    if (addingPoseId !== null) return
+    setAddingPoseId(reference.id)
+    setError(null)
+    try {
+      const overlay = await createPoseOverlay(
+        reference,
+        activePoseSlot,
+        poseSlots,
+        frameWidth,
+        frameHeight,
+      )
+      setOverlays((current) => [...current, overlay])
+      setSelectedId(overlay.id)
+      setTab("pose")
+    } catch {
+      setError("Gagal menambahkan pose. Coba lagi.")
+    } finally {
+      setAddingPoseId(null)
+    }
+  }
+
+  /** Pindahkan pose ke slot lain dengan posisi awal di tengah slot tujuan. */
+  function changePoseSlot(overlay: StripOverlay, nextSlotIndex: number) {
+    if (overlay.type !== "pose" || !poseContext) return
+    if (overlay.slotIndex === nextSlotIndex) return
+    const slot = poseContext.slots[nextSlotIndex]
+    if (!slot) return
+    const normalized = normalizeSlot(
+      slot,
+      poseContext.frameWidth,
+      poseContext.frameHeight,
+    )
+    if (!normalized) return
+    const placement = createPosePlacement(
+      normalized,
+      poseContext.frameHeight / poseContext.frameWidth,
+      overlay.aspectRatio ?? 1,
+    )
+    setOverlays((current) =>
+      current.map((item) =>
+        item.id === overlay.id
+          ? {
+              ...item,
+              slotIndex: nextSlotIndex,
+              x: placement.x,
+              y: placement.y,
+              size: placement.size,
+              rotation: placement.rotation,
+            }
+          : item,
+      ),
+    )
+  }
+
   function duplicateSelected() {
     if (!selected) return
     const candidate: StripOverlay = {
@@ -536,6 +625,8 @@ export function StripEditor({
     event.preventDefault()
     event.stopPropagation()
     setSelectedId(overlay.id)
+    /* Pose terkunci di tengah slot: cukup dipilih, tidak digeser. */
+    if (overlay.type === "pose") return
 
     const element = getOverlayElement(stage, overlay.id)
     const rect = stage.getBoundingClientRect()
@@ -686,7 +777,13 @@ export function StripEditor({
       const image =
         boundedOverlays.length === 0 && filter === "none"
           ? baseImage
-          : await composeDecoratedStrip(baseImage, boundedOverlays, filter, poseContext ?? undefined)
+          : await composeDecoratedStrip(
+              baseImage,
+              boundedOverlays,
+              filter,
+              poseContext ?? undefined,
+              frameOverlayImage ?? null,
+            )
       onApply({ image, overlays: boundedOverlays, filter })
     } catch {
       setError("Gagal menyusun hasil edit. Coba lagi.")
@@ -873,15 +970,143 @@ export function StripEditor({
                 </div>
               </div>
 
-              <div
-                role="region"
-                aria-label={
-                  previewZoom > 1
-                    ? `${previewLabel} diperbesar. Geser untuk melihat bagian lain.`
-                    : previewLabel
-                }
-                tabIndex={0}
-                className={`relative mx-auto min-h-0 w-full max-h-[calc(56dvh+1.5rem)] max-w-[calc(56dvh*var(--strip-ratio))] overscroll-contain rounded-[3px] border border-[#BF3131]/20 bg-[#FEF3E2]/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BF3131] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden ${
+              <div className="flex min-h-0 items-start gap-2 sm:gap-3">
+                {/* Filter dalam kolom vertikal di sisi kiri pratinjau. */}
+                {showFilters ? (
+                  filterOpen ? (
+                  <div className="flex max-h-[calc(56dvh+1.5rem)] w-16 shrink-0 flex-col overflow-hidden rounded-[3px] border border-[#BF3131]/25 bg-[#FFFBF3]">
+                    <button
+                      type="button"
+                      aria-expanded={filterOpen}
+                      onClick={() => setFilterOpen(false)}
+                      title="Tutup filter"
+                      className={`flex shrink-0 items-center justify-between gap-1 border-b border-[#BF3131]/15 px-1.5 py-2 text-[8px] font-bold uppercase tracking-[0.12em] text-[#7A5A50] transition hover:bg-[#FEF3E2] hover:text-[#BF3131] ${FOCUS_RING}`}
+                    >
+                      Filter
+                      <svg
+                        viewBox="0 0 24 24"
+                        className="h-3 w-3"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="2.4"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        aria-hidden="true"
+                      >
+                        <path d="M14 6l-6 6 6 6" />
+                      </svg>
+                    </button>
+                    <div
+                      className="flex flex-col items-center gap-1.5 overflow-y-auto p-1.5 [scrollbar-color:rgba(191,49,49,0.35)_transparent] [scrollbar-width:thin]"
+                      role="group"
+                      aria-label="Pilihan filter foto"
+                    >
+                      {STRIP_FILTERS.map((option) => {
+                        const active = filter === option.value
+                        return (
+                          <button
+                            key={option.value}
+                            type="button"
+                            aria-pressed={active}
+                            title={option.label}
+                            onClick={() => setFilter(option.value)}
+                            className={`flex w-full shrink-0 flex-col items-center gap-0.5 ${FOCUS_RING}`}
+                          >
+                            <span
+                              className={`relative aspect-square w-9 overflow-hidden rounded-full border-2 transition sm:w-10 ${
+                                active
+                                  ? "border-[#BF3131] ring-2 ring-[#BF3131]/25 ring-offset-1 ring-offset-[#FFFBF3]"
+                                  : "border-[#2A0A0A]/15 hover:border-[#BF3131]/50"
+                              }`}
+                            >
+                              <img
+                                src={baseImage}
+                                alt=""
+                                className="h-full w-full object-cover"
+                                style={{ filter: option.css }}
+                                draggable={false}
+                              />
+                              {active ? (
+                                <span className="absolute inset-0 flex items-center justify-center bg-[#BF3131]/30">
+                                  <svg
+                                    viewBox="0 0 24 24"
+                                    className="h-3.5 w-3.5 text-[#FFFBF3] drop-shadow-[0_1px_2px_rgba(42,10,10,0.6)]"
+                                    fill="none"
+                                    stroke="currentColor"
+                                    strokeWidth="2.5"
+                                    strokeLinecap="round"
+                                    strokeLinejoin="round"
+                                    aria-hidden="true"
+                                  >
+                                    <path d="M5 12.5l4.5 4.5L20 7" />
+                                  </svg>
+                                </span>
+                              ) : null}
+                            </span>
+                            <span
+                              className={`w-full truncate text-center text-[8px] font-semibold leading-tight tracking-wide ${
+                                active ? "text-[#BF3131]" : "text-[#7A5A50]"
+                              }`}
+                            >
+                              {option.label}
+                            </span>
+                          </button>
+                        )
+                      })}
+                    </div>
+                  </div>
+                  ) : (
+                    <button
+                      type="button"
+                      aria-expanded={filterOpen}
+                      onClick={() => setFilterOpen(true)}
+                      title="Buka filter"
+                      className={`flex w-8 shrink-0 flex-col items-center gap-1.5 rounded-[3px] border border-[#BF3131]/25 bg-[#FFFBF3] py-2 text-[#BF3131] transition hover:bg-[#FEF3E2] ${FOCUS_RING}`}
+                    >
+                      <svg
+                        viewBox="0 0 24 24"
+                        className="h-3.5 w-3.5"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="1.9"
+                        strokeLinecap="round"
+                        aria-hidden="true"
+                      >
+                        <path d="M4 7h10M18 7h2M4 17h2M10 17h10" />
+                        <circle cx="16" cy="7" r="2" />
+                        <circle cx="8" cy="17" r="2" />
+                      </svg>
+                      <span
+                        className="text-[9px] font-bold uppercase tracking-[0.14em]"
+                        style={{ writingMode: "vertical-rl" }}
+                      >
+                        Filter
+                      </span>
+                      <svg
+                        viewBox="0 0 24 24"
+                        className="h-3 w-3"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="2.4"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                        aria-hidden="true"
+                      >
+                        <path d="M10 6l6 6-6 6" />
+                      </svg>
+                    </button>
+                  )
+                ) : null}
+
+                <div
+                  role="region"
+                  aria-label={
+                    previewZoom > 1
+                      ? `${previewLabel} diperbesar. Geser untuk melihat bagian lain.`
+                      : previewLabel
+                  }
+                  tabIndex={0}
+                  className={`relative mx-auto min-h-0 min-w-0 flex-1 max-h-[calc(56dvh+1.5rem)] max-w-[calc(56dvh*var(--strip-ratio))] overscroll-contain rounded-[3px] border border-[#BF3131]/20 bg-[#FEF3E2]/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BF3131] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden ${
                   previewZoom > 1 ? "overflow-auto" : "overflow-hidden"
                 }`}
                 style={
@@ -961,7 +1186,8 @@ export function StripEditor({
                         </div>
                       ) : null}
 
-                      {overlays.map((overlay) => {
+                      {(() => {
+                        const renderOverlay = (overlay: StripOverlay) => {
                         const isSelected = overlay.id === selectedId
                         const transform = `translate(-50%, -50%) rotate(${overlay.rotation}deg)`
                         const outline = isSelected
@@ -1002,7 +1228,9 @@ export function StripEditor({
                           <div
                             key={overlay.id}
                             data-overlay-id={overlay.id}
-                            className="absolute z-20"
+                            className={`absolute ${
+                              overlay.type === "pose" ? "z-10" : "z-20"
+                            }`}
                             style={{
                               left: `${overlay.x * 100}%`,
                               top: `${overlay.y * 100}%`,
@@ -1041,7 +1269,11 @@ export function StripEditor({
                                 onPointerDown={(event) =>
                                   startDrag(event, overlay)
                                 }
-                                className={`block cursor-grab touch-none active:cursor-grabbing ${outline}`}
+                                className={`block touch-none ${
+                                  overlay.type === "pose"
+                                    ? "cursor-pointer"
+                                    : "cursor-grab active:cursor-grabbing"
+                                } ${outline}`}
                                 style={{
                                   width: `${overlay.size * 100}cqw`,
                                   clipPath: poseClip,
@@ -1067,11 +1299,11 @@ export function StripEditor({
                                     event.stopPropagation()
                                   }
                                   onClick={() => removeOverlay(overlay.id)}
-                                  className="absolute -left-3 -top-3 z-20 flex h-7 w-7 items-center justify-center rounded-full border-2 border-[#BF3131] bg-[#FEF3E2] text-[#BF3131] shadow-[0_1px_4px_rgba(42,10,10,0.35)] transition hover:bg-[#BF3131] hover:text-[#FEF3E2]"
+                                  className="absolute -left-2 -top-2 z-30 flex h-5 w-5 items-center justify-center rounded-full border border-[#BF3131] bg-[#FEF3E2] text-[#BF3131] shadow-[0_1px_3px_rgba(42,10,10,0.35)] transition hover:bg-[#BF3131] hover:text-[#FEF3E2]"
                                 >
                                   <svg
                                     viewBox="0 0 24 24"
-                                    className="h-3.5 w-3.5"
+                                    className="h-2.5 w-2.5"
                                     fill="none"
                                     stroke="currentColor"
                                     strokeWidth="2.4"
@@ -1088,11 +1320,11 @@ export function StripEditor({
                                   onPointerDown={(event) =>
                                     startTransform(event, overlay)
                                   }
-                                  className="absolute -bottom-3 -right-3 z-20 flex h-7 w-7 cursor-nwse-resize touch-none items-center justify-center rounded-full border-2 border-[#BF3131] bg-[#FEF3E2] text-[#BF3131] shadow-[0_1px_4px_rgba(42,10,10,0.35)] active:cursor-grabbing"
+                                  className="absolute -bottom-2 -right-2 z-30 flex h-5 w-5 cursor-nwse-resize touch-none items-center justify-center rounded-full border border-[#BF3131] bg-[#FEF3E2] text-[#BF3131] shadow-[0_1px_3px_rgba(42,10,10,0.35)] active:cursor-grabbing"
                                 >
                                   <svg
                                     viewBox="0 0 24 24"
-                                    className="h-3.5 w-3.5"
+                                    className="h-2.5 w-2.5"
                                     fill="none"
                                     stroke="currentColor"
                                     strokeWidth="2.2"
@@ -1109,95 +1341,128 @@ export function StripEditor({
                             ) : null}
                           </div>
                         )
-                      })}
+                        }
+                        return (
+                          <>
+                            {overlays
+                              .filter((overlay) => overlay.type === "pose")
+                              .map(renderOverlay)}
+                            {frameOverlayImage ? (
+                              <img
+                                src={frameOverlayImage}
+                                alt=""
+                                aria-hidden="true"
+                                draggable={false}
+                                className="pointer-events-none absolute inset-0 z-[15] h-full w-full object-cover"
+                              />
+                            ) : null}
+                            {overlays
+                              .filter((overlay) => overlay.type !== "pose")
+                              .map(renderOverlay)}
+                          </>
+                        )
+                      })()}
                       </div>
                     </div>
                   </div>
                 </div>
               </div>
+              </div>
             </section>
 
-            <aside
-              aria-label="Panel edit"
-              className="min-w-0 space-y-3 lg:flex lg:h-full lg:min-h-0 lg:flex-col lg:overflow-hidden"
+            {/* Di layar kecil panel alat jadi laci samping kanan yang bisa
+                dibuka-tutup, sama seperti panel Ide pose. */}
+            {toolsOpen ? (
+              <button
+                type="button"
+                aria-label="Tutup panel alat"
+                onClick={() => setToolsOpen(false)}
+                className="fixed inset-0 z-[85] bg-[#2A0A0A]/45 backdrop-blur-[1px] lg:hidden"
+              />
+            ) : null}
+            <button
+              type="button"
+              aria-expanded={toolsOpen}
+              aria-controls="strip-tools-panel"
+              aria-label="Buka alat edit"
+              title="Alat edit"
+              onClick={() => setToolsOpen(true)}
+              className={`fixed right-0 top-1/2 z-[86] flex w-9 -translate-y-1/2 flex-col items-center gap-2 rounded-l-[3px] border border-r-0 border-[#BF3131]/35 bg-[#FFFBF3] px-1 py-4 shadow-[-12px_0_28px_-22px_rgba(42,10,10,0.5)] transition-colors hover:bg-[#FEF3E2] lg:hidden ${FOCUS_RING} ${
+                toolsOpen ? "hidden" : "flex"
+              }`}
             >
-              {/* Filter selalu tampil di atas tab; hanya baris ini yang menggeser. */}
-              <div
-                className={`shrink-0 rounded-[3px] border border-[#BF3131]/25 bg-[#FFFBF3] p-2.5 ${
-                  showFilters ? "" : "hidden"
-                }`}
+              <svg
+                viewBox="0 0 24 24"
+                className="h-4 w-4 text-[#BF3131]"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.9"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
               >
-                <div className="flex items-center justify-between gap-2">
-                  <p className={EYEBROW}>
-                    Filter foto
-                    <span className={EYEBROW_RULE} />
-                  </p>
-                  <span className="shrink-0 rounded-full bg-[#FEF3E2] px-2 py-0.5 font-mono text-[10px] font-semibold text-[#2A0A0A]">
-                    {activeFilterLabel}
-                  </span>
-                </div>
-                <div
-                  className="mt-2 flex gap-2 overflow-x-auto pb-1 [scrollbar-color:rgba(191,49,49,0.35)_transparent] [scrollbar-width:thin]"
-                  role="group"
-                  aria-label="Pilihan filter foto"
+                <path d="M4 20l6.5-1.5L20 9a2.1 2.1 0 0 0-3-3L7.5 15.5z" />
+                <path d="M14.5 5.5L18.5 9.5" />
+              </svg>
+              <span
+                className="text-[10px] font-bold uppercase tracking-[0.16em] text-[#BF3131]"
+                style={{ writingMode: "vertical-rl" }}
+              >
+                Alat edit
+              </span>
+              {overlays.length > 0 ? (
+                <span className="rounded-full bg-[#BF3131] px-1.5 py-0.5 text-[9px] font-bold leading-none tabular-nums text-[#FEF3E2]">
+                  {overlays.length}
+                </span>
+              ) : null}
+              <svg
+                viewBox="0 0 24 24"
+                className="h-3.5 w-3.5 rotate-90 text-[#BF3131]"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="2.2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M9 6l6 6-6 6" />
+              </svg>
+            </button>
+            <aside
+              id="strip-tools-panel"
+              aria-label="Panel edit"
+              className={`min-w-0 max-lg:fixed max-lg:inset-y-0 max-lg:right-0 max-lg:z-[86] max-lg:flex max-lg:w-[min(21rem,calc(100vw-2.75rem))] max-lg:flex-col max-lg:gap-3 max-lg:overflow-y-auto max-lg:border-l max-lg:border-[#BF3131]/25 max-lg:bg-[#FFFBF3] max-lg:p-4 max-lg:shadow-[-20px_0_48px_-30px_rgba(42,10,10,0.55)] max-lg:transition-[transform,visibility] max-lg:duration-300 max-lg:ease-out lg:flex lg:h-full lg:min-h-0 lg:flex-col lg:overflow-hidden ${
+                toolsOpen
+                  ? "max-lg:visible max-lg:translate-x-0"
+                  : "max-lg:invisible max-lg:translate-x-full"
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2 border-b border-dashed border-[#BF3131]/20 pb-2.5 lg:hidden">
+                <h3 className="text-sm font-extrabold text-[#2A0A0A]">
+                  Alat edit
+                </h3>
+                <button
+                  type="button"
+                  aria-label="Tutup panel alat"
+                  title="Tutup"
+                  onClick={() => setToolsOpen(false)}
+                  className={`flex h-8 w-8 items-center justify-center rounded-[2px] text-[#7A5A50] transition hover:bg-[#BF3131]/10 hover:text-[#BF3131] ${FOCUS_RING}`}
                 >
-                  {STRIP_FILTERS.map((option) => {
-                    const active = filter === option.value
-                    return (
-                      <button
-                        key={option.value}
-                        type="button"
-                        aria-pressed={active}
-                        title={option.label}
-                        onClick={() => setFilter(option.value)}
-                        className={`flex w-12 shrink-0 snap-start flex-col items-center gap-1 ${FOCUS_RING}`}
-                      >
-                        <span
-                          className={`relative aspect-square w-full overflow-hidden rounded-full border-2 transition ${
-                            active
-                              ? "border-[#BF3131] ring-2 ring-[#BF3131]/25 ring-offset-1 ring-offset-[#FFFBF3]"
-                              : "border-[#2A0A0A]/15 hover:border-[#BF3131]/50"
-                          }`}
-                        >
-                          <img
-                            src={baseImage}
-                            alt=""
-                            className="h-full w-full object-cover"
-                            style={{ filter: option.css }}
-                            draggable={false}
-                          />
-                          {active ? (
-                            <span className="absolute inset-0 flex items-center justify-center bg-[#BF3131]/30">
-                              <svg
-                                viewBox="0 0 24 24"
-                                className="h-4 w-4 text-[#FFFBF3] drop-shadow-[0_1px_2px_rgba(42,10,10,0.6)]"
-                                fill="none"
-                                stroke="currentColor"
-                                strokeWidth="2.5"
-                                strokeLinecap="round"
-                                strokeLinejoin="round"
-                                aria-hidden="true"
-                              >
-                                <path d="M5 12.5l4.5 4.5L20 7" />
-                              </svg>
-                            </span>
-                          ) : null}
-                        </span>
-                        <span
-                          className={`w-full truncate text-center text-[9px] font-semibold tracking-wide ${
-                            active ? "text-[#BF3131]" : "text-[#7A5A50]"
-                          }`}
-                        >
-                          {option.label}
-                        </span>
-                      </button>
-                    )
-                  })}
-                </div>
+                  <svg
+                    viewBox="0 0 24 24"
+                    className="h-4 w-4"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2.2"
+                    strokeLinecap="round"
+                    aria-hidden="true"
+                  >
+                    <path d="M6 6l12 12M18 6 6 18" />
+                  </svg>
+                </button>
               </div>
-
               <div className="min-h-0 space-y-3 overscroll-contain lg:flex-1 lg:overflow-y-auto lg:pr-1 [scrollbar-color:rgba(191,49,49,0.35)_transparent] [scrollbar-width:thin]">
-                {showStickers ? (
+                {showStickers || canAddPoses ? (
                   <div
                     className="flex gap-1 rounded-[3px] border border-[#BF3131]/20 bg-[#FEF3E2]/70 p-1"
                     role="tablist"
@@ -1205,60 +1470,266 @@ export function StripEditor({
                   >
                     {(
                       [
-                        { value: "teks", label: "Teks & nama" },
-                        { value: "sticker", label: "Sticker" },
-                      ] as const
+                        { value: "teks", label: "Teks" },
+                        ...(showStickers
+                          ? [{ value: "sticker", label: "Sticker" }]
+                          : []),
+                        ...(canAddPoses
+                          ? [{ value: "pose", label: "Pose" }]
+                          : []),
+                      ] as Array<{ value: EditorTab; label: string }>
                     ).map((option) => {
                       const active = tab === option.value
                       return (
-                      <button
-                        key={option.value}
-                        type="button"
-                        role="tab"
-                        aria-selected={active}
-                        onClick={() => setTab(option.value)}
-                        className={`flex min-h-9 flex-1 items-center justify-center gap-1.5 rounded-[2px] px-3 text-xs font-bold transition ${FOCUS_RING} ${
-                          active
-                            ? "bg-[#BF3131] text-[#FEF3E2] shadow-[2px_2px_0_#7A1C1C]"
-                            : "text-[#7A3E32] hover:bg-[#FFFBF3]"
-                        }`}
-                      >
-                        {option.value === "teks" ? (
-                          <svg
-                            viewBox="0 0 24 24"
-                            className="h-3.5 w-3.5"
-                            fill="none"
-                            stroke="currentColor"
-                            strokeWidth="2"
-                            strokeLinecap="round"
-                            strokeLinejoin="round"
-                            aria-hidden="true"
-                          >
-                            <path d="M5 6h14M12 6v13M8.5 19h7" />
-                          </svg>
-                        ) : (
-                          <svg
-                            viewBox="0 0 24 24"
-                            className="h-3.5 w-3.5"
-                            fill="none"
-                            stroke="currentColor"
-                            strokeWidth="1.9"
-                            strokeLinecap="round"
-                            strokeLinejoin="round"
-                            aria-hidden="true"
-                          >
-                            <path d="M12 3l2.2 5.3L20 10.5l-5.8 2.2L12 18l-2.2-5.3L4 10.5l5.8-2.2z" />
-                            <path d="M18 16.5l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8z" />
-                          </svg>
-                        )}
-                        {option.label}
-                      </button>
-                    )
+                        <button
+                          key={option.value}
+                          type="button"
+                          role="tab"
+                          aria-selected={active}
+                          onClick={() => setTab(option.value)}
+                          className={`flex min-h-9 flex-1 items-center justify-center gap-1.5 rounded-[2px] px-2.5 text-xs font-bold transition ${FOCUS_RING} ${
+                            active
+                              ? "bg-[#BF3131] text-[#FEF3E2] shadow-[2px_2px_0_#7A1C1C]"
+                              : "text-[#7A3E32] hover:bg-[#FFFBF3]"
+                          }`}
+                        >
+                          {option.value === "teks" ? (
+                            <svg
+                              viewBox="0 0 24 24"
+                              className="h-3.5 w-3.5"
+                              fill="none"
+                              stroke="currentColor"
+                              strokeWidth="2"
+                              strokeLinecap="round"
+                              strokeLinejoin="round"
+                              aria-hidden="true"
+                            >
+                              <path d="M5 6h14M12 6v13M8.5 19h7" />
+                            </svg>
+                          ) : option.value === "pose" ? (
+                            <svg
+                              viewBox="0 0 24 24"
+                              className="h-3.5 w-3.5"
+                              fill="none"
+                              stroke="currentColor"
+                              strokeWidth="1.9"
+                              strokeLinecap="round"
+                              strokeLinejoin="round"
+                              aria-hidden="true"
+                            >
+                              <circle cx="12" cy="5" r="2.2" />
+                              <path d="M12 7.4v5.1M12 12.5l-3.2 7.5M12 12.5l3.2 7.5M5.5 9.5 12 11l6.5-1.5" />
+                            </svg>
+                          ) : (
+                            <svg
+                              viewBox="0 0 24 24"
+                              className="h-3.5 w-3.5"
+                              fill="none"
+                              stroke="currentColor"
+                              strokeWidth="1.9"
+                              strokeLinecap="round"
+                              strokeLinejoin="round"
+                              aria-hidden="true"
+                            >
+                              <path d="M12 3l2.2 5.3L20 10.5l-5.8 2.2L12 18l-2.2-5.3L4 10.5l5.8-2.2z" />
+                              <path d="M18 16.5l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8z" />
+                            </svg>
+                          )}
+                          {option.label}
+                        </button>
+                      )
                     })}
                   </div>
                 ) : null}
 
-                {tab === "teks" || !showStickers ? (
+                {tab === "pose" && canAddPoses ? (
+                  <div className="space-y-2.5 rounded-[3px] border border-[#BF3131]/25 bg-[#FFFBF3] p-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <p className={EYEBROW}>
+                        Tambah pose
+                        <span className={EYEBROW_RULE} />
+                      </p>
+                      <span className="shrink-0 text-[10px] font-semibold uppercase tracking-[0.12em] text-[#7A5A50]">
+                        Opsional
+                      </span>
+                    </div>
+                    <p className="text-[11px] leading-relaxed text-[#7A5A50]">
+                      Pilih slot tujuan, lalu ketuk pose. Pose otomatis masuk
+                      ke tengah slot.
+                    </p>
+
+                    <div>
+                      <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-[#7A5A50]">
+                        Slot tujuan
+                      </p>
+                      <div
+                        className="mt-1 flex flex-wrap gap-1"
+                        role="group"
+                        aria-label="Pilih slot pose"
+                      >
+                        {poseSlots?.map((_, index) => {
+                          const active = activePoseSlot === index
+                          const count = poseOverlays.filter(
+                            (overlay) => overlay.slotIndex === index,
+                          ).length
+                          return (
+                            <button
+                              key={index}
+                              type="button"
+                              aria-pressed={active}
+                              onClick={() => setPoseSlot(index)}
+                              className={`inline-flex min-h-9 items-center gap-1 rounded-[2px] border px-2 text-[11px] font-semibold transition ${FOCUS_RING} ${
+                                active
+                                  ? "border-[#BF3131] bg-[#BF3131] text-[#FEF3E2]"
+                                  : "border-[#BF3131]/20 bg-[#FFFBF3] text-[#7A3E32] hover:border-[#BF3131]/45 hover:bg-[#FEF3E2]"
+                              }`}
+                            >
+                              Slot {index + 1}
+                              {count > 0 ? (
+                                <span
+                                  className={`inline-flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[9px] font-bold tabular-nums ${
+                                    active
+                                      ? "bg-[#FEF3E2] text-[#BF3131]"
+                                      : "bg-[#BF3131]/12 text-[#BF3131]"
+                                  }`}
+                                >
+                                  {count}
+                                </span>
+                              ) : null}
+                            </button>
+                          )
+                        })}
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-3 gap-1.5">
+                      {poseReferences.map((reference) => {
+                        const busy = addingPoseId === reference.id
+                        return (
+                          <button
+                            key={reference.id}
+                            type="button"
+                            disabled={addingPoseId !== null}
+                            onClick={() => {
+                              void addPose(reference)
+                            }}
+                            aria-label={`Masukkan pose ${reference.title} ke Slot ${activePoseSlot + 1}`}
+                            title={reference.title}
+                            className={`group overflow-hidden rounded-[2px] border border-[#BF3131]/15 bg-[#FEF3E2] text-left transition hover:border-[#BF3131] disabled:cursor-wait disabled:opacity-60 ${FOCUS_RING}`}
+                          >
+                            <span className="relative block aspect-square overflow-hidden bg-[#FEF3E2]">
+                              <img
+                                src={reference.imageUrl}
+                                alt=""
+                                loading="lazy"
+                                className="h-full w-full object-cover transition duration-200 group-hover:scale-[1.03]"
+                              />
+                              {busy ? (
+                                <span className="absolute inset-0 flex items-center justify-center bg-[#2A0A0A]/45 text-[10px] font-bold text-[#FEF3E2]">
+                                  Menambah…
+                                </span>
+                              ) : null}
+                            </span>
+                            <span className="block truncate px-1.5 py-1 text-[10px] font-semibold text-[#2A0A0A]">
+                              {reference.title}
+                            </span>
+                          </button>
+                        )
+                      })}
+                    </div>
+
+                    {poseOverlays.length > 0 ? (
+                      <div className="space-y-1 border-t border-dashed border-[#BF3131]/25 pt-2">
+                        <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-[#7A5A50]">
+                          Pose terpasang ({poseOverlays.length})
+                        </p>
+                        <ul className="space-y-1">
+                          {poseOverlays.map((overlay) => {
+                            const active = selectedId === overlay.id
+                            return (
+                              <li
+                                key={overlay.id}
+                                className={`flex items-center gap-1.5 rounded-[2px] border px-1.5 py-1 ${
+                                  active
+                                    ? "border-[#BF3131]/50 bg-[#FEF3E2]"
+                                    : "border-[#BF3131]/15 bg-[#FFFBF3]"
+                                }`}
+                              >
+                                <button
+                                  type="button"
+                                  onClick={() => setSelectedId(overlay.id)}
+                                  className={`flex min-w-0 flex-1 items-center gap-2 text-left ${FOCUS_RING}`}
+                                >
+                                  <img
+                                    src={overlay.imageUrl}
+                                    alt=""
+                                    className="h-7 w-7 shrink-0 rounded-[2px] border border-[#BF3131]/15 object-cover"
+                                  />
+                                  <span className="min-w-0 flex-1">
+                                    <span className="block truncate text-[11px] font-semibold text-[#2A0A0A]">
+                                      {overlay.label ?? "Pose"}
+                                    </span>
+                                    <span className="block text-[10px] text-[#7A5A50]">
+                                      Slot {(overlay.slotIndex ?? 0) + 1}
+                                    </span>
+                                  </span>
+                                </button>
+                                <button
+                                  type="button"
+                                  aria-label={`Hapus pose ${overlay.label ?? "pose"}`}
+                                  title="Hapus pose"
+                                  onClick={() => removeOverlay(overlay.id)}
+                                  className={ICON_BTN_DANGER}
+                                >
+                                  <svg
+                                    viewBox="0 0 24 24"
+                                    className="h-4 w-4"
+                                    fill="none"
+                                    stroke="currentColor"
+                                    strokeWidth="1.9"
+                                    strokeLinecap="round"
+                                    strokeLinejoin="round"
+                                    aria-hidden="true"
+                                  >
+                                    <path d="M4 7h16M9 7V4.5h6V7M6.5 7l1 13h9l1-13M10 11v5M14 11v5" />
+                                  </svg>
+                                </button>
+                              </li>
+                            )
+                          })}
+                        </ul>
+                      </div>
+                    ) : null}
+                  </div>
+                ) : tab === "sticker" && showStickers ? (
+                  <div className="space-y-2 rounded-[3px] border border-[#BF3131]/25 bg-[#FFFBF3] p-3">
+                    {stickers.length === 0 ? (
+                      <p className="px-1 py-3 text-center text-xs leading-relaxed text-[#7A5A50]">
+                        Belum ada sticker aktif. Admin bisa menambahkannya di
+                        panel admin.
+                      </p>
+                    ) : (
+                      <div className="grid grid-cols-5 gap-1.5">
+                        {stickers.map((sticker) => (
+                          <button
+                            key={sticker.id}
+                            type="button"
+                            aria-label={`Tambah sticker ${sticker.name}`}
+                            title={sticker.name}
+                            onClick={() => addSticker(sticker)}
+                            className={`flex h-11 items-center justify-center rounded-[2px] border border-[#BF3131]/20 bg-[#FFFBF3] p-1 text-xl transition hover:border-[#BF3131] hover:bg-[#FEF3E2] ${FOCUS_RING}`}
+                          >
+                            <img
+                              src={sticker.imageUrl}
+                              alt=""
+                              className="h-full w-full object-contain"
+                            />
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                ) : (
                   <div className="rounded-[3px] border border-[#BF3131]/25 bg-[#FFFBF3] p-3">
                     <div className="flex items-center justify-between gap-2">
                       <p className={EYEBROW}>
@@ -1289,34 +1760,6 @@ export function StripEditor({
                       Tambah teks
                     </button>
                   </div>
-                ) : (
-                  <div className="space-y-2 rounded-[3px] border border-[#BF3131]/25 bg-[#FFFBF3] p-3">
-                    {stickers.length === 0 ? (
-                      <p className="px-1 py-3 text-center text-xs leading-relaxed text-[#7A5A50]">
-                        Belum ada sticker aktif. Admin bisa menambahkannya di
-                        panel admin.
-                      </p>
-                    ) : (
-                      <div className="grid grid-cols-5 gap-1.5">
-                        {stickers.map((sticker) => (
-                          <button
-                            key={sticker.id}
-                            type="button"
-                            aria-label={`Tambah sticker ${sticker.name}`}
-                            title={sticker.name}
-                            onClick={() => addSticker(sticker)}
-                            className={`flex h-11 items-center justify-center rounded-[2px] border border-[#BF3131]/20 bg-[#FFFBF3] p-1 text-xl transition hover:border-[#BF3131] hover:bg-[#FEF3E2] ${FOCUS_RING}`}
-                          >
-                            <img
-                              src={sticker.imageUrl}
-                              alt=""
-                              className="h-full w-full object-contain"
-                            />
-                          </button>
-                        ))}
-                      </div>
-                    )}
-                  </div>
                 )}
 
                 {selected ? (
@@ -1326,7 +1769,11 @@ export function StripEditor({
                         className="flex h-6 w-6 shrink-0 items-center justify-center rounded-[2px] bg-[#2A0A0A] text-[9px] font-bold text-[#FEF3E2]"
                         aria-hidden="true"
                       >
-                        {selected.type === "text" ? "T" : "ST"}
+                        {selected.type === "text"
+                          ? "T"
+                          : selected.type === "pose"
+                            ? "P"
+                            : "ST"}
                       </span>
                       <span className="min-w-0 flex-1 truncate text-xs font-semibold text-[#2A0A0A]">
                         {layerLabel(selected)}
@@ -1354,6 +1801,50 @@ export function StripEditor({
                     </div>
 
                     <div className="space-y-2">
+                      {selected.type === "pose" ? (
+                        <EditorSection
+                          title="Slot pose"
+                          meta={`Slot ${(selected.slotIndex ?? 0) + 1}`}
+                          defaultOpen
+                        >
+                          <p className="text-[11px] leading-relaxed text-[#7A5A50]">
+                            Pose terkunci di area slot dan tidak bisa digeser.
+                            {poseSlotCount > 1
+                              ? " Pindahkan ke slot lain:"
+                              : null}
+                          </p>
+                          {poseSlotCount > 1 ? (
+                            <div
+                              className="mt-1.5 flex flex-wrap gap-1"
+                              role="group"
+                              aria-label="Pindahkan pose ke slot lain"
+                            >
+                              {poseSlots?.map((_, index) => {
+                                const active =
+                                  (selected.slotIndex ?? 0) === index
+                                return (
+                                  <button
+                                    key={index}
+                                    type="button"
+                                    aria-pressed={active}
+                                    onClick={() =>
+                                      changePoseSlot(selected, index)
+                                    }
+                                    className={`inline-flex min-h-9 items-center justify-center rounded-[2px] border px-2.5 text-[11px] font-semibold transition ${FOCUS_RING} ${
+                                      active
+                                        ? "border-[#BF3131] bg-[#BF3131] text-[#FEF3E2]"
+                                        : "border-[#BF3131]/20 bg-[#FFFBF3] text-[#7A3E32] hover:border-[#BF3131]/45 hover:bg-[#FEF3E2]"
+                                    }`}
+                                  >
+                                    Slot {index + 1}
+                                  </button>
+                                )
+                              })}
+                            </div>
+                          ) : null}
+                        </EditorSection>
+                      ) : null}
+
                       {selected.type === "text" ? (
                         <>
                           <EditorSection
@@ -1588,9 +2079,9 @@ export function StripEditor({
                       Belum ada objek dipilih
                     </p>
                     <p className="mt-1 text-[11px] leading-relaxed text-[#7A5A50]">
-                      Tambahkan teks atau sticker, lalu ketuk objeknya di strip
-                      untuk mengatur font dan warnanya. Tarik tuas di sudut
-                      objek untuk ukuran dan rotasi.
+                      Tambahkan teks, sticker, atau pose, lalu ketuk objeknya
+                      di strip untuk mengatur font dan warnanya. Tarik tuas di
+                      sudut objek untuk ukuran dan rotasi.
                     </p>
                   </div>
                 )}

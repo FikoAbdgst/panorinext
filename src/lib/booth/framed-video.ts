@@ -6,6 +6,8 @@ import { loadImage } from "@/lib/frames/image"
 
 export const FRAMED_VIDEO_FPS = 24
 export const FRAMED_VIDEO_MAX_DIMENSION = 1080
+/** Durasi tetap video hasil unduhan, apa pun panjang klip tiap slot. */
+export const FRAMED_VIDEO_SECONDS = 3
 
 export type FramedVideoInput = {
   width: number
@@ -43,13 +45,12 @@ export async function composeFramedVideoBlob(
 
   // Prepare per-slot sources
   type SlotSource =
-    | { kind: "video"; video: HTMLVideoElement; url: string; duration: number }
+    | { kind: "video"; video: HTMLVideoElement; url: string }
     | { kind: "image"; image: HTMLImageElement }
     | null
 
   const slotSources: SlotSource[] = []
   const objectUrls: string[] = []
-  let maxDuration = 0
   let hasAnyClip = false
 
   for (let i = 0; i < slots.length; i += 1) {
@@ -75,12 +76,8 @@ export async function composeFramedVideoBlob(
         // fallback timeout
         window.setTimeout(done, 3000)
       })
-      let duration = video.duration
-      if (!Number.isFinite(duration) || duration <= 0) {
-        duration = 3
-      }
-      if (duration > maxDuration) maxDuration = duration
-      slotSources.push({ kind: "video", video, url, duration })
+      video.loop = true
+      slotSources.push({ kind: "video", video, url })
     } else {
       const photo = photos[i]
       if (photo) {
@@ -101,8 +98,6 @@ export async function composeFramedVideoBlob(
     objectUrls.forEach((u) => URL.revokeObjectURL(u))
     return null
   }
-
-  if (maxDuration <= 0) maxDuration = 3
 
   // Scale canvas
   const scale = Math.min(1, FRAMED_VIDEO_MAX_DIMENSION / Math.max(width, height))
@@ -168,7 +163,7 @@ export async function composeFramedVideoBlob(
   }
 
   const startedAt = performance.now()
-  const totalMs = maxDuration * 1000 + 250
+  const totalMs = FRAMED_VIDEO_SECONDS * 1000 + 250
 
   return new Promise<Blob | null>((resolve) => {
     let stopped = false
@@ -209,7 +204,7 @@ export async function composeFramedVideoBlob(
     const draw = () => {
       if (stopped) return
       const elapsed = (performance.now() - startedAt) / 1000
-      if (elapsed >= maxDuration + 0.1) {
+      if (elapsed >= FRAMED_VIDEO_SECONDS) {
         // stop
         try {
           if (recorder.state !== "inactive") recorder.stop()
@@ -232,6 +227,11 @@ export async function composeFramedVideoBlob(
         let sh = 0
         if (src.kind === "video") {
           source = src.video
+          /* Klip yang lebih pendek dari 3 detik diulang dari awal. */
+          if (src.video.ended) {
+            src.video.currentTime = 0
+            void src.video.play().catch(() => {})
+          }
           const vw = src.video.videoWidth
           const vh = src.video.videoHeight
           if (vw <= 0 || vh <= 0) return
