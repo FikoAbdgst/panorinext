@@ -196,10 +196,16 @@ export async function composeDecoratedStrip(
       continue
     }
     if (pass === 1) {
-      if (frameOverlaySrc) {
+      /* Frame hanya perlu digambar ulang di atas pose. Muat lewat fetch -> blob
+       * agar gambar lintas-origin (Supabase) tidak meng-taint canvas sehingga
+       * toDataURL tetap bisa dipakai saat menyimpan hasil edit. */
+      const hasPose = overlays.some((overlay) => overlay.type === "pose")
+      if (frameOverlaySrc && hasPose) {
         try {
-          const frameImage = await loadImage(frameOverlaySrc)
+          const { image: frameImage, objectUrl } =
+            await loadImageFromUrl(frameOverlaySrc)
           ctx.drawImage(frameImage, 0, 0, width, height)
+          if (objectUrl) URL.revokeObjectURL(objectUrl)
         } catch {
           // Frame gagal dimuat: pose tetap tampil di atas foto.
         }

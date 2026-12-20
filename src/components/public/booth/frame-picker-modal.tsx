@@ -85,8 +85,7 @@ export function FramePickerModal({
                 Ganti frame
               </h2>
               <p className="mt-1 text-xs leading-relaxed text-[#7A5A50]">
-                Foto yang sudah kamu ambil tetap dipakai bila jumlah slotnya
-                sama.
+                Memilih frame lain akan mengosongkan foto yang sudah kamu ambil.
               </p>
             </div>
             <button

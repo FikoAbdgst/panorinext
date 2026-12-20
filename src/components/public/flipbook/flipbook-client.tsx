@@ -744,12 +744,12 @@ export function FlipbookClient({
   }
 
   /** Hentikan rekaman yang sedang berjalan tanpa mengubah halaman. */
-  const cancelCapture = () => {
+  const cancelCapture = useCallback(() => {
     captureRunRef.current += 1
     setIsCapturing(false)
     setIsRecording(false)
     setCountdownDisplay(null)
-  }
+  }, [])
 
   /**
    * Kembali ke pilih frame. Bila sudah ada foto terekam, minta izin dulu:
@@ -785,15 +785,21 @@ export function FlipbookClient({
     setIsFramePickerOpen(false)
   }, [])
 
-  /** Ganti frame tanpa membuang foto. Cover lama ikut direset. */
-  const handleSelectFrame = useCallback((id: number) => {
-    setSelectedFrameId(id)
-    setCoverImage(null)
-    setCoverBase(null)
-    setCoverOverlays([])
-    setCoverFilter("none")
-    setCoverEditBase(null)
-  }, [])
+  /** Ganti frame = sesi baru: foto dan cover lama langsung dibuang. */
+  const handleSelectFrame = useCallback(
+    (id: number) => {
+      if (id === selectedFrameId) return
+      cancelCapture()
+      setSelectedFrameId(id)
+      setIsAssembling(false)
+      if (assemblyTimerRef.current !== null) {
+        window.clearTimeout(assemblyTimerRef.current)
+        assemblyTimerRef.current = null
+      }
+      resetPhotos()
+    },
+    [cancelCapture, resetPhotos, selectedFrameId],
+  )
 
   /**
    * Langkah setelah rekaman: ratakan cover menjadi satu gambar, lalu buka

@@ -69,8 +69,8 @@ export function FlipbookFramePickerModal({
                 Ganti frame flipbook
               </h2>
               <p className="mt-1 text-xs leading-relaxed text-[#7A5A50]">
-                Foto yang sudah direkam tetap dipakai. Memilih frame lain akan
-                mengatur ulang edit cover.
+                Memilih frame lain akan mengosongkan foto yang sudah direkam
+                dan mengatur ulang edit cover.
               </p>
             </div>
             <button

@@ -625,8 +625,6 @@ export function StripEditor({
     event.preventDefault()
     event.stopPropagation()
     setSelectedId(overlay.id)
-    /* Pose terkunci di tengah slot: cukup dipilih, tidak digeser. */
-    if (overlay.type === "pose") return
 
     const element = getOverlayElement(stage, overlay.id)
     const rect = stage.getBoundingClientRect()
@@ -1269,11 +1267,7 @@ export function StripEditor({
                                 onPointerDown={(event) =>
                                   startDrag(event, overlay)
                                 }
-                                className={`block touch-none ${
-                                  overlay.type === "pose"
-                                    ? "cursor-pointer"
-                                    : "cursor-grab active:cursor-grabbing"
-                                } ${outline}`}
+                                className={`block cursor-grab touch-none active:cursor-grabbing ${outline}`}
                                 style={{
                                   width: `${overlay.size * 100}cqw`,
                                   clipPath: poseClip,
@@ -1808,7 +1802,8 @@ export function StripEditor({
                           defaultOpen
                         >
                           <p className="text-[11px] leading-relaxed text-[#7A5A50]">
-                            Pose terkunci di area slot dan tidak bisa digeser.
+                            Geser pose di dalam area slot. Tarik tuas sudut
+                            untuk ukuran dan rotasi.
                             {poseSlotCount > 1
                               ? " Pindahkan ke slot lain:"
                               : null}

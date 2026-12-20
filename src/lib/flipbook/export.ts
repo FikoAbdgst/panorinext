@@ -2,7 +2,6 @@ import {
   FLIPBOOK_OVERLAY_PAGE_COUNT,
   FLIPBOOK_PLAYBACK_INTERVAL_MS,
 } from "@/lib/constants";
-import { FLIPBOOK_BINDING_MARGIN } from "@/lib/flipbook/constants";
 import { getCoverSourceRect } from "@/lib/frames/geometry";
 import { getSlotRotation } from "@/lib/frames/rotation";
 import type { FrameSlot } from "@/lib/frames/types";
@@ -20,12 +19,12 @@ export const FLIPBOOK_PAGE_WIDTH = 1200;
 export const FLIPBOOK_PAGE_HEIGHT = 675;
 export const FLIPBOOK_PAGE_ASPECT = FLIPBOOK_PAGE_WIDTH / FLIPBOOK_PAGE_HEIGHT;
 
-/** Area isi halaman foto di kanan pita lem kiri. */
+/** Area satu halaman foto penuh (tanpa pita kosong di kiri). */
 function pagePhotoBox(width = FLIPBOOK_PAGE_WIDTH, height = FLIPBOOK_PAGE_HEIGHT) {
   return {
-    x: FLIPBOOK_BINDING_MARGIN,
+    x: 0,
     y: 0,
-    w: width - FLIPBOOK_BINDING_MARGIN,
+    w: width,
     h: height,
   };
 }

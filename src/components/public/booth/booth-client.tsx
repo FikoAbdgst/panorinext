@@ -265,12 +265,6 @@ function Icon({
 
 const PANEL_WIDTH = 190
 const PANEL_MAX_HEIGHT = 500
-/* Gutter kiri (tombol ganti) + kanan (tombol unduh) dalam satuan px. */
-const STRIP_BASE_GUTTER = 88
-/* Ruang tambahan di kanan tombol unduh untuk chip pose per slot. */
-const POSE_CHIP_SIZE = 30
-const POSE_CHIP_GAP = 3
-const POSE_CHIP_GUTTER = POSE_CHIP_SIZE + POSE_CHIP_GAP
 /* Simpan resolusi asli kamera (maksimal 2560px) agar detail foto tetap tajam
  * saat dikomposit ke frame HD maupun diunduh per slot. */
 const CAPTURE_MAX_DIMENSION = 2560
@@ -561,7 +555,10 @@ function BoothSession({
     y: number
   } | null>(null)
   const [dropSlot, setDropSlot] = useState<number | null>(null)
-  const [downloadingSlot, setDownloadingSlot] = useState<number | null>(null)
+  const [posePreview, setPosePreview] = useState<{
+    slotIndex: number
+    poseIndex: number
+  } | null>(null)
   /* Ukuran area strip diukur dari layout supaya preview frame ikut menyempit
    * di layar kecil dan melebar di kolom yang longgar. */
   const [stripBox, setStripBox] = useState({
@@ -746,6 +743,7 @@ function BoothSession({
         frame.height,
       )
       setOverlays((current) => [...current, overlay])
+      setPosePanelOpen(true)
       showToast(
         `Pose "${reference.title}" dimasukkan ke Slot ${slotIndex + 1}. Bisa diatur di meja edit.`,
         "success",
@@ -788,23 +786,25 @@ function BoothSession({
       if (next.id === frame.id) return
 
       const hasPhotos = photos.some(Boolean)
-      const slotDelta = next.slots.length - photos.length
 
+      /* Frame baru = sesi baru: semua foto, klip, dan edit lama dibuang. */
+      if (countdownTimerRef.current !== null) {
+        window.clearInterval(countdownTimerRef.current)
+        countdownTimerRef.current = null
+      }
+      liveClipRef.current?.cancel()
+      setCountdownDisplay(null)
       setFrame(next)
-      setPhotos((previous) =>
-        next.slots.map((_, index) => previous[index] ?? null),
-      )
-      setPhotoPans((previous) =>
-        next.slots.map((_, index) => previous[index] ?? { x: 0, y: 0 }),
-      )
-      setPhotoClips((previous) =>
-        next.slots.map((_, index) => previous[index] ?? null),
-      )
+      setPhotos(next.slots.map(() => null))
+      setPhotoPans(next.slots.map(() => ({ x: 0, y: 0 })))
+      setPhotoClips(next.slots.map(() => null))
       setRevealedSlot(null)
       setRetakeIndex(null)
-      setIsPreviewOpen(false)
       setPreviewImage(null)
+      setIsPreviewOpen(false)
       setBaseStripImage(null)
+      setIsEditorOpen(false)
+      setIsEditingFromResult(false)
       setOverlays([])
       setStripFilter("none")
 
@@ -821,11 +821,7 @@ function BoothSession({
       }
 
       const message = hasPhotos
-        ? slotDelta > 0
-          ? `Frame diganti ke ${next.name}. Foto lama tetap ada, tinggal ambil ${slotDelta} foto lagi.`
-          : slotDelta < 0
-            ? `Frame diganti ke ${next.name}. Foto terakhir disesuaikan dengan jumlah slot baru.`
-            : `Frame diganti ke ${next.name}. Foto kamu tetap di slot yang sama.`
+        ? `Frame diganti ke ${next.name}. Foto lama dikosongkan, mulai dari awal.`
         : `Frame diganti ke ${next.name}.`
 
       showToast(message, "success", 3200)
@@ -864,52 +860,16 @@ function BoothSession({
   const allPhotosTaken = takenCount === totalSlots
   const nextEmptySlot = photos.findIndex((photo) => !photo)
 
-  /* Gutter kanan bertambah saat ada pose, untuk chip penanda di samping
-   * tombol unduh tiap slot. */
-  const poseGutter = poseOverlays.length > 0 ? POSE_CHIP_GUTTER : 0
   const scale = useMemo(
     () =>
       Math.min(
-        Math.max(
-          0,
-          Math.min(stripBox.width - (STRIP_BASE_GUTTER + poseGutter), 264),
-        ) / frame.width,
+        Math.max(0, Math.min(stripBox.width, 264)) / frame.width,
         stripBox.maxHeight / frame.height,
       ),
-    [frame.height, frame.width, poseGutter, stripBox],
+    [frame.height, frame.width, stripBox],
   )
   const panelWidth = Math.round(frame.width * scale)
   const panelHeight = Math.round(frame.height * scale)
-  /* Tombol ganti/unduh diletakkan di gutter kiri & kanan frame. Slot dalam
-   * satu baris (frame 2 kolom) punya pusat vertikal yang sama, sehingga
-   * tanpa penumpukan tombol slot kanan menutupi tombol slot kiri dan klik
-   * selalu mengenai slot terakhir. Sebar tombol yang bertabrakan ke bawah. */
-  const slotActionTops = useMemo(() => {
-    const ACTION_SIZE = 40
-    const ACTION_GAP = 4
-    const desiredTops = slots.map(
-      (slot) => (slot.y + slot.h / 2) * scale - ACTION_SIZE / 2,
-    )
-    const order = slots
-      .map((_, index) => index)
-      .sort(
-        (a, b) => desiredTops[a] - desiredTops[b] || slots[a].x - slots[b].x,
-      )
-    const tops = new Array<number>(slots.length).fill(0)
-    let cursor = 0
-    for (const index of order) {
-      const top = Math.max(Math.max(0, desiredTops[index]), cursor)
-      tops[index] = top
-      cursor = top + ACTION_SIZE + ACTION_GAP
-    }
-    const overflow = cursor - ACTION_GAP - panelHeight
-    if (overflow > 0) {
-      for (const index of order) {
-        tops[index] -= overflow
-      }
-    }
-    return tops
-  }, [slots, scale, panelHeight])
   const showFlashToggle =
     facingMode === "user" || (isMobile && facingMode === "environment")
   /* Flash hanya berlaku saat tombolnya tampil: di Laravel, menyembunyikan tombol
@@ -1474,7 +1434,7 @@ function BoothSession({
     })
   }
 
-  /* --- Unduh per slot ---------------------------------------------------- */
+  /* --- Foto tanpa frame per slot ----------------------------------------- */
 
   /** Potong foto slot (mode cover, resolusi tinggi) menjadi PNG blob. */
   async function buildSlotPhotoBlob(index: number): Promise<Blob | null> {
@@ -1520,24 +1480,6 @@ function BoothSession({
     ctx.drawImage(image, sx, sy, sw, sh, 0, 0, outputWidth, outputHeight)
 
     return canvasToBlob(canvas, "image/png")
-  }
-
-  async function downloadSlotPhoto(index: number) {
-    if (!photos[index] || downloadingSlot !== null) return
-
-    setDownloadingSlot(index)
-    try {
-      const blob = await buildSlotPhotoBlob(index)
-      if (!blob) return
-      const url = URL.createObjectURL(blob)
-      triggerDownload(url, `Panoricam-slot-${index + 1}.png`)
-      window.setTimeout(() => URL.revokeObjectURL(url), 1000)
-      showToast(`Foto slot ${index + 1} tersimpan.`, "success", 2000)
-    } catch {
-      showToast(`Gagal mengunduh foto slot ${index + 1}. Coba lagi.`, "error")
-    } finally {
-      setDownloadingSlot(null)
-    }
   }
 
   /* --- Share ------------------------------------------------------------- */
@@ -1768,8 +1710,9 @@ function BoothSession({
         }
       }
 
-      /* Satu file MP4: frame yang berisi klip video tiap slot (masing-masing
-       * sekitar 3 detik) diputar bersamaan dalam posisi slotnya. */
+      /* Satu file video: frame yang berisi klip video tiap slot (selalu
+       * 3 detik) diputar bersamaan dalam posisi slotnya. */
+      showToast("Menyusun video frame…", "info", 4000)
       const framedVideoBlob = await composeFramedVideoBlob({
         width: frame.width,
         height: frame.height,
@@ -1778,10 +1721,14 @@ function BoothSession({
         photos,
         photoPans,
         overlayUrl: frame.imageUrl,
+        onProgress: (done, total) => {
+          showToast(`Menyusun video frame… (${done}/${total} slot)`, "info", 2000)
+        },
       })
       if (framedVideoBlob) {
+        const extension = framedVideoBlob.type.includes("mp4") ? "mp4" : "webm"
         files.push({
-          name: "Panoricam-klip-video.mp4",
+          name: `Panoricam-klip-video.${extension}`,
           blob: framedVideoBlob,
         })
       }
@@ -2589,7 +2536,7 @@ function BoothSession({
                 <div
                   className="frame-container relative"
                   style={{
-                    width: panelWidth + STRIP_BASE_GUTTER + poseGutter,
+                    width: panelWidth,
                     height: panelHeight,
                   }}
                 >
@@ -2599,7 +2546,7 @@ function BoothSession({
                     <div
                       aria-hidden="true"
                       className="pointer-events-none absolute z-40 h-[74px] w-[74px] -translate-x-1/2 -translate-y-1/2 overflow-hidden rounded-[2px] shadow-[0_16px_34px_-14px_rgba(42,10,10,0.75)] ring-2 ring-[#BF3131]"
-                      style={{ left: 44 + dragPoint.x, top: dragPoint.y }}
+                      style={{ left: dragPoint.x, top: dragPoint.y }}
                     >
                       <img
                         src={photos[movingSlot] ?? undefined}
@@ -2617,7 +2564,7 @@ function BoothSession({
                   <div
                     id="frameTemplate"
                     ref={frameRef}
-                    className="absolute left-11 top-0 rounded-[2px] bg-white shadow-[0_14px_30px_-22px_rgba(42,10,10,0.7)]"
+                    className="absolute left-0 top-0 rounded-[2px] bg-white shadow-[0_14px_30px_-22px_rgba(42,10,10,0.7)]"
                     style={{ width: panelWidth, height: panelHeight }}
                   >
                     {slots.map((slot, index) => {
@@ -2866,19 +2813,38 @@ function BoothSession({
                             ) : null}
                             {photo ? (
                               <div
-                                className={`photo-actions pointer-events-none absolute inset-0 flex items-center justify-center gap-3 ${
+                                className={`photo-actions pointer-events-none absolute inset-0 flex items-center justify-center gap-2 ${
                                   revealedSlot === index ? "is-visible" : ""
                                 }`}
                               >
                                 <button
                                   type="button"
-                                  aria-label={`Atur ulang potongan foto slot ${index + 1}`}
-                                  className={`recrop-button booth-recrop-button flex h-8 w-8 items-center justify-center rounded-full bg-[#FFFBF3] text-[#BF3131] shadow-md transition hover:bg-white ${FOCUS_RING}`}
-                                  data-index={index}
-                                  data-has-photo="true"
+                                  aria-label={`Ganti foto slot ${index + 1}`}
+                                  title={`Ganti foto slot ${index + 1}`}
+                                  className={`recrop-button booth-recrop-button flex h-9 w-9 items-center justify-center rounded-full bg-[#FFFBF3] text-[#BF3131] shadow-md transition hover:bg-white ${FOCUS_RING}`}
+                                  disabled={isCapturing}
                                   onClick={(event) => {
                                     event.stopPropagation()
-                                    if (!isCapturing) openRecrop(index)
+                                    if (isCapturing) return
+                                    setRevealedSlot(null)
+                                    setRetakeIndex(index)
+                                  }}
+                                >
+                                  <Icon name="reset" className="h-4 w-4" />
+                                </button>
+                                <button
+                                  type="button"
+                                  aria-label={`Atur ulang potongan foto slot ${index + 1}`}
+                                  title="Atur potongan foto"
+                                  className={`recrop-button booth-recrop-button flex h-9 w-9 items-center justify-center rounded-full bg-[#FFFBF3] text-[#BF3131] shadow-md transition hover:bg-white ${FOCUS_RING}`}
+                                  data-index={index}
+                                  data-has-photo="true"
+                                  disabled={isCapturing}
+                                  onClick={(event) => {
+                                    event.stopPropagation()
+                                    if (isCapturing) return
+                                    setRevealedSlot(null)
+                                    openRecrop(index)
                                   }}
                                 >
                                   <Icon name="image" className="h-4 w-4" />
@@ -2926,118 +2892,6 @@ function BoothSession({
                       />
                     ) : null}
                   </div>
-                  {slots.map((slot, index) => (
-                    <button
-                      key={`retake-slot-${index}`}
-                      type="button"
-                      aria-label={`Ganti foto slot ${index + 1}`}
-                      title={`Ganti foto slot ${index + 1}`}
-                      disabled={!photos[index] || isCapturing}
-                      className={`group absolute left-0 z-40 flex h-10 w-10 items-center justify-center rounded-[3px] text-[#BF3131] transition-colors hover:bg-[#BF3131]/10 hover:text-[#A02828] active:bg-[#BF3131]/15 disabled:cursor-not-allowed disabled:pointer-events-none disabled:opacity-30 ${FOCUS_RING}`}
-                      style={{
-                        top: slotActionTops[index],
-                      }}
-                      onClick={() => setRetakeIndex(index)}
-                    >
-                      <Icon name="reset" className="h-4 w-4" />
-                    </button>
-                  ))}
-                  {slots.map((slot, index) => (
-                    <button
-                      key={`download-slot-${index}`}
-                      type="button"
-                      aria-label={`Unduh slot ${index + 1}`}
-                      title={`Unduh slot ${index + 1}`}
-                      disabled={!photos[index] || downloadingSlot !== null}
-                      className={`group absolute z-40 flex h-10 w-10 items-center justify-center rounded-[3px] text-[#BF3131] transition-colors hover:bg-[#BF3131]/10 hover:text-[#A02828] active:bg-[#BF3131]/15 disabled:cursor-not-allowed disabled:pointer-events-none disabled:opacity-30 ${FOCUS_RING}`}
-                      style={{
-                        left: panelWidth + 48,
-                        top: slotActionTops[index],
-                      }}
-                      onClick={() => {
-                        void downloadSlotPhoto(index)
-                      }}
-                    >
-                      <Icon name="download" className="h-4 w-4" />
-                    </button>
-                  ))}
-                  {poseOverlays.length > 0
-                    ? slots.map((_, index) => {
-                        const slotPoses = poseOverlays.filter(
-                          (overlay) => (overlay.slotIndex ?? 0) === index,
-                        )
-                        const first = slotPoses[0]
-                        if (!first) return null
-                        const labels = slotPoses
-                          .map((overlay) => overlay.label ?? "Pose")
-                          .join(", ")
-                        return (
-                          <div
-                            key={`pose-chip-${index}`}
-                            className="absolute z-40"
-                            style={{
-                              left:
-                                panelWidth + STRIP_BASE_GUTTER + POSE_CHIP_GAP,
-                              top:
-                                slotActionTops[index] +
-                                (40 - POSE_CHIP_SIZE) / 2,
-                              width: POSE_CHIP_SIZE,
-                              height: POSE_CHIP_SIZE,
-                            }}
-                          >
-                            <button
-                              type="button"
-                              aria-label={`Slot ${index + 1} punya ${slotPoses.length} pose: ${labels}. Buka ide pose.`}
-                              title={`Pose Slot ${index + 1}: ${labels}`}
-                              onClick={() => setPosePanelOpen(true)}
-                              className={`flex h-full w-full items-center justify-center overflow-hidden rounded-[3px] border border-[#BF3131]/35 bg-[#FEF3E2] shadow-[0_1px_4px_rgba(42,10,10,0.25)] transition hover:border-[#BF3131] ${FOCUS_RING}`}
-                            >
-                              {first.imageUrl ? (
-                                <img
-                                  src={first.imageUrl}
-                                  alt=""
-                                  className="h-full w-full object-cover"
-                                  draggable={false}
-                                />
-                              ) : (
-                                <Icon
-                                  name="sparkle"
-                                  className="h-4 w-4 text-[#BF3131]"
-                                />
-                              )}
-                              {slotPoses.length > 1 ? (
-                                <span className="absolute bottom-0 left-0 bg-[#BF3131] px-1 text-[9px] font-bold leading-tight text-[#FEF3E2]">
-                                  {slotPoses.length}
-                                </span>
-                              ) : null}
-                            </button>
-                            <button
-                              type="button"
-                              aria-label={`Hapus pose dari Slot ${index + 1}`}
-                              title="Hapus pose"
-                              onClick={() => {
-                                slotPoses.forEach((overlay) =>
-                                  removePoseOverlay(overlay.id),
-                                )
-                              }}
-                              className="absolute -right-1.5 -top-1.5 flex h-4 w-4 items-center justify-center rounded-full bg-[#FEF3E2] text-[#BF3131] shadow-[0_1px_3px_rgba(42,10,10,0.4)] ring-1 ring-[#BF3131]/40 transition hover:bg-[#BF3131] hover:text-[#FEF3E2]"
-                            >
-                              <svg
-                                viewBox="0 0 24 24"
-                                className="h-2.5 w-2.5"
-                                fill="none"
-                                stroke="currentColor"
-                                strokeWidth="2.6"
-                                strokeLinecap="round"
-                                aria-hidden="true"
-                              >
-                                <path d="M6 6l12 12M18 6 6 18" />
-                              </svg>
-                            </button>
-                          </div>
-                        )
-                      })
-                    : null}
                 </div>
               </div>
 
@@ -3143,16 +2997,100 @@ function BoothSession({
                   triggerLabel="Butuh ide pose?"
                   triggerClassName={`mt-3 inline-flex min-h-11 w-full items-center justify-center gap-1.5 rounded-[2px] bg-[#BF3131] px-4 py-2 text-xs font-semibold text-[#FEF3E2] shadow-[3px_3px_0_#7A1C1C] transition hover:-translate-y-0.5 hover:bg-[#A02828] disabled:pointer-events-none disabled:opacity-40 ${FOCUS_RING}`}
                 />
-                <div className="mt-3 flex items-start gap-2 border-t border-dashed border-[#BF3131]/20 pt-2.5">
-                  <Icon
-                    name="sparkle"
-                    className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#BF3131]"
-                  />
-                  <p className="text-[10px] leading-relaxed text-[#7A5A50]">
-                    Pose yang sudah masuk ditandai di samping tombol slot. Klik
-                    tanda × pada tanda itu untuk menghapusnya.
-                  </p>
-                </div>
+                {poseOverlays.length > 0 ? (
+                  <div className="mt-3 space-y-1.5 border-t border-dashed border-[#BF3131]/20 pt-3">
+                    <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-[#7A5A50]">
+                      Pose terpasang ({poseOverlays.length})
+                    </p>
+                    <ul className="space-y-1">
+                      {poseOverlays.map((overlay) => {
+                        const slotIndex = overlay.slotIndex ?? 0
+                        const slotPoses = poseOverlays.filter(
+                          (item) => (item.slotIndex ?? 0) === slotIndex,
+                        )
+                        return (
+                          <li
+                            key={overlay.id}
+                            className="flex items-center gap-1.5 rounded-[2px] border border-[#BF3131]/15 bg-[#FFFBF3] px-1.5 py-1"
+                          >
+                            <button
+                              type="button"
+                              aria-label={`Lihat pratinjau pose Slot ${slotIndex + 1}: ${overlay.label ?? "Pose"}`}
+                              title="Lihat pratinjau pose"
+                              onClick={() =>
+                                setPosePreview({
+                                  slotIndex,
+                                  poseIndex: Math.max(
+                                    0,
+                                    slotPoses.findIndex(
+                                      (item) => item.id === overlay.id,
+                                    ),
+                                  ),
+                                })
+                              }
+                              className={`flex min-w-0 flex-1 items-center gap-2 text-left ${FOCUS_RING}`}
+                            >
+                              {overlay.imageUrl ? (
+                                <img
+                                  src={overlay.imageUrl}
+                                  alt=""
+                                  className="h-9 w-9 shrink-0 rounded-[2px] border border-[#BF3131]/15 object-cover"
+                                  draggable={false}
+                                />
+                              ) : (
+                                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[2px] border border-[#BF3131]/15 bg-[#FEF3E2]">
+                                  <Icon
+                                    name="sparkle"
+                                    className="h-4 w-4 text-[#BF3131]"
+                                  />
+                                </span>
+                              )}
+                              <span className="min-w-0 flex-1">
+                                <span className="block truncate text-[11px] font-semibold text-[#2A0A0A]">
+                                  {overlay.label ?? "Pose"}
+                                </span>
+                                <span className="block text-[10px] text-[#7A5A50]">
+                                  Slot {slotIndex + 1}
+                                </span>
+                              </span>
+                            </button>
+                            <button
+                              type="button"
+                              aria-label={`Hapus pose dari Slot ${slotIndex + 1}`}
+                              title="Hapus pose"
+                              onClick={() => removePoseOverlay(overlay.id)}
+                              className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-[2px] text-[#7A5A50] transition hover:bg-[#BF3131]/10 hover:text-[#BF3131] ${FOCUS_RING}`}
+                            >
+                              <svg
+                                viewBox="0 0 24 24"
+                                className="h-3.5 w-3.5"
+                                fill="none"
+                                stroke="currentColor"
+                                strokeWidth="2.2"
+                                strokeLinecap="round"
+                                aria-hidden="true"
+                              >
+                                <path d="M6 6l12 12M18 6 6 18" />
+                              </svg>
+                            </button>
+                          </li>
+                        )
+                      })}
+                    </ul>
+                  </div>
+                ) : (
+                  <div className="mt-3 flex items-start gap-2 border-t border-dashed border-[#BF3131]/20 pt-2.5">
+                    <Icon
+                      name="sparkle"
+                      className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#BF3131]"
+                    />
+                    <p className="text-[10px] leading-relaxed text-[#7A5A50]">
+                      Pose yang sudah masuk tampil di panel ini. Klik kartunya
+                      untuk melihat pratinjau, atau klik tanda × untuk
+                      menghapusnya.
+                    </p>
+                  </div>
+                )}
               </div>
             </div>
             <button
@@ -3265,6 +3203,92 @@ function BoothSession({
           </div>
         </div>
       ) : null}
+
+      {posePreview
+        ? (() => {
+            const previewPoses = poseOverlays.filter(
+              (overlay) => (overlay.slotIndex ?? 0) === posePreview.slotIndex,
+            )
+            if (previewPoses.length === 0) return null
+            const activeIndex = Math.min(
+              posePreview.poseIndex,
+              previewPoses.length - 1,
+            )
+            const activePose = previewPoses[activeIndex]
+            return (
+              <div
+                className={MODAL_OVERLAY}
+                role="dialog"
+                aria-modal="true"
+                aria-labelledby="posePreviewTitle"
+                onClick={(event) => {
+                  if (event.target === event.currentTarget) setPosePreview(null)
+                }}
+              >
+                <div className={MODAL_CARD}>
+                  <button
+                    type="button"
+                    aria-label="Tutup pratinjau pose"
+                    className={MODAL_CLOSE}
+                    onClick={() => setPosePreview(null)}
+                  >
+                    <Icon name="close" />
+                  </button>
+                  <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-[#BF3131]">
+                    Pose Slot {posePreview.slotIndex + 1}
+                  </p>
+                  <h2
+                    id="posePreviewTitle"
+                    className="mt-1 pr-10 text-xl font-bold tracking-[-0.02em] text-[#2A0A0A]"
+                  >
+                    {activePose.label ?? "Pose"}
+                  </h2>
+                  <div className="mt-4 flex max-h-[55vh] items-center justify-center overflow-hidden rounded-[2px] border border-[#BF3131]/15 bg-[#FEF3E2]">
+                    {activePose.imageUrl ? (
+                      <img
+                        src={activePose.imageUrl}
+                        alt={activePose.label ?? "Pose"}
+                        className="max-h-[55vh] w-auto max-w-full object-contain"
+                      />
+                    ) : null}
+                  </div>
+                  {previewPoses.length > 1 ? (
+                    <div className="mt-3 flex flex-wrap gap-2">
+                      {previewPoses.map((pose, index) => (
+                        <button
+                          key={pose.id}
+                          type="button"
+                          aria-label={`Lihat pose ${pose.label ?? "pose"}`}
+                          aria-pressed={index === activeIndex}
+                          onClick={() =>
+                            setPosePreview({
+                              slotIndex: posePreview.slotIndex,
+                              poseIndex: index,
+                            })
+                          }
+                          className={`h-14 w-14 overflow-hidden rounded-[3px] border-2 bg-[#FEF3E2] transition ${
+                            index === activeIndex
+                              ? "border-[#BF3131]"
+                              : "border-[#BF3131]/20 hover:border-[#BF3131]/60"
+                          } ${FOCUS_RING}`}
+                        >
+                          {pose.imageUrl ? (
+                            <img
+                              src={pose.imageUrl}
+                              alt=""
+                              className="h-full w-full object-cover"
+                              draggable={false}
+                            />
+                          ) : null}
+                        </button>
+                      ))}
+                    </div>
+                  ) : null}
+                </div>
+              </div>
+            )
+          })()
+        : null}
 
       {isBackConfirmOpen ? (
         <div
