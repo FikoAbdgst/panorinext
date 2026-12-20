@@ -17,6 +17,7 @@ import { FlipbookFramePickerModal } from "@/components/public/flipbook/flipbook-
 import { FlipbookTestimonialModal } from "@/components/public/flipbook/flipbook-testimonial-modal"
 import { FlipbookTutorial } from "@/components/public/flipbook/flipbook-tutorial"
 import { useFlipbookStage } from "@/components/public/flipbook/flipbook-stage"
+import { useHandsFreeCapture } from "@/components/public/booth/use-hands-free-capture"
 import { FlipbookViewer } from "@/components/public/flipbook/flipbook-viewer"
 import { FlipbookWizard } from "@/components/public/flipbook/flipbook-wizard"
 import { FramedPhoto } from "@/components/public/flipbook/framed-photo"
@@ -175,6 +176,82 @@ function StopIcon() {
   )
 }
 
+function FilterIcon() {
+  return (
+    <svg
+      aria-hidden="true"
+      viewBox="0 0 24 24"
+      className="h-4 w-4"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <path d="M3 5h18l-7 8v6l-4 2v-8z" />
+    </svg>
+  )
+}
+
+function ToolsIcon() {
+  return (
+    <svg
+      aria-hidden="true"
+      viewBox="0 0 24 24"
+      className="h-4 w-4"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M18 18h2" />
+      <circle cx="16" cy="6" r="2" />
+      <circle cx="10" cy="12" r="2" />
+      <circle cx="16" cy="18" r="2" />
+    </svg>
+  )
+}
+
+function ChevronIcon({ open }: { open: boolean }) {
+  return (
+    <svg
+      aria-hidden="true"
+      viewBox="0 0 24 24"
+      className={`h-3.5 w-3.5 shrink-0 transition-transform ${
+        open ? "rotate-180" : ""
+      }`}
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <path d="M6 9l6 6 6-6" />
+    </svg>
+  )
+}
+
+function HandsFreeIcon() {
+  return (
+    <svg
+      aria-hidden="true"
+      viewBox="0 0 24 24"
+      className="h-4 w-4"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.8"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <path d="M18 11V6a2 2 0 0 0-4 0" />
+      <path d="M14 10V4a2 2 0 0 0-4 0v2" />
+      <path d="M10 10.5V5a2 2 0 0 0-4 0v9" />
+      <path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-1.5a6 6 0 0 1-4.6-2.2l-3.2-3.9a2 2 0 0 1 3-2.6L10 15.5" />
+    </svg>
+  )
+}
+
 function MirrorIcon() {
   return (
     <svg
@@ -272,10 +349,14 @@ export function FlipbookClient({
   /** Dialog konfirmasi sebelum foto yang sudah diambil dibuang lewat "Kembali". */
   const [isBackConfirmOpen, setIsBackConfirmOpen] = useState(false)
   const [isTestimonialOpen, setIsTestimonialOpen] = useState(false)
+  const [isHandsFreeEnabled, setIsHandsFreeEnabled] = useState(false)
+  const [isFilterPanelOpen, setIsFilterPanelOpen] = useState(false)
+  const [isToolsPanelOpen, setIsToolsPanelOpen] = useState(false)
 
   const [toast, setToast] = useState<ToastState | null>(null)
 
   const videoRef = useRef<HTMLVideoElement | null>(null)
+  const handsFreeCanvasRef = useRef<HTMLCanvasElement | null>(null)
   const streamRef = useRef<MediaStream | null>(null)
   const photosRef = useRef<Array<string | null>>(photos)
   const captureRunRef = useRef(0)
@@ -716,6 +797,82 @@ export function FlipbookClient({
     }
   }
 
+  /* --- Deteksi gestur (hands free) -------------------------------------- */
+
+  const handsFreePaused =
+    stage !== "capture" ||
+    isCapturing ||
+    hasRecording ||
+    isFramePickerOpen ||
+    isRetakeConfirmOpen ||
+    Boolean(coverEditBase) ||
+    isAssembling ||
+    isTestimonialOpen ||
+    Boolean(cameraError)
+
+  const handleHandsFreeTrigger = () => {
+    if (isCapturing || photosRef.current.some(Boolean)) return
+    void handleRecord()
+  }
+
+  const handleHandsFreeError = useCallback(
+    (message: string) => {
+      setIsHandsFreeEnabled(false)
+      showToast(message, "error", 4500)
+    },
+    [showToast],
+  )
+
+  const handsFree = useHandsFreeCapture({
+    enabled: isHandsFreeEnabled && stage === "capture",
+    videoRef,
+    overlayRef: handsFreeCanvasRef,
+    paused: handsFreePaused,
+    mirrored: isMirrored,
+    onTrigger: handleHandsFreeTrigger,
+    onError: handleHandsFreeError,
+  })
+
+  const activeFilterLabel =
+    FILTER_OPTIONS.find((option) => option.value === filter)?.label ?? "Asli"
+  const activeToolSummary = isHandsFreeEnabled
+    ? "Hands Free"
+    : `Timer ${countdownSetting}s`
+
+  /* Label status Hands Free di atas pratinjau kamera. */
+  const handsFreePercent = Math.round(handsFree.progress * 100)
+  let handsFreeLabel: string
+  if (handsFree.phase === "loading") {
+    handsFreeLabel = "Menyiapkan detektor gestur…"
+  } else if (handsFree.phase === "holding") {
+    handsFreeLabel = "Tahan telapak tangan…"
+  } else if (handsFree.phase === "release") {
+    handsFreeLabel = "Turunkan tangan dulu, lalu angkat lagi"
+  } else if (handsFree.phase === "paused") {
+    handsFreeLabel = hasRecording
+      ? "Rekaman sudah tersimpan"
+      : isCapturing
+        ? "Gestur terdeteksi · merekam…"
+        : "Deteksi dijeda sementara"
+  } else if (handsFree.phase === "error") {
+    handsFreeLabel = "Detektor gestur tidak tersedia"
+  } else {
+    handsFreeLabel = "Angkat telapak tangan untuk merekam"
+  }
+
+  const toggleHandsFree = () => {
+    if (isCapturing || hasRecording || cameraError) return
+    const next = !isHandsFreeEnabled
+    setIsHandsFreeEnabled(next)
+    if (next) {
+      showToast(
+        "Hands Free aktif: angkat telapak tangan terbuka untuk mulai merekam.",
+        "info",
+        3800,
+      )
+    }
+  }
+
   const handleRetake = () => {
     captureRunRef.current += 1
     if (assemblyTimerRef.current !== null) {
@@ -931,6 +1088,14 @@ export function FlipbookClient({
                   }}
                 />
 
+                <canvas
+                  ref={handsFreeCanvasRef}
+                  aria-hidden="true"
+                  className={`pointer-events-none absolute inset-0 z-[12] h-full w-full transition-opacity duration-200 ${
+                    isHandsFreeEnabled ? "opacity-100" : "opacity-0"
+                  }`}
+                />
+
                 {/* Semua overlay halaman ditumpuk dan hanya satu yang terlihat.
                  * Dengan cara ini overlay halaman berikutnya sudah tergambar
                  * sebelum halaman itu terekam, jadi tidak ada frame yang telat
@@ -1014,6 +1179,60 @@ export function FlipbookClient({
                     </span>
                   ) : null}
                 </div>
+
+                {isHandsFreeEnabled ? (
+                  <div
+                    role="status"
+                    aria-live="polite"
+                    className="pointer-events-none absolute left-3 top-12 z-20 max-w-[calc(100%-1.5rem)] rounded-[2px] border border-[#FEF3E2]/20 bg-[#2A0A0A]/85 px-2.5 py-1.5 text-[10px] font-semibold leading-snug text-[#FEF3E2] shadow-[0_8px_20px_-12px_rgba(0,0,0,0.8)] backdrop-blur-sm"
+                  >
+                    <span className="flex items-center gap-2">
+                      {handsFree.phase === "loading" ? (
+                        <svg
+                          viewBox="0 0 24 24"
+                          className="h-3.5 w-3.5 shrink-0 animate-spin text-[#F16767] motion-reduce:animate-none"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="2.4"
+                          strokeLinecap="round"
+                          aria-hidden="true"
+                        >
+                          <path d="M21 12a9 9 0 1 1-6.2-8.56" />
+                        </svg>
+                      ) : handsFree.phase === "holding" ? (
+                        <HandsFreeIcon />
+                      ) : (
+                        <span
+                          aria-hidden="true"
+                          className={`h-1.5 w-1.5 shrink-0 rounded-full ${
+                            handsFree.phase === "ready"
+                              ? "animate-pulse bg-[#F16767] motion-reduce:animate-none"
+                              : handsFree.phase === "error"
+                                ? "bg-[#F16767]"
+                                : "bg-[#9A7A72]"
+                          }`}
+                        />
+                      )}
+                      <span>{handsFreeLabel}</span>
+                    </span>
+                    {handsFree.phase === "holding" ? (
+                      <span
+                        aria-hidden="true"
+                        className="mt-1.5 flex items-center gap-2"
+                      >
+                        <span className="h-1 w-24 overflow-hidden rounded-full bg-[#FEF3E2]/25">
+                          <span
+                            className="block h-full rounded-full bg-[#F16767] transition-[width] duration-100 ease-linear"
+                            style={{ width: `${handsFreePercent}%` }}
+                          />
+                        </span>
+                        <span className="text-[9px] tabular-nums text-[#FEF3E2]/75">
+                          {handsFreePercent}%
+                        </span>
+                      </span>
+                    ) : null}
+                  </div>
+                ) : null}
 
                 {isCapturing ? (
                   <button
@@ -1103,11 +1322,96 @@ export function FlipbookClient({
               </div>
             </div>
 
-            <div className="mt-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-2 sm:gap-x-5">
-              <div className="flex flex-wrap items-center gap-1 sm:gap-1.5">
-                <span className="mr-0.5 text-[10px] font-bold uppercase tracking-[0.16em] text-[#7A5A50] sm:mr-1">
-                  Filter
-                </span>
+            <div className="mt-3 border border-[#BF3131]/25 bg-[#FFFBF3] p-1.5">
+              <div className="grid grid-cols-2 overflow-hidden rounded-[10px] border border-[#BF3131]/25">
+                <button
+                  type="button"
+                  aria-expanded={isFilterPanelOpen}
+                  aria-controls="flipbookFilterPanel"
+                  onClick={() => {
+                    setIsFilterPanelOpen((open) => !open)
+                    setIsToolsPanelOpen(false)
+                  }}
+                  className={`flex min-h-14 items-center gap-2.5 px-3 py-2 text-left transition ${
+                    isFilterPanelOpen
+                      ? "bg-[#BF3131] text-[#FEF3E2]"
+                      : filter !== "none"
+                        ? "bg-[#BF3131]/[0.08] text-[#BF3131] hover:bg-[#BF3131]/[0.14]"
+                        : "bg-[#FEF3E2]/50 text-[#7A3E32] hover:bg-[#FEF3E2]"
+                  } ${FOCUS_RING}`}
+                >
+                  <span
+                    className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full border ${
+                      isFilterPanelOpen
+                        ? "border-[#FEF3E2]/40 bg-[#FEF3E2]/15 text-[#FEF3E2]"
+                        : "border-[#BF3131]/25 bg-[#FFFBF3] text-[#BF3131]"
+                    }`}
+                  >
+                    <FilterIcon />
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span
+                      className={`block text-[9px] font-bold uppercase leading-none tracking-[0.16em] ${
+                        isFilterPanelOpen ? "text-[#FEF3E2]/75" : "text-[#7A5A50]"
+                      }`}
+                    >
+                      Filter
+                    </span>
+                    <span className="mt-1 block truncate text-[12px] font-semibold leading-tight">
+                      {activeFilterLabel}
+                    </span>
+                  </span>
+                  <ChevronIcon open={isFilterPanelOpen} />
+                </button>
+
+                <button
+                  type="button"
+                  aria-expanded={isToolsPanelOpen}
+                  aria-controls="flipbookToolsPanel"
+                  onClick={() => {
+                    setIsToolsPanelOpen((open) => !open)
+                    setIsFilterPanelOpen(false)
+                  }}
+                  className={`flex min-h-14 items-center gap-2.5 border-l border-dashed border-[#BF3131]/25 px-3 py-2 text-left transition ${
+                    isToolsPanelOpen
+                      ? "bg-[#BF3131] text-[#FEF3E2]"
+                      : isHandsFreeEnabled || isMirrored
+                        ? "bg-[#BF3131]/[0.08] text-[#BF3131] hover:bg-[#BF3131]/[0.14]"
+                        : "bg-[#FEF3E2]/50 text-[#7A3E32] hover:bg-[#FEF3E2]"
+                  } ${FOCUS_RING}`}
+                >
+                  <span
+                    className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full border ${
+                      isToolsPanelOpen
+                        ? "border-[#FEF3E2]/40 bg-[#FEF3E2]/15 text-[#FEF3E2]"
+                        : "border-[#BF3131]/25 bg-[#FFFBF3] text-[#BF3131]"
+                    }`}
+                  >
+                    <ToolsIcon />
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span
+                      className={`block text-[9px] font-bold uppercase leading-none tracking-[0.16em] ${
+                        isToolsPanelOpen ? "text-[#FEF3E2]/75" : "text-[#7A5A50]"
+                      }`}
+                    >
+                      Alat
+                    </span>
+                    <span className="mt-1 block truncate text-[12px] font-semibold leading-tight">
+                      {activeToolSummary}
+                    </span>
+                  </span>
+                  <ChevronIcon open={isToolsPanelOpen} />
+                </button>
+              </div>
+
+              {isFilterPanelOpen ? (
+                <div
+                  id="flipbookFilterPanel"
+                  role="group"
+                  aria-label="Filter kamera"
+                  className="mt-1.5 flex flex-wrap items-center gap-1 border-t border-dashed border-[#BF3131]/20 pt-1.5 sm:gap-1.5"
+                >
                 {FILTER_OPTIONS.map((option) => (
                   <button
                     key={option.value}
@@ -1124,9 +1428,14 @@ export function FlipbookClient({
                     {option.label}
                   </button>
                 ))}
-              </div>
+                </div>
+              ) : null}
 
-              <div className="flex flex-wrap items-center gap-1 sm:gap-1.5">
+              {isToolsPanelOpen ? (
+                <div
+                  id="flipbookToolsPanel"
+                  className="mt-1.5 flex flex-wrap items-center gap-1 border-t border-dashed border-[#BF3131]/20 pt-1.5 sm:gap-1.5"
+                >
                 <span className="mr-0.5 text-[10px] font-bold uppercase tracking-[0.16em] text-[#7A5A50] sm:mr-1">
                   Timer
                 </span>
@@ -1146,7 +1455,25 @@ export function FlipbookClient({
                     {`${option}s`}
                   </button>
                 ))}
-              </div>
+
+                <button
+                  type="button"
+                  aria-pressed={isHandsFreeEnabled}
+                  aria-label="Hands Free: deteksi gestur telapak tangan"
+                  title="Tunjukkan telapak tangan terbuka untuk mulai merekam tanpa menekan tombol"
+                  disabled={isCapturing || hasRecording || Boolean(cameraError)}
+                  onClick={toggleHandsFree}
+                  className={`inline-flex min-h-11 items-center justify-center gap-1.5 rounded-full border px-3 text-[11px] font-semibold transition disabled:pointer-events-none disabled:opacity-50 ${
+                    isHandsFreeEnabled
+                      ? "border-[#BF3131] bg-[#BF3131] text-[#FEF3E2]"
+                      : "border-[#BF3131]/25 bg-[#FFFBF3] text-[#7A3E32] hover:border-[#BF3131]/60"
+                  } ${FOCUS_RING}`}
+                >
+                  <HandsFreeIcon />
+                  Hands Free
+                </button>
+                </div>
+              ) : null}
             </div>
 
             <p className="mt-3 text-[11px] leading-relaxed text-[#7A5A50]">
@@ -1154,7 +1481,11 @@ export function FlipbookClient({
                 ? `Rekaman ${FLIPBOOK_CLIP_SECONDS} detik sudah tersimpan. Pakai “Rekam ulang” bila ingin mengambil video baru.`
                 : hasRecording
                   ? "Rekaman sedang disiapkan. Tombol rekam aktif lagi setelah rekam ulang."
-                  : `Tekan rekam untuk merekam video ${FLIPBOOK_CLIP_SECONDS} detik (${photos.length} foto + cover).`}
+                  : isHandsFreeEnabled
+                    ? handsFree.phase === "release"
+                      ? "Tangan masih terangkat. Turunkan dulu, lalu angkat lagi untuk mulai merekam."
+                      : `Hands Free aktif: angkat telapak tangan terbuka dan tahan sebentar${handsFree.phase === "loading" ? " (menyiapkan detektor…)" : ""}. Satu gestur memulai rekaman ${FLIPBOOK_CLIP_SECONDS} detik.`
+                    : `Tekan rekam untuk merekam video ${FLIPBOOK_CLIP_SECONDS} detik (${photos.length} foto + cover).`}
             </p>
           </div>
 

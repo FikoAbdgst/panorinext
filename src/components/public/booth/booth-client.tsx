@@ -25,6 +25,7 @@ import { BoothDevelopOverlay } from "@/components/public/booth/develop-overlay"
 import { FramePickerModal } from "@/components/public/booth/frame-picker-modal"
 import { incrementFrameUsedAction } from "@/app/booth/actions"
 import { StripEditor } from "@/components/public/booth/strip-editor"
+import { useHandsFreeCapture } from "@/components/public/booth/use-hands-free-capture"
 import { WelcomeModal } from "@/components/public/booth/welcome-modal"
 import { PrintOrderModal } from "@/components/public/print/print-order-modal"
 import { PoseReferenceButton } from "@/components/public/pose-references/pose-reference-button"
@@ -110,9 +111,11 @@ type IconName =
   | "chevron"
   | "close"
   | "download"
+  | "filter"
   | "film"
   | "flash"
   | "frame"
+  | "hand"
   | "help"
   | "image"
   | "lock"
@@ -124,9 +127,19 @@ type IconName =
   | "sparkle"
   | "star"
   | "timer"
+  | "tools"
   | "upload"
 
 const ICON_PATHS: Record<IconName, ReactNode> = {
+  filter: <path d="M3 5h18l-7 8v6l-4 2v-8z" />,
+  tools: (
+    <>
+      <path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M18 18h2" />
+      <circle cx="16" cy="6" r="2" />
+      <circle cx="10" cy="12" r="2" />
+      <circle cx="16" cy="18" r="2" />
+    </>
+  ),
   auto: (
     <>
       <path d="M12 3l1.7 5.3L19 10l-5.3 1.7L12 17l-1.7-5.3L5 10l5.3-1.7z" />
@@ -163,6 +176,14 @@ const ICON_PATHS: Record<IconName, ReactNode> = {
     </>
   ),
   flash: <path d="M13 2L4 14h7l-1 8 9-12h-7z" />,
+  hand: (
+    <>
+      <path d="M18 11V6a2 2 0 0 0-4 0" />
+      <path d="M14 10V4a2 2 0 0 0-4 0v2" />
+      <path d="M10 10.5V5a2 2 0 0 0-4 0v9" />
+      <path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-1.5a6 6 0 0 1-4.6-2.2l-3.2-3.9a2 2 0 0 1 3-2.6L10 15.5" />
+    </>
+  ),
   help: (
     <>
       <circle cx="12" cy="12" r="9" />
@@ -517,7 +538,7 @@ function BoothSession({
   const [photoClips, setPhotoClips] = useState<Array<LiveClip | null>>(() =>
     slots.map(() => null),
   )
-  const [isMirrored, setIsMirrored] = useState(false)
+  const [isMirrored, setIsMirrored] = useState(true)
   const [filter, setFilter] = useState("none")
   const [countdownSetting, setCountdownSetting] = useState(3)
   const [countdownDisplay, setCountdownDisplay] = useState<string | null>(null)
@@ -595,12 +616,16 @@ function BoothSession({
   const [isUploadSlotOpen, setIsUploadSlotOpen] = useState(false)
   const [crop, setCrop] = useState<CropRequest | null>(null)
   const [isAutoCaptureEnabled, setIsAutoCaptureEnabled] = useState(false)
+  const [isHandsFreeEnabled, setIsHandsFreeEnabled] = useState(false)
+  const [isFilterPanelOpen, setIsFilterPanelOpen] = useState(false)
+  const [isToolsPanelOpen, setIsToolsPanelOpen] = useState(false)
   /* Panel ide pose opsional: null = ikut otomatis (terbuka bila sudah ada
    * pose), true/false = pilihan pengguna. */
   const [posePanelOpen, setPosePanelOpen] = useState<boolean | null>(null)
   const [sessionAlert, setSessionAlert] = useState<null | "takeover">(null)
 
   const videoRef = useRef<HTMLVideoElement | null>(null)
+  const handsFreeCanvasRef = useRef<HTMLCanvasElement | null>(null)
   const liveClipRef = useRef<LiveClipRecorder | null>(null)
   const liveStyleRef = useRef({ filter: "none", mirrored: false })
   const frameRef = useRef<HTMLDivElement | null>(null)
@@ -1231,6 +1256,73 @@ function BoothSession({
       setIsAutoCaptureEnabled(false)
     }
     showToast("Auto selesai.", "success", 3000)
+  }
+
+  /* --- Deteksi gestur (hands free) -------------------------------------- */
+
+  const handsFreePaused =
+    isCapturing ||
+    allPhotosTaken ||
+    isAutoCapturingRef.current ||
+    isWelcomeOpen ||
+    isFramePickerOpen ||
+    isEditorOpen ||
+    isPreviewOpen ||
+    isPrintOpen ||
+    isEmailOpen ||
+    isTestimoniOpen ||
+    isUploadSlotOpen ||
+    retakeIndex !== null ||
+    isResetOpen ||
+    isBackConfirmOpen ||
+    developMode !== null ||
+    isComposing ||
+    crop !== null ||
+    Boolean(cameraError)
+
+  const handleHandsFreeTrigger = useCallback(() => {
+    if (isCapturing || allPhotosTaken || isAutoCapturingRef.current) return
+    const target = photosRef.current.findIndex((photo) => !photo)
+    if (target === -1) return
+    startCountdown(target)
+  }, [allPhotosTaken, isCapturing, startCountdown])
+
+  const handleHandsFreeError = useCallback(
+    (message: string) => {
+      setIsHandsFreeEnabled(false)
+      showToast(message, "error", 4500)
+    },
+    [showToast],
+  )
+
+  const handsFree = useHandsFreeCapture({
+    enabled: isHandsFreeEnabled,
+    videoRef,
+    overlayRef: handsFreeCanvasRef,
+    paused: handsFreePaused,
+    mirrored: isMirrored,
+    onTrigger: handleHandsFreeTrigger,
+    onError: handleHandsFreeError,
+  })
+
+  function toggleHandsFree() {
+    if (isCapturing || isAutoCapturingRef.current || cameraError) return
+    const next = !isHandsFreeEnabled
+    setIsHandsFreeEnabled(next)
+    if (next) {
+      setIsAutoCaptureEnabled(false)
+      showToast(
+        "Hands Free aktif: angkat telapak tangan terbuka untuk memotret.",
+        "info",
+        3800,
+      )
+    }
+  }
+
+  function toggleAutoCapture() {
+    const next = !isAutoCaptureEnabled
+    setIsAutoCaptureEnabled(next)
+    if (next) setIsHandsFreeEnabled(false)
   }
 
   function setPhotoPanAt(index: number, x: number, y: number) {
@@ -2157,6 +2249,34 @@ function BoothSession({
 
   /* --- Render ------------------------------------------------------------ */
 
+  const activeFilterLabel =
+    FILTER_OPTIONS.find((option) => option.value === filter)?.label ?? "Asli"
+  const activeToolSummary = isHandsFreeEnabled
+    ? "Hands Free"
+    : isAutoCaptureEnabled
+      ? "Auto Take"
+      : flashEnabled
+        ? "Flash"
+        : `Timer ${countdownSetting}s`
+
+  const handsFreePercent = Math.round(handsFree.progress * 100)
+  const handsFreeLabel =
+    handsFree.phase === "loading"
+      ? "Menyiapkan detektor gestur…"
+      : handsFree.phase === "holding"
+        ? "Tahan telapak tangan…"
+        : handsFree.phase === "release"
+          ? "Turunkan tangan dulu, lalu angkat lagi"
+          : handsFree.phase === "paused"
+            ? allPhotosTaken
+              ? "Semua slot sudah terisi"
+              : isCapturing
+                ? "Gestur terdeteksi · memotret…"
+                : "Deteksi dijeda sementara"
+            : handsFree.phase === "error"
+              ? "Detektor gestur tidak tersedia"
+              : "Angkat telapak tangan untuk memotret"
+
   return (
     <div className="page-booth relative flex min-h-screen flex-col bg-[#FEF3E2] font-['Poppins'] text-[#2A0A0A]">
       <div
@@ -2261,6 +2381,71 @@ function BoothSession({
                   }}
                 />
 
+                <canvas
+                  ref={handsFreeCanvasRef}
+                  aria-hidden="true"
+                  className={`pointer-events-none absolute inset-0 z-[5] h-full w-full transition-opacity duration-200 ${
+                    isHandsFreeEnabled ? "opacity-100" : "opacity-0"
+                  }`}
+                />
+
+                {isHandsFreeEnabled ? (
+                  <div
+                    role="status"
+                    aria-live="polite"
+                    className="pointer-events-none absolute left-3 top-3 z-20 max-w-[calc(100%-5.5rem)] rounded-[2px] border border-[#FEF3E2]/20 bg-[#1B0D0B]/85 px-2.5 py-1.5 text-[10px] font-semibold leading-snug text-[#FEF3E2] shadow-[0_8px_20px_-12px_rgba(0,0,0,0.8)] backdrop-blur-sm"
+                  >
+                    <span className="flex items-center gap-2">
+                      {handsFree.phase === "loading" ? (
+                        <svg
+                          viewBox="0 0 24 24"
+                          className="h-3.5 w-3.5 shrink-0 animate-spin text-[#F16767] motion-reduce:animate-none"
+                          fill="none"
+                          stroke="currentColor"
+                          strokeWidth="2.4"
+                          strokeLinecap="round"
+                          aria-hidden="true"
+                        >
+                          <path d="M21 12a9 9 0 1 1-6.2-8.56" />
+                        </svg>
+                      ) : handsFree.phase === "holding" ? (
+                        <Icon
+                          name="hand"
+                          className="h-3.5 w-3.5 shrink-0 animate-pulse text-[#F16767] motion-reduce:animate-none"
+                        />
+                      ) : (
+                        <span
+                          aria-hidden="true"
+                          className={`h-1.5 w-1.5 shrink-0 rounded-full ${
+                            handsFree.phase === "ready"
+                              ? "booth-live-dot bg-[#F16767]"
+                              : handsFree.phase === "error"
+                                ? "bg-[#F16767]"
+                                : "bg-[#9A7A72]"
+                          }`}
+                        />
+                      )}
+                      <span>{handsFreeLabel}</span>
+                    </span>
+                    {handsFree.phase === "holding" ? (
+                      <span
+                        aria-hidden="true"
+                        className="mt-1.5 flex items-center gap-2"
+                      >
+                        <span className="h-1 w-24 overflow-hidden rounded-full bg-[#FEF3E2]/25">
+                          <span
+                            className="block h-full rounded-full bg-[#F16767] transition-[width] duration-100 ease-linear"
+                            style={{ width: `${handsFreePercent}%` }}
+                          />
+                        </span>
+                        <span className="text-[9px] tabular-nums text-[#FEF3E2]/75">
+                          {handsFreePercent}%
+                        </span>
+                      </span>
+                    ) : null}
+                  </div>
+                ) : null}
+
                 <div className="pointer-events-none absolute right-3 top-3 z-20 bg-[#FEF3E2] px-2.5 py-1 text-[11px] font-bold tabular-nums text-[#2A0A0A]">
                   {takenCount}/{totalSlots}
                 </div>
@@ -2296,15 +2481,107 @@ function BoothSession({
               </div>
             </div>
 
-            <div className="mt-3 border border-[#BF3131]/25 bg-[#FFFBF3]">
-              <div className="flex items-stretch border-b border-dashed border-[#BF3131]/20">
-                <span className="flex w-14 shrink-0 items-center justify-center border-r border-dashed border-[#BF3131]/20 px-1 text-center text-[9px] font-bold uppercase leading-[1.2] tracking-[0.12em] text-[#7A5A50] sm:w-16">
-                  Filter
-                </span>
+            <div className="mt-3 border border-[#BF3131]/25 bg-[#FFFBF3] p-1.5">
+              <div className="grid grid-cols-2 overflow-hidden rounded-[2px] border border-[#BF3131]/25">
+                <button
+                  type="button"
+                  aria-expanded={isFilterPanelOpen}
+                  aria-controls="boothFilterPanel"
+                  onClick={() => {
+                    setIsFilterPanelOpen((open) => !open)
+                    setIsToolsPanelOpen(false)
+                  }}
+                  className={`flex min-h-14 items-center gap-2.5 px-3 py-2 text-left transition ${
+                    isFilterPanelOpen
+                      ? "bg-[#BF3131] text-[#FEF3E2]"
+                      : filter !== "none"
+                        ? "bg-[#BF3131]/[0.08] text-[#BF3131] hover:bg-[#BF3131]/[0.14]"
+                        : "bg-[#FEF3E2]/50 text-[#7A3E32] hover:bg-[#FEF3E2]"
+                  } ${FOCUS_RING}`}
+                >
+                  <span
+                    className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full border ${
+                      isFilterPanelOpen
+                        ? "border-[#FEF3E2]/40 bg-[#FEF3E2]/15 text-[#FEF3E2]"
+                        : "border-[#BF3131]/25 bg-[#FFFBF3] text-[#BF3131]"
+                    }`}
+                  >
+                    <Icon name="filter" className="h-4 w-4" />
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span
+                      className={`block text-[9px] font-bold uppercase leading-none tracking-[0.16em] ${
+                        isFilterPanelOpen ? "text-[#FEF3E2]/75" : "text-[#7A5A50]"
+                      }`}
+                    >
+                      Filter
+                    </span>
+                    <span className="mt-1 block truncate text-[12px] font-semibold leading-tight">
+                      {activeFilterLabel}
+                    </span>
+                  </span>
+                  <Icon
+                    name="chevron"
+                    className={`h-3.5 w-3.5 shrink-0 transition-transform ${
+                      isFilterPanelOpen ? "rotate-180" : ""
+                    }`}
+                  />
+                </button>
+
+                <button
+                  type="button"
+                  aria-expanded={isToolsPanelOpen}
+                  aria-controls="boothToolsPanel"
+                  onClick={() => {
+                    setIsToolsPanelOpen((open) => !open)
+                    setIsFilterPanelOpen(false)
+                  }}
+                  className={`flex min-h-14 items-center gap-2.5 border-l border-dashed border-[#BF3131]/25 px-3 py-2 text-left transition ${
+                    isToolsPanelOpen
+                      ? "bg-[#BF3131] text-[#FEF3E2]"
+                      : flashEnabled ||
+                          isAutoCaptureEnabled ||
+                          isHandsFreeEnabled
+                        ? "bg-[#BF3131]/[0.08] text-[#BF3131] hover:bg-[#BF3131]/[0.14]"
+                        : "bg-[#FEF3E2]/50 text-[#7A3E32] hover:bg-[#FEF3E2]"
+                  } ${FOCUS_RING}`}
+                >
+                  <span
+                    className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-full border ${
+                      isToolsPanelOpen
+                        ? "border-[#FEF3E2]/40 bg-[#FEF3E2]/15 text-[#FEF3E2]"
+                        : "border-[#BF3131]/25 bg-[#FFFBF3] text-[#BF3131]"
+                    }`}
+                  >
+                    <Icon name="tools" className="h-4 w-4" />
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span
+                      className={`block text-[9px] font-bold uppercase leading-none tracking-[0.16em] ${
+                        isToolsPanelOpen ? "text-[#FEF3E2]/75" : "text-[#7A5A50]"
+                      }`}
+                    >
+                      Alat
+                    </span>
+                    <span className="mt-1 block truncate text-[12px] font-semibold leading-tight">
+                      {activeToolSummary}
+                    </span>
+                  </span>
+                  <Icon
+                    name="chevron"
+                    className={`h-3.5 w-3.5 shrink-0 transition-transform ${
+                      isToolsPanelOpen ? "rotate-180" : ""
+                    }`}
+                  />
+                </button>
+              </div>
+
+              {isFilterPanelOpen ? (
                 <div
+                  id="boothFilterPanel"
                   role="group"
                   aria-label="Filter kamera"
-                  className="flex min-w-0 flex-1 gap-1 overflow-x-auto p-1.5 [scrollbar-width:none] sm:flex-wrap sm:overflow-visible"
+                  className="mt-1.5 flex min-w-0 gap-1 overflow-x-auto border-t border-dashed border-[#BF3131]/20 pt-1.5 [scrollbar-width:none] sm:flex-wrap sm:overflow-visible"
                 >
                   {FILTER_OPTIONS.map((option) => (
                     <button
@@ -2322,13 +2599,13 @@ function BoothSession({
                     </button>
                   ))}
                 </div>
-              </div>
+              ) : null}
 
-              <div className="flex items-stretch border-b border-dashed border-[#BF3131]/20">
-                <span className="flex w-14 shrink-0 items-center justify-center border-r border-dashed border-[#BF3131]/20 px-1 text-center text-[9px] font-bold uppercase leading-[1.2] tracking-[0.12em] text-[#7A5A50] sm:w-16">
-                  Alat
-                </span>
-                <div className="grid min-w-0 flex-1 grid-cols-2 gap-1 p-1.5 sm:grid-cols-4">
+              {isToolsPanelOpen ? (
+                <div
+                  id="boothToolsPanel"
+                  className="mt-1.5 grid min-w-0 grid-cols-[repeat(auto-fit,minmax(6.75rem,1fr))] gap-1 border-t border-dashed border-[#BF3131]/20 pt-1.5"
+                >
                   <button
                     type="button"
                     aria-pressed={isMirrored}
@@ -2378,9 +2655,7 @@ function BoothSession({
                   <button
                     type="button"
                     aria-pressed={isAutoCaptureEnabled}
-                    onClick={() =>
-                      setIsAutoCaptureEnabled((enabled) => !enabled)
-                    }
+                    onClick={toggleAutoCapture}
                     className={`inline-flex min-h-9 items-center justify-center gap-1.5 rounded-[2px] border px-2 text-[11px] font-semibold transition ${
                       isAutoCaptureEnabled
                         ? "border-[#BF3131] bg-[#BF3131]/[0.1] text-[#BF3131]"
@@ -2389,6 +2664,27 @@ function BoothSession({
                   >
                     <Icon name="auto" className="h-4 w-4 shrink-0" />
                     Auto Take
+                  </button>
+
+                  <button
+                    type="button"
+                    aria-pressed={isHandsFreeEnabled}
+                    aria-label="Hands Free: deteksi gestur telapak tangan"
+                    title="Tunjukkan telapak tangan terbuka untuk memotret tanpa menekan tombol"
+                    disabled={
+                      Boolean(cameraError) ||
+                      isCapturing ||
+                      isAutoCaptureEnabled
+                    }
+                    onClick={toggleHandsFree}
+                    className={`inline-flex min-h-9 items-center justify-center gap-1.5 rounded-[2px] border px-2 text-[11px] font-semibold transition disabled:cursor-not-allowed disabled:opacity-50 ${
+                      isHandsFreeEnabled
+                        ? "border-[#BF3131] bg-[#BF3131]/[0.1] text-[#BF3131]"
+                        : "border-[#BF3131]/20 bg-[#FFFBF3] text-[#7A3E32] hover:border-[#BF3131]/45 hover:bg-[#FEF3E2]"
+                    } ${FOCUS_RING}`}
+                  >
+                    <Icon name="hand" className="h-4 w-4 shrink-0" />
+                    Hands Free
                   </button>
 
                   {isMobile ? (
@@ -2406,9 +2702,10 @@ function BoothSession({
                     </button>
                   ) : null}
                 </div>
-              </div>
+              ) : null}
+            </div>
 
-              <div className="space-y-2 p-2">
+            <div className="mt-3 space-y-2 border border-[#BF3131]/25 bg-[#FFFBF3] p-2">
                 <div className="flex flex-col gap-2 sm:flex-row">
                   <button
                     type="button"
@@ -2463,14 +2760,17 @@ function BoothSession({
                 <p className="px-0.5 text-[11px] leading-relaxed text-[#7A5A50]">
                   {allPhotosTaken
                     ? "Semua slot terisi. Rapikan strip dulu, lalu keluarkan hasilnya."
-                    : isAutoCaptureEnabled
-                      ? "Auto aktif: foto diambil berurutan sampai semua slot terisi."
-                      : takenCount === 0
-                        ? `Tekan Ambil foto untuk mulai. Sesi ini butuh ${totalSlots} jepretan.`
-                        : `Sisa ${totalSlots - takenCount} foto · lanjut slot ${nextEmptySlot + 1}. Ketuk foto di strip untuk menggantinya.`}
+                    : isHandsFreeEnabled
+                      ? handsFree.phase === "release"
+                        ? "Tangan masih terangkat. Turunkan dulu, lalu angkat lagi untuk slot berikutnya."
+                        : `Hands Free aktif: angkat telapak tangan terbuka dan tahan sebentar${handsFree.phase === "loading" ? " (menyiapkan detektor…)" : ""}. Satu gestur mengisi satu slot kosong.`
+                      : isAutoCaptureEnabled
+                        ? "Auto aktif: foto diambil berurutan sampai semua slot terisi."
+                        : takenCount === 0
+                          ? `Tekan Ambil foto untuk mulai. Sesi ini butuh ${totalSlots} jepretan.`
+                          : `Sisa ${totalSlots - takenCount} foto · lanjut slot ${nextEmptySlot + 1}. Ketuk foto di strip untuk menggantinya.`}
                 </p>
               </div>
-            </div>
           </section>
 
           <aside
