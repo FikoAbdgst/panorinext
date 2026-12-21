@@ -18,6 +18,7 @@ import {
 import { getPremiumAccessToken } from "@/lib/premium/session";
 import { listActiveStickers } from "@/lib/stickers/queries";
 import { listActivePoseReferences } from "@/lib/pose-references/queries";
+import { listActiveBackgrounds } from "@/lib/backgrounds/queries";
 
 export const metadata: Metadata = {
   title: "Photo Strip Booth",
@@ -74,13 +75,19 @@ export default async function BoothPage({ searchParams }: PageProps<"/booth">) {
       hasPackAccess && !hasLegacyAccess ? (access?.expires_at ?? null) : null;
   }
 
-  const [freeFrames, allPremiumFrames, activeStickers, poseReferences] =
-    await Promise.all([
-      listCatalogFrames({}),
-      listPremiumFrames(),
-      listActiveStickers().catch(() => []),
-      listActivePoseReferences().catch(() => []),
-    ]);
+  const [
+    freeFrames,
+    allPremiumFrames,
+    activeStickers,
+    poseReferences,
+    backgrounds,
+  ] = await Promise.all([
+    listCatalogFrames({}),
+    listPremiumFrames(),
+    listActiveStickers().catch(() => []),
+    listActivePoseReferences().catch(() => []),
+    listActiveBackgrounds().catch(() => []),
+  ]);
 
   const frameOptions = new Map<number, BoothFrameOption>();
 
@@ -137,6 +144,7 @@ export default async function BoothPage({ searchParams }: PageProps<"/booth">) {
       frames={[...frameOptions.values()]}
       stickers={activeStickers}
       poseReferences={poseReferences}
+      backgrounds={backgrounds}
       orderId={isFree ? null : (orderIdParam ?? null)}
       accessExpiresAt={accessExpiresAt}
     />

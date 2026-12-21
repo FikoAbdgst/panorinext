@@ -9,31 +9,70 @@ import {
 
 export type { StripFont } from "./strip-fonts";
 
-export type StripFilterValue = "none" | "warm" | "mono" | "faded" | "vivid";
-
-export const STRIP_FILTERS: {
-  value: StripFilterValue;
-  label: string;
-  css: string;
-}[] = [
-  { value: "none", label: "Asli", css: "none" },
+export const STRIP_FILTERS = [
+  {
+    value: "none",
+    label: "Asli",
+    css: "none",
+    swatch: "linear-gradient(135deg, #FEF3E2 0%, #E8B9A5 55%, #BF3131 100%)",
+  },
   {
     value: "warm",
     label: "Hangat",
     css: "sepia(28%) saturate(135%) contrast(104%) brightness(103%)",
+    swatch: "linear-gradient(135deg, #FFE8CC 0%, #F27059 60%, #9B3B2C 100%)",
   },
-  { value: "mono", label: "Mono", css: "grayscale(100%) contrast(112%)" },
   {
-    value: "faded",
-    label: "Faded",
-    css: "saturate(78%) contrast(88%) brightness(110%)",
+    value: "film",
+    label: "Film",
+    css: "sepia(16%) saturate(112%) contrast(109%) brightness(102%) hue-rotate(-4deg)",
+    swatch: "linear-gradient(135deg, #E8D5B7 0%, #C89B6A 55%, #7A5A3A 100%)",
+  },
+  {
+    value: "pastel",
+    label: "Pastel",
+    css: "brightness(111%) contrast(84%) saturate(120%) sepia(6%) hue-rotate(-3deg)",
+    swatch: "linear-gradient(135deg, #FBE3EF 0%, #D8E8FB 55%, #F7E7C6 100%)",
+  },
+  {
+    value: "sunset",
+    label: "Senja",
+    css: "sepia(24%) saturate(148%) hue-rotate(-12deg) contrast(103%) brightness(104%)",
+    swatch: "linear-gradient(135deg, #FFD08A 0%, #F27059 55%, #7A3E6E 100%)",
+  },
+  {
+    value: "retro",
+    label: "Retro",
+    css: "sepia(46%) saturate(132%) contrast(93%) brightness(103%) hue-rotate(-10deg)",
+    swatch: "linear-gradient(135deg, #E7C98F 0%, #C07A4B 60%, #5E3A2A 100%)",
+  },
+  {
+    value: "cool",
+    label: "Dingin",
+    css: "brightness(104%) contrast(106%) saturate(92%) hue-rotate(9deg)",
+    swatch: "linear-gradient(135deg, #DCEFF7 0%, #9CC6E8 60%, #5C85B8 100%)",
   },
   {
     value: "vivid",
     label: "Vivid",
     css: "saturate(145%) contrast(112%) brightness(102%)",
+    swatch: "linear-gradient(135deg, #FFD166 0%, #F27059 55%, #5BC0EB 100%)",
   },
-];
+  {
+    value: "faded",
+    label: "Faded",
+    css: "saturate(78%) contrast(88%) brightness(110%)",
+    swatch: "linear-gradient(135deg, #F6EFE6 0%, #D9C9BC 60%, #B7A99A 100%)",
+  },
+  {
+    value: "mono",
+    label: "Mono",
+    css: "grayscale(100%) contrast(112%)",
+    swatch: "linear-gradient(135deg, #F5F5F5 0%, #9A9A9A 55%, #2A2A2A 100%)",
+  },
+] as const;
+
+export type StripFilterValue = (typeof STRIP_FILTERS)[number]["value"];
 
 export type StripOverlay = {
   id: string;
@@ -95,6 +134,10 @@ export function isLightColor(hex: string): boolean {
 
 export function stripFilterCss(value: StripFilterValue): string {
   return STRIP_FILTERS.find((item) => item.value === value)?.css ?? "none";
+}
+
+export function stripFilterLabel(value: StripFilterValue): string {
+  return STRIP_FILTERS.find((item) => item.value === value)?.label ?? "Asli";
 }
 
 function canvasFontFamily(font: StripFont | undefined): string {

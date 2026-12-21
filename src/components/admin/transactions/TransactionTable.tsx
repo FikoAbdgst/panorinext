@@ -3,6 +3,7 @@
 import { useState, type ReactNode } from "react";
 
 import { Modal } from "@/components/admin/Modal";
+import { WhatsAppReplyComposer } from "@/components/admin/WhatsAppReplyComposer";
 import type {
   AdminTransactionRow,
   TransactionStatus,
@@ -247,6 +248,38 @@ function TransactionDetail({
           <DetailItem label="Disetujui" value={formatDate(trx.approved_at)} />
         ) : null}
       </dl>
+
+      <div className="border-t border-neutral-200 pt-4">
+        <p className="mb-2 text-xs font-semibold uppercase text-neutral-500">
+          Balas WhatsApp
+        </p>
+        <div className="flex flex-wrap items-center gap-2">
+          <WhatsAppReplyComposer
+            customerName={trx.customer_name}
+            whatsappNumber={trx.whatsapp_number}
+            itemName={trx.pack_name ?? trx.frame_name}
+            orderId={trx.order_id}
+            code={trx.room_code}
+            days={trx.duration_days}
+            defaultPurpose={
+              trx.status === "pending"
+                ? "transaction_pending"
+                : trx.status === "rejected"
+                  ? "transaction_rejected"
+                  : trx.room_code
+                    ? "transaction_approved"
+                    : "transaction_pending"
+            }
+            triggerLabel="✨ Buat balasan WhatsApp"
+            triggerClassName="rounded-md bg-green-600 px-3 py-2 text-xs font-medium text-white hover:bg-green-700"
+          />
+          {trx.whatsapp_number ? (
+            <span className="text-xs text-neutral-500">
+              Nomor: {trx.whatsapp_number}
+            </span>
+          ) : null}
+        </div>
+      </div>
 
       <div>
         <p className="mb-2 text-xs font-semibold uppercase text-neutral-500">

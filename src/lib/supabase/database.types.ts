@@ -77,6 +77,7 @@ export type Database = {
           name: string;
           slug: string;
           image_path: string | null;
+          description: string | null;
           price: number;
           access_type: FrameAccessType;
           used: number;
@@ -92,6 +93,7 @@ export type Database = {
           name: string;
           slug: string;
           image_path?: string | null;
+          description?: string | null;
           price?: number;
           access_type?: FrameAccessType;
           used?: number;
@@ -107,6 +109,7 @@ export type Database = {
           name?: string;
           slug?: string;
           image_path?: string | null;
+          description?: string | null;
           price?: number;
           access_type?: FrameAccessType;
           used?: number;
@@ -361,6 +364,7 @@ export type Database = {
           emoji: string | null;
           name: string | null;
           message: string | null;
+          caption: string | null;
           frame_id: number | null;
           photo_path: string | null;
           photo_consent: boolean;
@@ -375,6 +379,7 @@ export type Database = {
           emoji?: string | null;
           name?: string | null;
           message?: string | null;
+          caption?: string | null;
           frame_id?: number | null;
           photo_path?: string | null;
           photo_consent?: boolean;
@@ -389,6 +394,7 @@ export type Database = {
           emoji?: string | null;
           name?: string | null;
           message?: string | null;
+          caption?: string | null;
           frame_id?: number | null;
           photo_path?: string | null;
           photo_consent?: boolean;
@@ -634,6 +640,36 @@ export type Database = {
           id?: number;
           title?: string;
           category?: string | null;
+          image_path?: string;
+          is_active?: boolean;
+          sort_order?: number;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
+      booth_backgrounds: {
+        Row: {
+          id: number;
+          name: string;
+          image_path: string;
+          is_active: boolean;
+          sort_order: number;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: number;
+          name: string;
+          image_path: string;
+          is_active?: boolean;
+          sort_order?: number;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: number;
+          name?: string;
           image_path?: string;
           is_active?: boolean;
           sort_order?: number;

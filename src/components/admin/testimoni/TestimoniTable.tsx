@@ -1,14 +1,16 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState, useTransition } from "react";
+import { useRef, useState, useTransition } from "react";
 
 import {
   bulkDeleteTestimoniAction,
   deleteTestimoniAction,
   setTestimoniFeaturedAction,
+  updateTestimoniCaptionAction,
 } from "@/app/admin/(panel)/testimoni/actions";
 import { Modal } from "@/components/admin/Modal";
+import { generateGalleryCaption } from "@/lib/admin/auto-text";
 
 export type TestimoniRow = {
   id: number;
@@ -16,6 +18,7 @@ export type TestimoniRow = {
   emoji: string | null;
   name: string | null;
   message: string | null;
+  caption: string | null;
   created_at: string;
   frame_name: string | null;
   photo_url: string | null;
@@ -38,6 +41,79 @@ function formatDate(value: string): string {
     dateStyle: "medium",
     timeStyle: "short",
   }).format(new Date(value));
+}
+
+function CaptionEditor({
+  row,
+  onMessage,
+  onSaved,
+}: {
+  row: TestimoniRow;
+  onMessage: (message: string) => void;
+  onSaved: () => void;
+}) {
+  const [value, setValue] = useState(row.caption ?? "");
+  const [isPending, startTransition] = useTransition();
+  const variantRef = useRef(0);
+  const dirty = (value.trim() || "") !== (row.caption ?? "");
+
+  const handleAuto = () => {
+    setValue(
+      generateGalleryCaption({
+        name: row.name,
+        frameName: row.frame_name,
+        source: row.source,
+        rating: row.rating,
+        message: row.message,
+        variant: variantRef.current,
+      }).slice(0, 240),
+    );
+    variantRef.current += 1;
+  };
+
+  const handleSave = () => {
+    startTransition(async () => {
+      const result = await updateTestimoniCaptionAction(row.id, value);
+      onMessage(result.message);
+      if (result.success) {
+        onSaved();
+      }
+    });
+  };
+
+  return (
+    <div className="w-56 space-y-1.5">
+      <textarea
+        value={value}
+        onChange={(event) => setValue(event.target.value)}
+        maxLength={240}
+        rows={2}
+        placeholder="Belum ada caption galeri"
+        aria-label={`Caption galeri untuk ${row.name ?? "Anonymous"}`}
+        className="w-full rounded-md border border-neutral-300 px-2 py-1.5 text-xs"
+      />
+      <div className="flex items-center gap-2">
+        <button
+          type="button"
+          onClick={handleAuto}
+          className="rounded-md border border-[#BF3131]/30 bg-[#FEF3E2] px-2 py-1 text-[11px] font-semibold text-[#BF3131] hover:bg-[#FBE5CC]"
+        >
+          ✨ Auto
+        </button>
+        <button
+          type="button"
+          onClick={handleSave}
+          disabled={isPending || !dirty}
+          className="rounded-md bg-[#2A0A0A] px-2 py-1 text-[11px] font-semibold text-[#FEF3E2] hover:bg-[#140606] disabled:opacity-40"
+        >
+          {isPending ? "Menyimpan…" : "Simpan"}
+        </button>
+        <span className="text-[10px] tabular-nums text-neutral-400">
+          {value.length}/240
+        </span>
+      </div>
+    </div>
+  );
 }
 
 export function TestimoniTable({ rows }: { rows: TestimoniRow[] }) {
@@ -142,6 +218,7 @@ export function TestimoniTable({ rows }: { rows: TestimoniRow[] }) {
               <th className="px-4 py-3">Rating</th>
               <th className="px-4 py-3">Nama</th>
               <th className="px-4 py-3">Pesan</th>
+              <th className="px-4 py-3">Caption Galeri</th>
               <th className="px-4 py-3">Sumber</th>
               <th className="px-4 py-3">Tanggal</th>
               <th className="px-4 py-3">Landing</th>
@@ -199,6 +276,13 @@ export function TestimoniTable({ rows }: { rows: TestimoniRow[] }) {
                       Lihat selengkapnya
                     </button>
                   ) : null}
+                </td>
+                <td className="px-4 py-3">
+                  <CaptionEditor
+                    row={row}
+                    onMessage={setMessage}
+                    onSaved={() => router.refresh()}
+                  />
                 </td>
                 <td className="px-4 py-3 text-neutral-500">
                   {row.source === "flipbook" ? (
@@ -271,6 +355,11 @@ export function TestimoniTable({ rows }: { rows: TestimoniRow[] }) {
                   className="mx-auto max-h-[45vh] w-auto object-contain"
                 />
               </div>
+            ) : null}
+            {viewMessage.caption ? (
+              <p className="border-l-2 border-[#BF3131] pl-3 text-sm font-medium text-[#2A0A0A]">
+                {viewMessage.caption}
+              </p>
             ) : null}
             <p className="whitespace-pre-line text-sm text-neutral-700">
               {viewMessage.message ?? "—"}

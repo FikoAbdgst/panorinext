@@ -12,6 +12,16 @@ import {
 } from "react"
 
 import type { BoothSticker } from "@/lib/booth/types"
+import type { BoothBackground } from "@/lib/backgrounds/types"
+import {
+  FRAME_THEME_BACKGROUND_ID,
+  ORIGINAL_BACKGROUND_ID,
+  PLAIN_BACKGROUNDS,
+  backgroundLabel,
+  isBackgroundActive,
+  plainBackgroundId,
+  uploadedBackgroundId,
+} from "@/lib/booth/backgrounds"
 import {
   STRIP_FILTERS,
   TEXT_COLORS,
@@ -61,7 +71,7 @@ const EYEBROW =
 
 const EYEBROW_RULE = "h-px flex-1 bg-[#BF3131]/15"
 
-type EditorTab = "teks" | "sticker" | "pose"
+type EditorTab = "teks" | "sticker" | "pose" | "latar"
 
 const MIN_SIZE = 0.02
 const MAX_SIZE = 0.6
@@ -270,6 +280,12 @@ export function StripEditor({
   frameWidth,
   frameHeight,
   frameOverlayImage,
+  backgrounds = [],
+  activeBackgroundId = ORIGINAL_BACKGROUND_ID,
+  onSelectBackground,
+  backgroundBusy = false,
+  backgroundProgress = null,
+  frameThemeSwatch,
 }: {
   baseImage: string
   stickers: BoothSticker[]
@@ -315,7 +331,18 @@ export function StripEditor({
   frameHeight?: number
   /** Gambar frame transparan, digambar ulang di atas pose supaya pose di belakang frame. */
   frameOverlayImage?: string | null
+  /** Latar gambar aktif dari admin untuk opsi ganti latar (khusus photostrip). */
+  backgrounds?: BoothBackground[]
+  /** ID latar terpilih saat ini. */
+  activeBackgroundId?: string
+  /** Bila diisi, tab "Latar" ganti latar AI ditampilkan di meja edit. */
+  onSelectBackground?: (backgroundId: string) => void
+  backgroundBusy?: boolean
+  backgroundProgress?: { percent: number; text: string } | null
+  /** Gradien swatch untuk tombol tema frame. */
+  frameThemeSwatch?: string
 }) {
+  const showBackgroundTab = typeof onSelectBackground === "function"
   const poseContext: PoseStageContext | null =
     poseSlots && frameWidth && frameHeight
       ? { slots: poseSlots, frameWidth, frameHeight }
@@ -364,6 +391,10 @@ export function StripEditor({
   const poseSlotCount = poseSlots?.length ?? 0
   const activePoseSlot = Math.min(poseSlot, Math.max(poseSlotCount - 1, 0))
   const poseOverlays = overlays.filter((overlay) => overlay.type === "pose")
+  const activeBackgroundLabel = backgroundLabel(
+    activeBackgroundId,
+    backgrounds,
+  )
 
   useEffect(() => {
     let cancelled = false
@@ -1011,7 +1042,7 @@ export function StripEditor({
                             className={`flex w-full shrink-0 flex-col items-center gap-0.5 ${FOCUS_RING}`}
                           >
                             <span
-                              className={`relative aspect-square w-9 overflow-hidden rounded-full border-2 transition sm:w-10 ${
+                              className={`relative aspect-square w-8 overflow-hidden rounded-full border-2 transition sm:w-9 ${
                                 active
                                   ? "border-[#BF3131] ring-2 ring-[#BF3131]/25 ring-offset-1 ring-offset-[#FFFBF3]"
                                   : "border-[#2A0A0A]/15 hover:border-[#BF3131]/50"
@@ -1028,7 +1059,7 @@ export function StripEditor({
                                 <span className="absolute inset-0 flex items-center justify-center bg-[#BF3131]/30">
                                   <svg
                                     viewBox="0 0 24 24"
-                                    className="h-3.5 w-3.5 text-[#FFFBF3] drop-shadow-[0_1px_2px_rgba(42,10,10,0.6)]"
+                                    className="h-3 w-3 text-[#FFFBF3] drop-shadow-[0_1px_2px_rgba(42,10,10,0.6)]"
                                     fill="none"
                                     stroke="currentColor"
                                     strokeWidth="2.5"
@@ -1456,7 +1487,7 @@ export function StripEditor({
                 </button>
               </div>
               <div className="min-h-0 space-y-3 overscroll-contain lg:flex-1 lg:overflow-y-auto lg:pr-1 [scrollbar-color:rgba(191,49,49,0.35)_transparent] [scrollbar-width:thin]">
-                {showStickers || canAddPoses ? (
+                {showStickers || canAddPoses || showBackgroundTab ? (
                   <div
                     className="flex gap-1 rounded-[3px] border border-[#BF3131]/20 bg-[#FEF3E2]/70 p-1"
                     role="tablist"
@@ -1467,6 +1498,9 @@ export function StripEditor({
                         { value: "teks", label: "Teks" },
                         ...(showStickers
                           ? [{ value: "sticker", label: "Sticker" }]
+                          : []),
+                        ...(showBackgroundTab
+                          ? [{ value: "latar", label: "Latar" }]
                           : []),
                         ...(canAddPoses
                           ? [{ value: "pose", label: "Pose" }]
@@ -1499,6 +1533,21 @@ export function StripEditor({
                               aria-hidden="true"
                             >
                               <path d="M5 6h14M12 6v13M8.5 19h7" />
+                            </svg>
+                          ) : option.value === "latar" ? (
+                            <svg
+                              viewBox="0 0 24 24"
+                              className="h-3.5 w-3.5"
+                              fill="none"
+                              stroke="currentColor"
+                              strokeWidth="1.8"
+                              strokeLinecap="round"
+                              strokeLinejoin="round"
+                              aria-hidden="true"
+                            >
+                              <rect x="3.5" y="5" width="17" height="14" rx="1.5" />
+                              <circle cx="8.5" cy="9.5" r="1.4" />
+                              <path d="M4 17l4.5-4 3.2 2.6L15 12l5 5" />
                             </svg>
                           ) : option.value === "pose" ? (
                             <svg
@@ -1536,7 +1585,205 @@ export function StripEditor({
                   </div>
                 ) : null}
 
-                {tab === "pose" && canAddPoses ? (
+                {tab === "latar" && showBackgroundTab ? (
+                  <div className="space-y-2.5 rounded-[3px] border border-[#BF3131]/25 bg-[#FFFBF3] p-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <p className={EYEBROW}>
+                        Ganti latar (AI)
+                        <span className={EYEBROW_RULE} />
+                      </p>
+                      <span className="shrink-0 truncate text-[10px] font-semibold text-[#BF3131]">
+                        {activeBackgroundLabel}
+                      </span>
+                    </div>
+                    <p className="text-[11px] leading-relaxed text-[#7A5A50]">
+                      Latar foto dihapus AI di perangkat lalu diganti latar
+                      pilihan. Semua foto di strip ikut diperbarui.
+                    </p>
+
+                    {backgroundBusy && backgroundProgress ? (
+                      <div
+                        role="status"
+                        aria-live="polite"
+                        className="rounded-[2px] border border-[#BF3131]/20 bg-[#FEF3E2] px-2.5 py-2"
+                      >
+                        <div className="flex items-center justify-between gap-2 text-[10px] font-semibold text-[#5B3A32]">
+                          <span className="truncate">
+                            {backgroundProgress.text}
+                          </span>
+                          <span className="shrink-0 tabular-nums">
+                            {backgroundProgress.percent}%
+                          </span>
+                        </div>
+                        <span className="mt-1.5 block h-1 overflow-hidden rounded-full bg-[#BF3131]/15">
+                          <span
+                            className="block h-full rounded-full bg-[#BF3131] transition-[width] duration-150"
+                            style={{
+                              width: `${backgroundProgress.percent}%`,
+                            }}
+                          />
+                        </span>
+                      </div>
+                    ) : null}
+
+                    <div
+                      role="group"
+                      aria-label="Pilihan latar asli atau tema frame"
+                      className="flex flex-wrap gap-1"
+                    >
+                      <button
+                        type="button"
+                        aria-pressed={!isBackgroundActive(activeBackgroundId)}
+                        disabled={backgroundBusy}
+                        onClick={() =>
+                          onSelectBackground(ORIGINAL_BACKGROUND_ID)
+                        }
+                        className={`inline-flex min-h-8 items-center gap-1.5 rounded-[2px] border px-2 text-[10px] font-semibold transition disabled:cursor-not-allowed disabled:opacity-50 ${
+                          !isBackgroundActive(activeBackgroundId)
+                            ? "border-[#BF3131] bg-[#BF3131]/10 text-[#BF3131]"
+                            : "border-[#BF3131]/20 bg-[#FFFBF3] text-[#7A3E32] hover:border-[#BF3131]/45 hover:bg-[#FEF3E2]"
+                        } ${FOCUS_RING}`}
+                      >
+                        Asli
+                      </button>
+                      <button
+                        type="button"
+                        title="Latar bertema warna frame"
+                        aria-pressed={
+                          activeBackgroundId === FRAME_THEME_BACKGROUND_ID
+                        }
+                        disabled={backgroundBusy}
+                        onClick={() =>
+                          onSelectBackground(FRAME_THEME_BACKGROUND_ID)
+                        }
+                        className={`inline-flex min-h-8 items-center gap-1.5 rounded-[2px] border px-2 text-[10px] font-semibold transition disabled:cursor-not-allowed disabled:opacity-50 ${
+                          activeBackgroundId === FRAME_THEME_BACKGROUND_ID
+                            ? "border-[#BF3131] bg-[#BF3131]/10 text-[#BF3131]"
+                            : "border-[#BF3131]/20 bg-[#FFFBF3] text-[#7A3E32] hover:border-[#BF3131]/45 hover:bg-[#FEF3E2]"
+                        } ${FOCUS_RING}`}
+                      >
+                        <span
+                          aria-hidden="true"
+                          className="h-4 w-4 shrink-0 rounded-full border border-[#BF3131]/25"
+                          style={{ backgroundImage: frameThemeSwatch }}
+                        />
+                        Tema frame
+                      </button>
+                    </div>
+
+                    {backgrounds.length > 0 ? (
+                      <div>
+                        <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-[#7A5A50]">
+                          Latar unggahan
+                        </p>
+                        <div
+                          className="mt-1.5 grid grid-cols-3 gap-1.5"
+                          role="group"
+                          aria-label="Pilihan latar gambar"
+                        >
+                          {backgrounds.map((background) => {
+                            const id = uploadedBackgroundId(background.id)
+                            const active = activeBackgroundId === id
+                            return (
+                              <button
+                                key={background.id}
+                                type="button"
+                                title={background.name}
+                                aria-label={`Latar ${background.name}`}
+                                aria-pressed={active}
+                                disabled={backgroundBusy}
+                                onClick={() => onSelectBackground(id)}
+                                className={`group overflow-hidden rounded-[2px] border text-left transition disabled:cursor-not-allowed disabled:opacity-50 ${
+                                  active
+                                    ? "border-[#BF3131] shadow-[0_0_0_2px_rgba(191,49,49,0.2)]"
+                                    : "border-[#BF3131]/20 hover:border-[#BF3131]/55"
+                                } ${FOCUS_RING}`}
+                              >
+                                <span className="relative block aspect-[4/3] overflow-hidden bg-[#FEF3E2]">
+                                  <img
+                                    src={background.imageUrl}
+                                    alt=""
+                                    loading="lazy"
+                                    className="h-full w-full object-cover transition duration-200 group-hover:scale-[1.03]"
+                                  />
+                                  {active ? (
+                                    <span className="absolute inset-0 flex items-center justify-center bg-[#BF3131]/25">
+                                      <svg
+                                        viewBox="0 0 24 24"
+                                        className="h-4 w-4 text-[#FFFBF3] drop-shadow-[0_1px_2px_rgba(42,10,10,0.6)]"
+                                        fill="none"
+                                        stroke="currentColor"
+                                        strokeWidth="2.6"
+                                        strokeLinecap="round"
+                                        strokeLinejoin="round"
+                                        aria-hidden="true"
+                                      >
+                                        <path d="M5 12.5l4.5 4.5L20 7" />
+                                      </svg>
+                                    </span>
+                                  ) : null}
+                                </span>
+                                <span
+                                  className={`block truncate px-1.5 py-1 text-[10px] font-semibold ${
+                                    active
+                                      ? "bg-[#BF3131] text-[#FEF3E2]"
+                                      : "bg-[#FFFBF3] text-[#2A0A0A]"
+                                  }`}
+                                >
+                                  {background.name}
+                                </span>
+                              </button>
+                            )
+                          })}
+                        </div>
+                      </div>
+                    ) : (
+                      <p className="rounded-[2px] border border-dashed border-[#BF3131]/25 bg-[#FEF3E2]/50 px-2.5 py-2 text-[10px] leading-relaxed text-[#7A5A50]">
+                        Belum ada gambar latar aktif. Admin bisa menambahkannya
+                        di panel admin.
+                      </p>
+                    )}
+
+                    <div>
+                      <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-[#7A5A50]">
+                        Warna polos
+                      </p>
+                      <div
+                        className="mt-1.5 flex flex-wrap gap-1"
+                        role="group"
+                        aria-label="Pilihan latar polos"
+                      >
+                        {PLAIN_BACKGROUNDS.map((preset) => {
+                          const id = plainBackgroundId(preset.id)
+                          const active = activeBackgroundId === id
+                          return (
+                            <button
+                              key={preset.id}
+                              type="button"
+                              title={`Latar ${preset.label}`}
+                              aria-label={`Latar ${preset.label}`}
+                              aria-pressed={active}
+                              disabled={backgroundBusy}
+                              onClick={() => onSelectBackground(id)}
+                              className={`inline-flex min-h-8 items-center gap-1.5 rounded-[2px] border px-2 text-[10px] font-semibold transition disabled:cursor-not-allowed disabled:opacity-50 ${
+                                active
+                                  ? "border-[#BF3131] bg-[#BF3131]/10 text-[#BF3131]"
+                                  : "border-[#BF3131]/20 bg-[#FFFBF3] text-[#7A3E32] hover:border-[#BF3131]/45 hover:bg-[#FEF3E2]"
+                              } ${FOCUS_RING}`}
+                            >
+                              <span
+                                aria-hidden="true"
+                                className="h-4 w-4 shrink-0 rounded-full border border-[#2A0A0A]/15"
+                                style={{ backgroundColor: preset.color }}
+                              />
+                              {preset.label}
+                            </button>
+                          )
+                        })}
+                      </div>
+                    </div>
+                  </div>
+                ) : tab === "pose" && canAddPoses ? (
                   <div className="space-y-2.5 rounded-[3px] border border-[#BF3131]/25 bg-[#FFFBF3] p-3">
                     <div className="flex items-center justify-between gap-2">
                       <p className={EYEBROW}>

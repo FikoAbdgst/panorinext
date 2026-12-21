@@ -12,16 +12,17 @@ import {
   createFrameUploadUrlAction,
   type FrameFormState,
 } from "@/app/admin/(panel)/frames/actions";
+import { generateFrameDescription } from "@/lib/admin/auto-text";
 import { FRAME_STANDARD_SIZE, STORAGE_BUCKETS } from "@/lib/constants";
 import { detectSlots, hasTransparentPixels } from "@/lib/frames/detect-slots";
 import {
   getImageData,
   loadImage,
   loadImageFromBlob,
-  loadImageFromFile,
 } from "@/lib/frames/image";
 import type { FrameSlot } from "@/lib/frames/types";
 import { getFrameAdminPreviewUrl } from "@/lib/frames/url";
+import { prepareOverlayImage } from "@/lib/images/remove-background-ai";
 import { createClient } from "@/lib/supabase/client";
 
 import { FrameImageEditor, type FrameImageEditResult } from "./FrameImageEditor";
@@ -37,6 +38,7 @@ type FrameFormFrame = {
   id: number;
   name: string;
   slug: string;
+  description: string | null;
   access_type: "free" | "premium";
   category_id: number | null;
   width: number;
@@ -71,6 +73,7 @@ export function FrameForm({ mode, categories, action, frame, onSuccess }: FrameF
 
   const [name, setName] = useState(frame?.name ?? "");
   const [slug, setSlug] = useState(frame?.slug ?? "");
+  const [description, setDescription] = useState(frame?.description ?? "");
   const [slugTouched, setSlugTouched] = useState(mode === "edit");
   const [categoryId, setCategoryId] = useState(
     frame?.category_id !== null && frame?.category_id !== undefined
@@ -113,6 +116,8 @@ export function FrameForm({ mode, categories, action, frame, onSuccess }: FrameF
   const [isEditorOpen, setIsEditorOpen] = useState(false);
   const [isPreviewOpen, setIsPreviewOpen] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
+  const [isProcessing, setIsProcessing] = useState(false);
+  const [processProgress, setProcessProgress] = useState<{ percent: number; message: string } | null>(null);
   const [fileError, setFileError] = useState<string | null>(null);
   const [warnings, setWarnings] = useState<string[]>([]);
 
@@ -165,7 +170,7 @@ export function FrameForm({ mode, categories, action, frame, onSuccess }: FrameF
 
   const runDetection = (
     image: HTMLImageElement,
-    options: { keepExistingWhenEmpty?: boolean } = {},
+    options: { keepExistingWhenEmpty?: boolean; shapeCount?: number } = {},
   ) => {
     const width = image.naturalWidth || image.width;
     const height = image.naturalHeight || image.height;
@@ -196,7 +201,11 @@ export function FrameForm({ mode, categories, action, frame, onSuccess }: FrameF
 
     const next: string[] = [];
     if (detected.length === 0) {
-      if (!hasAlpha) {
+      if (options.shapeCount === 0 && !options.keepExistingWhenEmpty) {
+        next.push(
+          "Tidak ada bentuk slot satu warna yang ditemukan otomatis. Tambahkan slot manual atau gunakan Edit PNG.",
+        );
+      } else if (!hasAlpha) {
         next.push(
           "PNG tidak memiliki area transparan. Slot foto tidak dapat dideteksi otomatis; tambahkan slot manual.",
         );
@@ -233,20 +242,41 @@ export function FrameForm({ mode, categories, action, frame, onSuccess }: FrameF
       return;
     }
 
+    let nextBlob: Blob = file;
+    let shapeCount: number | null = null;
+    setIsProcessing(true);
+    setProcessProgress({ percent: 0, message: "Menyiapkan…" });
     try {
-      const { image, objectUrl } = await loadImageFromFile(file);
+      const result = await prepareOverlayImage(file, (percent, message) => {
+        setProcessProgress({ percent, message });
+      });
+      nextBlob = result.blob;
+      shapeCount = result.shapeCount;
+    } catch (processError) {
+      setFileError(
+        `Deteksi bentuk slot gagal: ${
+          processError instanceof Error ? processError.message : "kesalahan tidak dikenal"
+        }. PNG asli tetap dipakai.`,
+      );
+    } finally {
+      setIsProcessing(false);
+      setProcessProgress(null);
+    }
+
+    try {
+      const { image, objectUrl } = await loadImageFromBlob(nextBlob);
       if (objectUrlRef.current) {
         URL.revokeObjectURL(objectUrlRef.current);
       }
       objectUrlRef.current = objectUrl;
       imageRef.current = image;
       setPreviewUrl(objectUrl);
-      pendingBlobRef.current = file;
-      setPendingBlob(file);
+      pendingBlobRef.current = nextBlob;
+      setPendingBlob(nextBlob);
       setImagePath(null);
       uploadedPathRef.current = null;
       setIsEditorOpen(false);
-      runDetection(image);
+      runDetection(image, { shapeCount: shapeCount ?? undefined });
     } catch {
       setFileError("Gagal membaca gambar.");
     }
@@ -350,6 +380,23 @@ export function FrameForm({ mode, categories, action, frame, onSuccess }: FrameF
         }
       }
     })();
+  };
+
+  const descriptionVariantRef = useRef(0);
+  const handleGenerateDescription = () => {
+    const categoryName =
+      categories.find((category) => String(category.id) === categoryId)?.name ??
+      null;
+    setDescription(
+      generateFrameDescription({
+        name,
+        categoryName,
+        slotCount: slotsRef.current.length,
+        accessType,
+        variant: descriptionVariantRef.current,
+      }).slice(0, 400),
+    );
+    descriptionVariantRef.current += 1;
   };
 
   const handleRedetect = () => {
@@ -458,6 +505,43 @@ export function FrameForm({ mode, categories, action, frame, onSuccess }: FrameF
       </div>
 
       <div className="rounded-xl border border-neutral-200 p-4">
+        <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+          <label
+            htmlFor="frame-description"
+            className="text-sm font-medium text-neutral-700"
+          >
+            Deskripsi Frame{" "}
+            <span className="font-normal text-neutral-500">
+              (opsional, tampil di katalog)
+            </span>
+          </label>
+          <button
+            type="button"
+            onClick={handleGenerateDescription}
+            className="rounded-lg border border-[#BF3131]/30 bg-[#FEF3E2] px-3 py-1.5 text-xs font-semibold text-[#BF3131] hover:bg-[#FBE5CC]"
+          >
+            ✨ Buat otomatis
+          </button>
+        </div>
+        <textarea
+          id="frame-description"
+          name="description"
+          value={description}
+          onChange={(event) => setDescription(event.target.value)}
+          maxLength={400}
+          rows={3}
+          placeholder="Klik Buat otomatis untuk mengisi deskripsi dari nama, kategori, dan jumlah slot frame."
+          className="w-full rounded-lg border border-neutral-300 px-3 py-2 text-sm"
+        />
+        <div className="mt-1 flex flex-wrap justify-between gap-2 text-xs text-neutral-500">
+          <span>
+            Otomatis mengikuti nama, kategori, jumlah slot, dan tipe akses.
+          </span>
+          <span className="tabular-nums">{description.length}/400</span>
+        </div>
+      </div>
+
+      <div className="rounded-xl border border-neutral-200 p-4">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="font-semibold text-neutral-800">
@@ -471,7 +555,7 @@ export function FrameForm({ mode, categories, action, frame, onSuccess }: FrameF
             <button
               type="button"
               onClick={() => setIsPreviewOpen(true)}
-              disabled={!previewUrl}
+              disabled={!previewUrl || isProcessing}
               title={
                 previewUrl
                   ? "Lihat tampilan frame dari sisi user sebelum disimpan."
@@ -484,7 +568,7 @@ export function FrameForm({ mode, categories, action, frame, onSuccess }: FrameF
             <button
               type="button"
               onClick={() => setIsEditorOpen(true)}
-              disabled={!previewUrl || isUploading || isPending}
+              disabled={!previewUrl || isUploading || isPending || isProcessing}
               className="rounded-lg bg-[#BF3131] px-3 py-1.5 text-sm font-medium text-white hover:bg-[#a52929] disabled:opacity-50"
             >
               Edit PNG
@@ -492,7 +576,7 @@ export function FrameForm({ mode, categories, action, frame, onSuccess }: FrameF
             <button
               type="button"
               onClick={handleRedetect}
-              disabled={!previewUrl || isUploading || isPending}
+              disabled={!previewUrl || isUploading || isPending || isProcessing}
               className="rounded-lg border border-neutral-300 px-3 py-1.5 text-sm font-medium text-neutral-700 disabled:opacity-50"
             >
               Deteksi Ulang Slot
@@ -503,18 +587,25 @@ export function FrameForm({ mode, categories, action, frame, onSuccess }: FrameF
         <input
           type="file"
           accept="image/png"
+          disabled={isProcessing || isUploading}
           onChange={handleFileChange}
-          className="block w-full text-sm text-neutral-600 file:mr-3 file:rounded-lg file:border-0 file:bg-[#BF3131] file:px-4 file:py-2 file:text-white"
+          className="block w-full text-sm text-neutral-600 file:mr-3 file:rounded-lg file:border-0 file:bg-[#BF3131] file:px-4 file:py-2 file:text-white disabled:opacity-60"
         />
+        {isProcessing && processProgress ? (
+          <p className="mt-2 text-sm font-medium text-[#BF3131]">
+            {processProgress.message} {processProgress.percent}%
+          </p>
+        ) : null}
         {mode === "edit" ? (
           <p className="mt-1 text-xs text-neutral-500">
             Biarkan kosong jika tidak ingin mengganti overlay.
           </p>
         ) : null}
         <p className="mt-2 text-xs text-neutral-500">
-          Tidak ada area transparan? Klik Edit PNG, lalu hapus area slot dengan
-          Magic Wand, Kotak Slot, Kuas Hapus, atau perbaiki dengan Kuas
-          Kembalikan.
+          Bentuk slot (kotak, bulat, atau bentuk lain yang mayoritas satu
+          warna) dibuat transparan otomatis saat diunggah. Latar dan dekorasi
+          lain tetap. Slot bisa dirapikan lewat Edit PNG (Magic Wand, Kotak
+          Slot, Kuas Hapus) atau Kuas Kembalikan.
         </p>
         {isUploading ? (
           <p className="mt-2 text-sm text-neutral-600">
@@ -585,14 +676,16 @@ export function FrameForm({ mode, categories, action, frame, onSuccess }: FrameF
       <div className="flex gap-3">
         <button
           type="submit"
-          disabled={isPending || isUploading || (!pendingBlob && !imagePath)}
+          disabled={isPending || isUploading || isProcessing || (!pendingBlob && !imagePath)}
           className="rounded-lg bg-[#BF3131] px-5 py-2 font-medium text-white hover:bg-[#a52929] disabled:opacity-60"
         >
           {isPending
             ? "Menyimpan..."
             : isUploading
               ? "Mengunggah..."
-              : mode === "create"
+              : isProcessing
+                ? "Memproses..."
+                : mode === "create"
                 ? "Simpan Frame"
                 : "Perbarui Frame"}
         </button>

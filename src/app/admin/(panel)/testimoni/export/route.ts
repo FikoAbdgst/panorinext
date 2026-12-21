@@ -45,7 +45,7 @@ export async function GET(request: Request) {
   });
 
   const lines = [
-    "\uFEFFNama,Rating,Pesan,Sumber,Frame,Tanggal,Izin Foto,Tampil di Landing",
+    "\uFEFFNama,Rating,Pesan,Caption Galeri,Sumber,Frame,Tanggal,Izin Foto,Tampil di Landing",
   ];
   for (const item of testimonials) {
     lines.push(
@@ -53,6 +53,7 @@ export async function GET(request: Request) {
         csvCell(item.name ?? "Anonymous"),
         String(item.rating),
         csvCell(item.message),
+        csvCell(item.caption),
         csvCell(item.source === "flipbook" ? "Flipbook" : "Photobooth"),
         csvCell(item.frame?.name ?? null),
         csvCell(formatDate(item.created_at)),

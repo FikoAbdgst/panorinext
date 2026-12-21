@@ -13,6 +13,7 @@ export type TestimonialItem = {
   emoji: string | null;
   name: string | null;
   message: string | null;
+  caption: string | null;
   created_at: string;
   photo_url: string | null;
   photo_consent: boolean;

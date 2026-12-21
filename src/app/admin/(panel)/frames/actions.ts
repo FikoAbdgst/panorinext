@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 
 import { STORAGE_BUCKETS } from "@/lib/constants";
+import { isMissingDescriptionColumn } from "@/lib/frames/queries";
 import type { FrameAccessType, FrameSlot } from "@/lib/frames/types";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { requireAdmin } from "@/lib/supabase/auth";
@@ -97,11 +98,20 @@ function readFrameFields(formData: FormData):
       width: number;
       height: number;
       slots: FrameSlot[];
+      description: string | null;
     } {
   const name = String(formData.get("name") ?? "").trim();
   if (!name) {
     return { error: "Nama frame wajib diisi." };
   }
+
+  const descriptionRaw = String(formData.get("description") ?? "")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (descriptionRaw.length > 400) {
+    return { error: "Deskripsi frame maksimal 400 karakter." };
+  }
+  const description = descriptionRaw || null;
 
   const slug = slugify(String(formData.get("slug") ?? "").trim() || name);
   if (!slug) {
@@ -144,7 +154,7 @@ function readFrameFields(formData: FormData):
     };
   }
 
-  return { name, slug, categoryId, accessType, width, height, slots };
+  return { name, slug, categoryId, accessType, width, height, slots, description };
 }
 
 /**
@@ -243,7 +253,7 @@ export async function createFrameAction(
     };
   }
 
-  const { error: insertError } = await supabase.from("frames").insert({
+  const framePayload = {
     name: fields.name,
     slug: fields.slug,
     category_id: fields.categoryId,
@@ -253,7 +263,22 @@ export async function createFrameAction(
     height: fields.height,
     slots: fields.slots,
     image_path: imagePath,
+  };
+  let { error: insertError } = await supabase.from("frames").insert({
+    ...framePayload,
+    description: fields.description,
   });
+  if (insertError && isMissingDescriptionColumn(insertError.message)) {
+    if (fields.description) {
+      await supabase.storage.from(STORAGE_BUCKETS.frames).remove([imagePath]);
+      return {
+        status: "error",
+        message:
+          "Kolom deskripsi frame belum ada di database. Jalankan migrasi supabase/migrations/20261221000001_admin_auto_text.sql lalu simpan kembali.",
+      };
+    }
+    ({ error: insertError } = await supabase.from("frames").insert(framePayload));
+  }
   if (insertError) {
     await supabase.storage.from(STORAGE_BUCKETS.frames).remove([imagePath]);
     return { status: "error", message: `Gagal menyimpan frame: ${insertError.message}` };
@@ -332,19 +357,39 @@ export async function updateFrameAction(
     };
   }
 
-  const { error: updateError } = await supabase
+  const updatePayload = {
+    name: fields.name,
+    slug: fields.slug,
+    category_id: fields.categoryId,
+    access_type: fields.accessType,
+    width: fields.width,
+    height: fields.height,
+    slots: fields.slots,
+    image_path: imagePath,
+  };
+  let { error: updateError } = await supabase
     .from("frames")
     .update({
-      name: fields.name,
-      slug: fields.slug,
-      category_id: fields.categoryId,
-      access_type: fields.accessType,
-      width: fields.width,
-      height: fields.height,
-      slots: fields.slots,
-      image_path: imagePath,
+      ...updatePayload,
+      description: fields.description,
     })
     .eq("id", frameId);
+  if (updateError && isMissingDescriptionColumn(updateError.message)) {
+    if (fields.description) {
+      if (uploadedPath) {
+        await supabase.storage.from(STORAGE_BUCKETS.frames).remove([uploadedPath]);
+      }
+      return {
+        status: "error",
+        message:
+          "Kolom deskripsi frame belum ada di database. Jalankan migrasi supabase/migrations/20261221000001_admin_auto_text.sql lalu simpan kembali.",
+      };
+    }
+    ({ error: updateError } = await supabase
+      .from("frames")
+      .update(updatePayload)
+      .eq("id", frameId));
+  }
   if (updateError) {
     if (uploadedPath) {
       await supabase.storage.from(STORAGE_BUCKETS.frames).remove([uploadedPath]);

@@ -4,13 +4,13 @@ import { useMemo, useState } from "react";
 
 import { updateRoomAction } from "@/app/admin/(panel)/rooms/actions";
 import { Modal } from "@/components/admin/Modal";
+import { WhatsAppReplyComposer } from "@/components/admin/WhatsAppReplyComposer";
 import {
   formatPremiumCode,
   getPremiumAccessStatus,
   type PremiumAccessRow,
   type PremiumAccessStatus,
 } from "@/lib/premium/types";
-import { buildRoomMessage, buildWhatsappUrl } from "@/lib/whatsapp";
 
 import { RemoveRoomButton } from "./RemoveRoomButton";
 import { RoomCreateModal } from "./RoomCreateModal";
@@ -147,22 +147,15 @@ export function RoomAdminList({
                     <td className="px-4 py-3">
                       <div className="flex flex-wrap items-center justify-end gap-3">
                         {room.whatsapp_number ? (
-                          <a
-                            href={buildWhatsappUrl(
-                              room.whatsapp_number,
-                              buildRoomMessage({
-                                customerName: room.customer_name,
-                                packName: room.pack_name,
-                                code: room.code,
-                                days,
-                              }),
-                            )}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="rounded-md bg-green-600 px-3 py-1 text-xs font-medium whitespace-nowrap text-white hover:bg-green-700"
-                          >
-                            Kirim kode
-                          </a>
+                          <WhatsAppReplyComposer
+                            customerName={room.customer_name}
+                            whatsappNumber={room.whatsapp_number}
+                            itemName={room.pack_name}
+                            code={room.code}
+                            days={days}
+                            defaultPurpose="room_code"
+                            triggerLabel="Balas WA"
+                          />
                         ) : null}
                         <button
                           type="button"

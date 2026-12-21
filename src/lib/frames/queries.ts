@@ -25,6 +25,7 @@ export type FrameRow = {
   name: string;
   slug: string;
   image_path: string | null;
+  description: string | null;
   price: number;
   access_type: FrameAccessType;
   used: number;
@@ -53,7 +54,20 @@ export type TopFrameRow = {
 };
 
 const FRAME_COLUMNS =
+  "id, name, slug, image_path, description, price, access_type, used, width, height, slots, category_id";
+const FRAME_COLUMNS_LEGACY =
   "id, name, slug, image_path, price, access_type, used, width, height, slots, category_id";
+
+/** Sebelum migrasi teks otomatis dijalankan, kolom description belum ada. */
+export function isMissingDescriptionColumn(message?: string | null): boolean {
+  return Boolean(message && /description/i.test(message) && /does not exist/i.test(message));
+}
+
+function withDescription<T extends { description?: string | null }>(
+  frame: T,
+): T & { description: string | null } {
+  return { ...frame, description: frame.description ?? null };
+}
 
 export async function listCategories(
   orderBy: "name" | "idDesc" = "name",
@@ -107,22 +121,44 @@ export async function listFrames(): Promise<FrameListRow[]> {
     return [];
   }
   const supabase = createAdminClient();
-  const [framesResult, categories] = await Promise.all([
-    supabase
+  type OptionalDescriptionFrame = Omit<FrameRow, "description"> & {
+    description?: string | null;
+  };
+  const categoriesPromise = listCategories();
+  const primary = await supabase
+    .from("frames")
+    .select(FRAME_COLUMNS)
+    .order("created_at", { ascending: false });
+  let rows: OptionalDescriptionFrame[] = [];
+  let fetchError: string | null = null;
+  if (!primary.error) {
+    rows = (primary.data ?? []) as OptionalDescriptionFrame[];
+  } else if (isMissingDescriptionColumn(primary.error.message)) {
+    const fallback = await supabase
       .from("frames")
-      .select(FRAME_COLUMNS)
-      .order("created_at", { ascending: false }),
-    listCategories(),
-  ]);
-  if (framesResult.error) {
-    throw new Error(`Gagal memuat frame: ${framesResult.error.message}`);
+      .select(FRAME_COLUMNS_LEGACY)
+      .order("created_at", { ascending: false });
+    if (fallback.error) {
+      fetchError = fallback.error.message;
+    } else {
+      rows = (fallback.data ?? []) as OptionalDescriptionFrame[];
+    }
+  } else {
+    fetchError = primary.error.message;
+  }
+  const categories = await categoriesPromise;
+  if (fetchError) {
+    throw new Error(`Gagal memuat frame: ${fetchError}`);
   }
   const categoryNames = new Map(categories.map((item) => [item.id, item.name]));
-  return (framesResult.data ?? []).map((frame) => ({
-    ...frame,
-    category_name:
-      frame.category_id !== null ? categoryNames.get(frame.category_id) ?? null : null,
-  }));
+  return rows.map((frame) => {
+    const normalized = withDescription(frame);
+    return {
+      ...normalized,
+      category_name:
+        normalized.category_id !== null ? categoryNames.get(normalized.category_id) ?? null : null,
+    };
+  });
 }
 
 export async function listTopFrames(limit = 3): Promise<TopFrameRow[]> {
@@ -173,15 +209,36 @@ export async function getFrameById(id: number): Promise<FrameRow | null> {
     return null;
   }
   const supabase = createAdminClient();
-  const { data, error } = await supabase
+  type OptionalDescriptionFrame = Omit<FrameRow, "description"> & {
+    description?: string | null;
+  };
+  const primary = await supabase
     .from("frames")
     .select(FRAME_COLUMNS)
     .eq("id", id)
     .maybeSingle();
-  if (error) {
-    throw new Error(`Gagal memuat frame: ${error.message}`);
+  let data: OptionalDescriptionFrame | null = null;
+  let fetchError: string | null = null;
+  if (!primary.error) {
+    data = (primary.data ?? null) as OptionalDescriptionFrame | null;
+  } else if (isMissingDescriptionColumn(primary.error.message)) {
+    const fallback = await supabase
+      .from("frames")
+      .select(FRAME_COLUMNS_LEGACY)
+      .eq("id", id)
+      .maybeSingle();
+    if (fallback.error) {
+      fetchError = fallback.error.message;
+    } else {
+      data = (fallback.data ?? null) as OptionalDescriptionFrame | null;
+    }
+  } else {
+    fetchError = primary.error.message;
   }
-  return data ?? null;
+  if (fetchError) {
+    throw new Error(`Gagal memuat frame: ${fetchError}`);
+  }
+  return data ? withDescription(data) : null;
 }
 
 /**
@@ -214,6 +271,7 @@ export async function getApprovedTransaction(
 type CatalogFrameQueryRow = {
   id: number;
   name: string;
+  description: string | null;
   image_path: string | null;
   price: number;
   access_type: FrameAccessType;
@@ -235,10 +293,11 @@ export async function listCatalogFrames(
   }
   const supabase = createAdminClient();
 
+  const categoriesPromise = listCategories();
   let query = supabase
     .from("frames")
     .select(
-      "id, name, image_path, price, access_type, used, width, height, slots, category_id, created_at",
+      "id, name, description, image_path, price, access_type, used, width, height, slots, category_id, created_at",
     )
     .eq("access_type", "free");
   if (filters.categoryId) {
@@ -247,17 +306,42 @@ export async function listCatalogFrames(
   if (filters.freeOnly) {
     query = query.eq("access_type", "free");
   }
-
-  const [framesResult, categories] = await Promise.all([
-    query,
-    listCategories(),
-  ]);
-  if (framesResult.error) {
-    throw new Error(`Gagal memuat frame: ${framesResult.error.message}`);
+  const primary = await query;
+  let rows: CatalogFrameQueryRow[] = [];
+  let fetchError: string | null = null;
+  if (!primary.error) {
+    rows = (primary.data ?? []) as CatalogFrameQueryRow[];
+  } else if (isMissingDescriptionColumn(primary.error.message)) {
+    let legacyQuery = supabase
+      .from("frames")
+      .select(
+        "id, name, image_path, price, access_type, used, width, height, slots, category_id, created_at",
+      )
+      .eq("access_type", "free");
+    if (filters.categoryId) {
+      legacyQuery = legacyQuery.eq("category_id", filters.categoryId);
+    }
+    if (filters.freeOnly) {
+      legacyQuery = legacyQuery.eq("access_type", "free");
+    }
+    const fallback = await legacyQuery;
+    if (fallback.error) {
+      fetchError = fallback.error.message;
+    } else {
+      rows = (fallback.data ?? []).map((frame) => ({
+        ...frame,
+        description: null,
+      }));
+    }
+  } else {
+    fetchError = primary.error.message;
+  }
+  const categories = await categoriesPromise;
+  if (fetchError) {
+    throw new Error(`Gagal memuat frame: ${fetchError}`);
   }
 
   const categoryMap = new Map(categories.map((item) => [item.id, item]));
-  const rows: CatalogFrameQueryRow[] = framesResult.data ?? [];
 
   if (filters.sortPopular) {
     rows.sort((a, b) => b.used - a.used);
@@ -274,6 +358,7 @@ export async function listCatalogFrames(
       return {
         id: frame.id,
         name: frame.name,
+        description: frame.description ?? null,
         image_path: frame.image_path,
         price: frame.price,
         access_type: frame.access_type,

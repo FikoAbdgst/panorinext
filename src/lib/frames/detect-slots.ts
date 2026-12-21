@@ -42,7 +42,7 @@ type OrientedRect = {
  * Andrew's monotone chain. Titik collinear dibuang agar sudut slot tidak
  * terpengaruh piksel tangga (staircase) pada tepi yang miring.
  */
-function convexHull(points: Point[]): Point[] {
+export function convexHull(points: Point[]): Point[] {
   if (points.length <= 1) {
     return points;
   }

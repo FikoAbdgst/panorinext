@@ -3,6 +3,7 @@ import "server-only";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 export type SortableAdminTable =
+  | "booth_backgrounds"
   | "pose_references"
   | "stickers"
   | "flipbook_frames"
@@ -21,7 +22,15 @@ export async function getNextSortOrder(
   const supabase = createAdminClient();
   let max: number | null = null;
 
-  if (table === "pose_references") {
+  if (table === "booth_backgrounds") {
+    const { data } = await supabase
+      .from("booth_backgrounds")
+      .select("sort_order")
+      .order("sort_order", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    max = data?.sort_order ?? null;
+  } else if (table === "pose_references") {
     const { data } = await supabase
       .from("pose_references")
       .select("sort_order")

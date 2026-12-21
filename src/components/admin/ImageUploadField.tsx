@@ -3,7 +3,11 @@
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 
 import { FrameImageEditor } from "@/components/admin/frames/FrameImageEditor";
-import { removeStickerBackground } from "@/lib/stickers/remove-background";
+import {
+  imageBlobHasTransparency,
+  removeImageBackgroundWithAi,
+  removeImageDataBackgroundWithAi,
+} from "@/lib/images/remove-background-ai";
 import { createClient } from "@/lib/supabase/client";
 
 type UploadTarget = { path: string; token: string } | { error: string };
@@ -48,6 +52,8 @@ export function ImageUploadField({
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
   const [isUploading, setIsUploading] = useState(false);
+  const [isAiProcessing, setIsAiProcessing] = useState(false);
+  const [aiProgress, setAiProgress] = useState<{ percent: number; message: string } | null>(null);
   const [isEditorOpen, setIsEditorOpen] = useState(false);
   const [editorImageUrl, setEditorImageUrl] = useState<string | null>(null);
   const objectUrlRef = useRef<string | null>(null);
@@ -102,7 +108,7 @@ export function ImageUploadField({
       setPreviewUrl(objectUrl);
       setPath(target.path);
       setError(null);
-      setInfo("Gambar sticker berhasil diunggah.");
+      setInfo(removeBackground ? "Gambar sticker berhasil diunggah." : "Gambar berhasil diunggah.");
     } finally {
       setIsUploading(false);
     }
@@ -123,8 +129,31 @@ export function ImageUploadField({
     }
 
     if (removeBackground) {
+      let aiBlob: Blob | null = null;
+      if (await imageBlobHasTransparency(file)) {
+        setInfo("PNG sudah transparan. Rapikan bila perlu, lalu simpan.");
+      } else {
+        setIsAiProcessing(true);
+        setAiProgress({ percent: 0, message: "Menyiapkan model AI…" });
+        try {
+          aiBlob = await removeImageBackgroundWithAi(file, (percent, message) => {
+            setAiProgress({ percent, message });
+          });
+          setInfo("Latar belakang dihapus otomatis oleh AI. Rapikan bila perlu, lalu simpan.");
+        } catch (aiError) {
+          setError(
+            `Hapus latar AI gagal: ${
+              aiError instanceof Error ? aiError.message : "kesalahan tidak dikenal"
+            }. Gambar asli dibuka agar bisa dirapikan manual.`,
+          );
+        } finally {
+          setIsAiProcessing(false);
+          setAiProgress(null);
+        }
+      }
+
       releaseEditorImage();
-      const objectUrl = URL.createObjectURL(file);
+      const objectUrl = URL.createObjectURL(aiBlob ?? file);
       editorObjectUrlRef.current = objectUrl;
       setEditorImageUrl(objectUrl);
       setIsEditorOpen(true);
@@ -143,7 +172,7 @@ export function ImageUploadField({
   };
 
   const closeEditor = () => {
-    if (isUploading) return;
+    if (isUploading || isAiProcessing) return;
     setIsEditorOpen(false);
     releaseEditorImage();
   };
@@ -188,7 +217,7 @@ export function ImageUploadField({
           <input
             type="file"
             accept="image/png,image/jpeg,image/webp"
-            disabled={isUploading}
+            disabled={isUploading || isAiProcessing}
             onChange={(event) => {
               const file = event.target.files?.[0] ?? null;
               event.target.value = "";
@@ -213,6 +242,11 @@ export function ImageUploadField({
             </button>
           ) : null}
 
+          {isAiProcessing && aiProgress ? (
+            <span className="text-[11px] font-medium text-[#BF3131]">
+              {aiProgress.message} {aiProgress.percent}%
+            </span>
+          ) : null}
           {isUploading ? (
             <span className="text-[11px] text-neutral-500">
               Mengunggah…
@@ -233,7 +267,7 @@ export function ImageUploadField({
         <FrameImageEditor
           open={isEditorOpen}
           imageUrl={editorImageUrl}
-          autoRemoveBackground={removeStickerBackground}
+          autoRemoveBackground={removeImageDataBackgroundWithAi}
           applyLabel="Simpan sticker"
           onClose={closeEditor}
           onApply={applyEditedImage}

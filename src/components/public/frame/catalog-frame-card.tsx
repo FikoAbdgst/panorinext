@@ -105,6 +105,11 @@ export function CatalogFrameCard({
             {frame.slots.length} slot
             {frame.category_name ? ` · ${frame.category_name}` : ""}
           </p>
+          {frame.description ? (
+            <p className="mt-1 line-clamp-2 text-[10px] leading-snug text-[#5B3A32] sm:text-[11px]">
+              {frame.description}
+            </p>
+          ) : null}
         </div>
         <span className="shrink-0 pt-0.5 text-[9px] font-bold uppercase tracking-[0.1em] text-[#BF3131] sm:text-[11px] sm:tracking-[0.12em]">
           Gratis

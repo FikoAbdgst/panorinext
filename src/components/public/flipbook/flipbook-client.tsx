@@ -22,7 +22,13 @@ import { FlipbookViewer } from "@/components/public/flipbook/flipbook-viewer"
 import { FlipbookWizard } from "@/components/public/flipbook/flipbook-wizard"
 import { FramedPhoto } from "@/components/public/flipbook/framed-photo"
 import { useFramedPhotos } from "@/components/public/flipbook/use-framed-photos"
-import type { StripFilterValue, StripOverlay } from "@/lib/booth/decorate"
+import {
+  STRIP_FILTERS,
+  stripFilterCss,
+  stripFilterLabel,
+  type StripFilterValue,
+  type StripOverlay,
+} from "@/lib/booth/decorate"
 import {
   FLIPBOOK_CLIP_MS,
   FLIPBOOK_CLIP_SECONDS,
@@ -52,14 +58,6 @@ type ToastState = {
 }
 
 const COUNTDOWN_OPTIONS = [3, 5, 10] as const
-
-const FILTER_OPTIONS = [
-  { value: "none", label: "Asli" },
-  { value: "grayscale(100%)", label: "Mono" },
-  { value: "sepia(100%)", label: "Sepia" },
-  { value: "contrast(150%)", label: "Kontras" },
-  { value: "brightness(120%)", label: "Cerah" },
-] as const
 
 const FOCUS_RING =
   "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BF3131] focus-visible:ring-offset-2 focus-visible:ring-offset-[#FEF3E2]"
@@ -319,7 +317,8 @@ export function FlipbookClient({
   const searchParams = useSearchParams()
   const { stage, setStage } = useFlipbookStage()
   const [countdownSetting, setCountdownSetting] = useState<number>(3)
-  const [filter, setFilter] = useState("none")
+  const [filter, setFilter] = useState<StripFilterValue>("none")
+  const filterCss = stripFilterCss(filter)
   const [isMirrored, setIsMirrored] = useState(true)
   const [facingMode, setFacingMode] = useState<FacingMode>("user")
   const [selectedFrameId, setSelectedFrameId] = useState<number | null>(() =>
@@ -708,7 +707,7 @@ export function FlipbookClient({
         ctx.translate(canvas.width, 0)
         ctx.scale(-1, 1)
       }
-      ctx.filter = filter
+      ctx.filter = filterCss
       ctx.drawImage(video, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height)
       ctx.restore()
 
@@ -719,7 +718,7 @@ export function FlipbookClient({
       setPhotos(next)
       return true
     },
-    [filter, isMirrored],
+    [filterCss, isMirrored],
   )
 
   const stopRecording = () => {
@@ -833,8 +832,7 @@ export function FlipbookClient({
     onError: handleHandsFreeError,
   })
 
-  const activeFilterLabel =
-    FILTER_OPTIONS.find((option) => option.value === filter)?.label ?? "Asli"
+  const activeFilterLabel = stripFilterLabel(filter)
   const activeToolSummary = isHandsFreeEnabled
     ? "Hands Free"
     : `Timer ${countdownSetting}s`
@@ -1084,7 +1082,7 @@ export function FlipbookClient({
                   className="h-full w-full object-cover"
                   style={{
                     transform: isMirrored ? "scaleX(-1)" : undefined,
-                    filter,
+                    filter: filterCss,
                   }}
                 />
 
@@ -1410,24 +1408,32 @@ export function FlipbookClient({
                   id="flipbookFilterPanel"
                   role="group"
                   aria-label="Filter kamera"
-                  className="mt-1.5 flex flex-wrap items-center gap-1 border-t border-dashed border-[#BF3131]/20 pt-1.5 sm:gap-1.5"
+                  className="mt-1.5 flex flex-wrap items-center gap-1.5 border-t border-dashed border-[#BF3131]/20 pt-1.5"
                 >
-                {FILTER_OPTIONS.map((option) => (
-                  <button
-                    key={option.value}
-                    type="button"
-                    aria-pressed={filter === option.value}
-                    disabled={isCapturing}
-                    onClick={() => setFilter(option.value)}
-                    className={`inline-flex min-h-11 items-center justify-center rounded-full border px-2.5 text-[11px] font-semibold transition disabled:pointer-events-none disabled:opacity-50 sm:px-3 ${
-                      filter === option.value
-                        ? "border-[#BF3131] bg-[#BF3131] text-[#FEF3E2]"
-                        : "border-[#BF3131]/25 bg-[#FFFBF3] text-[#7A3E32] hover:border-[#BF3131]/60"
-                    } ${FOCUS_RING}`}
-                  >
-                    {option.label}
-                  </button>
-                ))}
+                {STRIP_FILTERS.map((option) => {
+                  const active = filter === option.value
+                  return (
+                    <button
+                      key={option.value}
+                      type="button"
+                      aria-pressed={active}
+                      disabled={isCapturing}
+                      onClick={() => setFilter(option.value)}
+                      className={`inline-flex min-h-9 items-center justify-center gap-1.5 rounded-full border px-2.5 text-[10px] font-semibold transition disabled:pointer-events-none disabled:opacity-50 sm:px-3 ${
+                        active
+                          ? "border-[#BF3131] bg-[#BF3131] text-[#FEF3E2] shadow-[0_4px_12px_-6px_rgba(191,49,49,0.85)]"
+                          : "border-[#BF3131]/25 bg-[#FFFBF3] text-[#7A3E32] hover:border-[#BF3131]/60"
+                      } ${FOCUS_RING}`}
+                    >
+                      <span
+                        aria-hidden="true"
+                        className="h-2.5 w-2.5 shrink-0 rounded-full border border-[#2A0A0A]/10"
+                        style={{ backgroundImage: option.swatch }}
+                      />
+                      {option.label}
+                    </button>
+                  )
+                })}
                 </div>
               ) : null}
 

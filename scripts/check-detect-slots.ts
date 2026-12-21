@@ -14,6 +14,7 @@ import {
   sortSlots,
 } from "../src/lib/frames/edit-image";
 import { getCoverSourceRect } from "../src/lib/frames/geometry";
+import { findSlotShapes } from "../src/lib/frames/slot-shapes";
 import type { AlphaImageData } from "../src/lib/frames/types";
 
 type RGBA = { r: number; g: number; b: number; a: number };
@@ -74,6 +75,29 @@ function fillRotatedRect(
       const localX = dx * cos + dy * sin;
       const localY = -dx * sin + dy * cos;
       if (Math.abs(localX) <= halfW && Math.abs(localY) <= halfH) {
+        const i = (y * width + x) * 4;
+        data[i] = color.r;
+        data[i + 1] = color.g;
+        data[i + 2] = color.b;
+        data[i + 3] = color.a;
+      }
+    }
+  }
+}
+
+function fillCircle(
+  image: AlphaImageData,
+  cx: number,
+  cy: number,
+  radius: number,
+  color: RGBA,
+) {
+  const { data, width, height } = image;
+  for (let y = Math.max(0, cy - radius); y <= Math.min(height - 1, cy + radius); y += 1) {
+    for (let x = Math.max(0, cx - radius); x <= Math.min(width - 1, cx + radius); x += 1) {
+      const dx = x - cx;
+      const dy = y - cy;
+      if (dx * dx + dy * dy <= radius * radius) {
         const i = (y * width + x) * 4;
         data[i] = color.r;
         data[i + 1] = color.g;
@@ -340,8 +364,110 @@ function runSyntheticTests() {
     "slot pada baris yang hampir sama harus diurutkan kiri ke kanan",
   );
 
+  // Bentuk slot: kotak putih bergaris biru dan bulat putih di atas latar mint.
+  // Dekorasi hijau bercabang tidak boleh ikut dihapus.
+  const mint: RGBA = { r: 200, g: 240, b: 211, a: 255 };
+  const white: RGBA = { r: 255, g: 255, b: 255, a: 255 };
+  const blueBorder: RGBA = { r: 49, g: 96, b: 220, a: 255 };
+  const green: RGBA = { r: 60, g: 160, b: 80, a: 255 };
+  const design = makeImage(400, 500, mint);
+  fillRect(design, 36, 56, 128, 158, blueBorder);
+  fillRect(design, 40, 60, 120, 150, white);
+  fillCircle(design, 280, 140, 50, white);
+  fillRect(design, 60, 320, 80, 120, green);
+  fillRect(design, 140, 380, 120, 24, green);
+  const shapes = findSlotShapes(design);
+  assert.equal(shapes.count, 2, "harus menemukan 2 bentuk slot");
+  assert.equal(shapes.mask[100 * 400 + 100], 1, "isi kotak putih harus terpilih");
+  assert.equal(shapes.mask[140 * 400 + 280], 1, "isi bentuk bulat harus terpilih");
+  assert.equal(shapes.mask[5 * 400 + 5], 0, "latar mint tidak boleh terpilih");
+  assert.equal(shapes.mask[56 * 400 + 36], 0, "garis tepi biru tidak boleh terpilih");
+  assert.equal(shapes.mask[350 * 400 + 80], 0, "dekorasi hijau tidak boleh terpilih");
+  assert.equal(shapes.mask[380 * 400 + 200], 0, "dekorasi hijau tidak boleh terpilih");
+
+  // Slot tertimpa dekorasi: kotak putih di latar mint dengan dinosaurus
+  // menutupi sudutnya. Slot tetap terdeteksi dan piksel dinosaurus tetap.
+  const frame = makeImage(600, 800, mint);
+  fillRect(frame, 40, 60, 240, 300, blueBorder);
+  fillRect(frame, 44, 64, 232, 292, white);
+  fillRect(frame, 320, 60, 240, 300, blueBorder);
+  fillRect(frame, 324, 64, 232, 292, white);
+  fillCircle(frame, 300, 620, 85, white);
+  const dino: RGBA = { r: 88, g: 190, b: 96, a: 255 };
+  // Dinosaurus T-rex (siluet tidak beraturan) menimpa sudut kiri atas kotak
+  // pertama: badan, kepala, ekor, dua kaki, dan dua tangan.
+  fillCircle(frame, 105, 120, 38, dino);
+  fillCircle(frame, 150, 84, 24, dino);
+  fillRect(frame, 160, 78, 34, 22, dino);
+  fillCircle(frame, 150, 150, 10, dino);
+  fillCircle(frame, 176, 154, 8, dino);
+  fillRect(frame, 92, 150, 16, 48, dino);
+  fillRect(frame, 122, 150, 16, 48, dino);
+  fillCircle(frame, 82, 166, 16, dino);
+  fillCircle(frame, 66, 186, 11, dino);
+  // Dinosaurus berleher panjang menimpa tepi kanan kotak kedua.
+  fillCircle(frame, 540, 270, 34, dino);
+  fillRect(frame, 528, 175, 20, 95, dino);
+  fillCircle(frame, 538, 168, 14, dino);
+  fillRect(frame, 512, 298, 14, 40, dino);
+  fillRect(frame, 546, 298, 14, 40, dino);
+  fillCircle(frame, 500, 286, 14, dino);
+  fillCircle(frame, 484, 302, 10, dino);
+
+  const frameShapes = findSlotShapes(frame);
+  assert.equal(frameShapes.count, 3, "slot tertimpa dinosaurus harus terdeteksi");
+  assert.equal(frameShapes.mask[200 * 600 + 150], 1, "isi kotak putih harus terpilih");
+  assert.equal(frameShapes.mask[200 * 600 + 400], 1, "isi kotak kedua harus terpilih");
+  assert.equal(frameShapes.mask[620 * 600 + 300], 1, "bentuk bulat harus terpilih");
+  assert.equal(frameShapes.mask[120 * 600 + 105], 0, "dinosaurus tidak boleh terpilih");
+  assert.equal(frameShapes.mask[270 * 600 + 540], 0, "dinosaurus tidak boleh terpilih");
+  assert.equal(frameShapes.mask[700 * 600 + 100], 0, "latar mint tidak boleh terpilih");
+
+  const frameMasked = cloneAlphaImage(frame);
+  for (let i = 0; i < frameShapes.mask.length; i += 1) {
+    if (frameShapes.mask[i]) frameMasked.data[i * 4 + 3] = 0;
+  }
+  const frameSlots = detectSlots(frameMasked, { minAreaRatio: 0.002 });
+  assert.ok(frameSlots.length >= 2, "slot pada frame berdekorasi harus terdeteksi");
+  assert.ok(
+    frameSlots.some((slot) => slot.w >= 230 && slot.h >= 290),
+    "kotak putih berukuran penuh harus terdeteksi",
+  );
+
+  // Slot putih yang bersentuhan dengan awan krem dan berada dekat pita
+  // footer selebar kanvas tetap terdeteksi; pita footer tidak.
+  const pale: RGBA = { r: 229, g: 239, b: 251, a: 255 };
+  const cream: RGBA = { r: 254, g: 242, b: 226, a: 255 };
+  const sheet = makeImage(400, 500, pale);
+  fillRect(sheet, 20, 30, 160, 140, white);
+  fillRect(sheet, 220, 30, 160, 140, white);
+  fillRect(sheet, 20, 200, 160, 140, white);
+  fillRect(sheet, 220, 200, 160, 140, white);
+  fillRect(sheet, 0, 430, 400, 70, { r: 252, g: 247, b: 245, a: 255 });
+  fillCircle(sheet, 20, 40, 45, cream);
+  const sheetShapes = findSlotShapes(sheet);
+  assert.equal(sheetShapes.count, 4, "4 slot putih harus terdeteksi");
+  assert.equal(sheetShapes.mask[100 * 400 + 100], 1);
+  assert.equal(sheetShapes.mask[270 * 400 + 300], 1);
+  assert.equal(sheetShapes.mask[465 * 400 + 200], 0, "pita footer tidak boleh terpilih");
+  assert.equal(sheetShapes.mask[5 * 400 + 380], 0, "latar tidak boleh terpilih");
+
+  // Dekorasi yang menimpa slot tetap utuh, sekalipun mirip warna slot dan
+  // terpisah dari tepi slot. Hanya piksel run slot yang ditandai.
+  const interior = makeImage(200, 200, mint);
+  fillRect(interior, 40, 40, 120, 120, white);
+  fillCircle(interior, 100, 100, 30, green);
+  fillCircle(interior, 100, 100, 22, white);
+  const softHighlight: RGBA = { r: 250, g: 246, b: 238, a: 255 };
+  fillRect(interior, 60, 60, 10, 10, softHighlight);
+  const interiorShapes = findSlotShapes(interior);
+  assert.equal(interiorShapes.mask[50 * 200 + 50], 1, "isi slot ditandai");
+  assert.equal(interiorShapes.mask[62 * 200 + 62], 0, "dekorasi mirip warna slot tetap");
+  assert.equal(interiorShapes.mask[74 * 200 + 100], 0, "dekorasi hijau tetap");
+  assert.equal(interiorShapes.mask[30 * 200 + 30], 0, "latar mint tetap");
+
   console.log(
-    "[ok] uji sintetis detectSlots + getCoverSourceRect + edit gambar lulus",
+    "[ok] uji sintetis detectSlots + findSlotShapes + getCoverSourceRect + edit gambar lulus",
   );
 }
 

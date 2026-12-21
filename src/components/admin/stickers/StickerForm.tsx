@@ -83,7 +83,7 @@ export function StickerForm({
       <ImageUploadField
         name="image_path"
         label="Gambar sticker"
-        hint="Pakai PNG transparan, atau hapus latar otomatis maupun manual sebelum menyimpan."
+        hint="Latar belakang dihapus otomatis dengan AI saat gambar dipilih. Pakai PNG transparan untuk melewati langkah ini."
         bucket={STORAGE_BUCKETS.stickers}
         initialPath={sticker?.image_path ?? null}
         initialUrl={previewUrl}

@@ -32,6 +32,7 @@ export type AlphaImageData = {
 export type CatalogFrame = {
   id: number;
   name: string;
+  description: string | null;
   image_path: string | null;
   price: number;
   access_type: FrameAccessType;

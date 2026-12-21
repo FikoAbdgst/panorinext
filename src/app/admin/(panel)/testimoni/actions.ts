@@ -83,6 +83,56 @@ export async function bulkDeleteTestimoniAction(
   };
 }
 
+export async function updateTestimoniCaptionAction(
+  id: number,
+  caption: string,
+): Promise<TestimoniActionResult> {
+  await requireAdmin();
+
+  if (!Number.isInteger(id)) {
+    return { success: false, message: "Terjadi kesalahan saat menyimpan caption." };
+  }
+
+  const cleaned = caption.replace(/\s+/g, " ").trim();
+  if (cleaned.length > 240) {
+    return { success: false, message: "Caption galeri maksimal 240 karakter." };
+  }
+
+  const supabase = createAdminClient();
+  const { data: existing } = await supabase
+    .from("testimonials")
+    .select("name")
+    .eq("id", id)
+    .maybeSingle();
+
+  if (!existing) {
+    return { success: false, message: "Testimoni tidak ditemukan." };
+  }
+
+  const { error } = await supabase
+    .from("testimonials")
+    .update({ caption: cleaned || null })
+    .eq("id", id);
+  if (error) {
+    if (/caption/i.test(error.message) && /does not exist/i.test(error.message)) {
+      return {
+        success: false,
+        message:
+          "Kolom caption galeri belum ada di database. Jalankan migrasi supabase/migrations/20261221000001_admin_auto_text.sql lalu coba lagi.",
+      };
+    }
+    return { success: false, message: "Terjadi kesalahan saat menyimpan caption." };
+  }
+
+  revalidateTestimoni();
+  return {
+    success: true,
+    message: cleaned
+      ? `Caption galeri untuk ${existing.name ?? "Anonymous"} berhasil disimpan.`
+      : `Caption galeri untuk ${existing.name ?? "Anonymous"} dikosongkan.`,
+  };
+}
+
 export async function setTestimoniFeaturedAction(
   id: number,
   isFeatured: boolean,

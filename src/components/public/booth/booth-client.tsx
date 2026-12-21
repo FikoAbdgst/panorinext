@@ -30,10 +30,24 @@ import { WelcomeModal } from "@/components/public/booth/welcome-modal"
 import { PrintOrderModal } from "@/components/public/print/print-order-modal"
 import { PoseReferenceButton } from "@/components/public/pose-references/pose-reference-button"
 import {
+  STRIP_FILTERS,
   composeDecoratedStrip,
+  stripFilterCss,
+  stripFilterLabel,
   type StripFilterValue,
   type StripOverlay,
 } from "@/lib/booth/decorate"
+import {
+  ORIGINAL_BACKGROUND_ID,
+  backgroundLabel,
+  fallbackFramePalette,
+  frameThemeSwatchGradient,
+  getFrameThemePalette,
+  isBackgroundActive,
+  replacePhotoBackground,
+  uploadedBackgroundImageUrl,
+} from "@/lib/booth/backgrounds"
+import type { BoothBackground } from "@/lib/backgrounds/types"
 import {
   LIVE_CLIP_SECONDS,
   LiveClipRecorder,
@@ -76,13 +90,7 @@ type ToastState = {
 const COUNTDOWN_OPTIONS = [3, 5, 10]
 const TESTIMONI_EMOJIS = ["😊", "😍", "🤩", "😎", "🥰"]
 
-const FILTER_OPTIONS = [
-  { value: "none", label: "Asli" },
-  { value: "grayscale(100%)", label: "Mono" },
-  { value: "sepia(100%)", label: "Sepia" },
-  { value: "contrast(150%)", label: "Kontras" },
-  { value: "brightness(120%)", label: "Cerah" },
-] as const
+const FILTER_OPTIONS = STRIP_FILTERS
 
 const FOCUS_RING =
   "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BF3131] focus-visible:ring-offset-2 focus-visible:ring-offset-[#FEF3E2]"
@@ -488,6 +496,7 @@ type BoothClientProps = {
   frames: BoothFrameOption[]
   stickers: BoothSticker[]
   poseReferences: BoothPoseReference[]
+  backgrounds: BoothBackground[]
   orderId: string | null
   accessExpiresAt: string | null
 }
@@ -510,6 +519,7 @@ function BoothSession({
   frames,
   stickers,
   poseReferences,
+  backgrounds,
   orderId,
   accessExpiresAt,
 }: BoothClientProps) {
@@ -528,6 +538,22 @@ function BoothSession({
   const [photos, setPhotos] = useState<Array<string | null>>(() =>
     slots.map(() => null),
   )
+  /* Foto sumber sebelum latar AI diganti. Disimpan agar pilihan latar bisa
+   * diganti/dibatalkan tanpa memotret ulang. */
+  const [sourcePhotos, setSourcePhotos] = useState<Array<string | null>>(() =>
+    slots.map(() => null),
+  )
+  const [backgroundId, setBackgroundId] = useState(ORIGINAL_BACKGROUND_ID)
+  const [backgroundBusy, setBackgroundBusy] = useState(false)
+  const [backgroundProgress, setBackgroundProgress] = useState<{
+    done: number
+    total: number
+    percent: number
+    text: string
+  } | null>(null)
+  const [frameThemeSwatch, setFrameThemeSwatch] = useState(() =>
+    frameThemeSwatchGradient(fallbackFramePalette(initialFrame.name)),
+  )
   /* Posisi fokus foto di dalam slot: -1 (kiri/atas) sampai 1 (kanan/bawah).
    * Disimpan di state halaman karena hanya perlu hidup selama sesi booth dan
    * dipakai untuk preview, unduh per slot, GIF, serta strip final. */
@@ -539,7 +565,8 @@ function BoothSession({
     slots.map(() => null),
   )
   const [isMirrored, setIsMirrored] = useState(true)
-  const [filter, setFilter] = useState("none")
+  const [filter, setFilter] = useState<StripFilterValue>("none")
+  const filterCss = stripFilterCss(filter)
   const [countdownSetting, setCountdownSetting] = useState(3)
   const [countdownDisplay, setCountdownDisplay] = useState<string | null>(null)
   const [isFlashEnabled, setIsFlashEnabled] = useState(false)
@@ -636,6 +663,15 @@ function BoothSession({
   const hasShownTestimoniRef = useRef(false)
   const toastIdRef = useRef(0)
   const photosRef = useRef<Array<string | null>>(photos)
+  const sourcePhotosRef = useRef<Array<string | null>>(sourcePhotos)
+  const backgroundIdRef = useRef(backgroundId)
+  const backgroundVersionRef = useRef(0)
+  /* Snapshot sebelum meja edit dibuka; dipakai untuk membatalkan ganti latar
+   * bila pengguna menutup editor tanpa menekan "Keluarkan strip". */
+  const editorSnapshotRef = useRef<{
+    backgroundId: string
+    photos: Array<string | null>
+  } | null>(null)
   const panDragRef = useRef<{
     index: number
     pointerId: number
@@ -666,6 +702,37 @@ function BoothSession({
   useEffect(() => {
     photosRef.current = photos
   }, [photos])
+
+  useEffect(() => {
+    sourcePhotosRef.current = sourcePhotos
+  }, [sourcePhotos])
+
+  useEffect(() => {
+    backgroundIdRef.current = backgroundId
+  }, [backgroundId])
+
+  const frameBackground = useMemo(
+    () => ({ imageUrl: frame.imageUrl, name: frame.name }),
+    [frame.imageUrl, frame.name],
+  )
+
+  useEffect(() => {
+    let active = true
+    void getFrameThemePalette({ imageUrl: frame.imageUrl, name: frame.name })
+      .then((palette) => {
+        if (active) setFrameThemeSwatch(frameThemeSwatchGradient(palette))
+      })
+      .catch(() => {
+        if (active) {
+          setFrameThemeSwatch(
+            frameThemeSwatchGradient(fallbackFramePalette(frame.name)),
+          )
+        }
+      })
+    return () => {
+      active = false
+    }
+  }, [frame.imageUrl, frame.name])
 
   const { blocked, forceNewSession } = useSingleSession({
     enabled: !frame.isFree,
@@ -746,6 +813,195 @@ function BoothSession({
     setToast(null)
   }, [])
 
+  function updateSourcePhotoAt(index: number, value: string | null) {
+    setSourcePhotos((previous) => {
+      const next = [...previous]
+      next[index] = value
+      return next
+    })
+    const nextRef = [...sourcePhotosRef.current]
+    nextRef[index] = value
+    sourcePhotosRef.current = nextRef
+  }
+
+  /** Proses satu foto dengan latar AI yang sedang aktif (dipakai capture/upload). */
+  async function applyBackgroundToSlot(index: number, source: string) {
+    const targetBackground = backgroundIdRef.current
+    if (!isBackgroundActive(targetBackground)) return
+    const version = backgroundVersionRef.current
+    setBackgroundBusy(true)
+    setBackgroundProgress({
+      done: 0,
+      total: 1,
+      percent: 0,
+      text: "Menyiapkan pengganti latar…",
+    })
+    try {
+      const backgroundImageUrl = uploadedBackgroundImageUrl(
+        targetBackground,
+        backgrounds,
+      )
+      const replaced = await replacePhotoBackground(
+        source,
+        targetBackground,
+        frameBackground,
+        (percent, text) => {
+          if (
+            backgroundVersionRef.current === version &&
+            sourcePhotosRef.current[index] === source
+          ) {
+            setBackgroundProgress({ done: 0, total: 1, percent, text })
+          }
+        },
+        backgroundImageUrl,
+      )
+      if (
+        backgroundVersionRef.current !== version ||
+        sourcePhotosRef.current[index] !== source
+      ) {
+        return
+      }
+      setPhotos((previous) => {
+        const next = [...previous]
+        next[index] = replaced
+        return next
+      })
+    } catch {
+      if (backgroundVersionRef.current === version) {
+        showToast(
+          "Latar AI gagal diproses untuk foto ini. Foto tetap memakai latar asli.",
+          "warning",
+          4200,
+        )
+      }
+    } finally {
+      if (backgroundVersionRef.current === version) {
+        setBackgroundBusy(false)
+        setBackgroundProgress(null)
+      }
+    }
+  }
+
+  async function selectBackground(nextBackgroundId: string) {
+    if (
+      backgroundBusy ||
+      isCapturing ||
+      isComposing ||
+      isAutoCapturingRef.current
+    ) {
+      return
+    }
+    if (nextBackgroundId === backgroundIdRef.current) return
+
+    const version = backgroundVersionRef.current + 1
+    backgroundVersionRef.current = version
+    backgroundIdRef.current = nextBackgroundId
+    setBackgroundId(nextBackgroundId)
+
+    const nextLabel = backgroundLabel(nextBackgroundId, backgrounds)
+    const sources = [...sourcePhotosRef.current]
+    const indexes = sources
+      .map((source, index) => (source ? index : -1))
+      .filter((index) => index >= 0)
+
+    if (indexes.length === 0) {
+      showToast(
+        isBackgroundActive(nextBackgroundId)
+          ? `Latar ${nextLabel} dipilih. Foto berikutnya otomatis berganti latar.`
+          : "Latar asli dipilih.",
+        "info",
+        3000,
+      )
+      return
+    }
+
+    setBackgroundBusy(true)
+    let failedCount = 0
+    let nextPhotos = [...photosRef.current]
+    try {
+      if (!isBackgroundActive(nextBackgroundId)) {
+        nextPhotos = sources.map((source) => source)
+      } else {
+        const backgroundImageUrl = uploadedBackgroundImageUrl(
+          nextBackgroundId,
+          backgrounds,
+        )
+        for (let position = 0; position < indexes.length; position += 1) {
+          const index = indexes[position]
+          const source = sources[index]
+          if (!source) continue
+          if (backgroundVersionRef.current !== version) return
+          setBackgroundProgress({
+            done: position,
+            total: indexes.length,
+            percent: 0,
+            text: `Menyiapkan latar ${nextLabel} · foto ${position + 1}/${indexes.length}`,
+          })
+          try {
+            const replaced = await replacePhotoBackground(
+              source,
+              nextBackgroundId,
+              frameBackground,
+              (percent, text) => {
+                if (backgroundVersionRef.current === version) {
+                  setBackgroundProgress({
+                    done: position,
+                    total: indexes.length,
+                    percent,
+                    text,
+                  })
+                }
+              },
+              backgroundImageUrl,
+            )
+            if (backgroundVersionRef.current !== version) return
+            nextPhotos[index] = replaced
+          } catch {
+            failedCount += 1
+            nextPhotos[index] = source
+          }
+        }
+      }
+
+      if (backgroundVersionRef.current !== version) return
+      photosRef.current = nextPhotos
+      setPhotos(nextPhotos)
+
+      /* Meja edit terbuka: dasar strip harus ikut diperbarui agar pratinjau
+       * dan hasil "Keluarkan strip" memakai latar terbaru. */
+      if (isEditorOpen) {
+        setBackgroundProgress({
+          done: indexes.length,
+          total: indexes.length,
+          percent: 100,
+          text: "Menyusun ulang strip…",
+        })
+        const rebuilt = await buildStripDataUrl(1.0, nextPhotos)
+        if (backgroundVersionRef.current !== version) return
+        if (rebuilt) {
+          setBaseStripImage(rebuilt)
+        }
+      }
+
+      if (!isBackgroundActive(nextBackgroundId)) {
+        showToast("Latar asli dikembalikan.", "info", 2400)
+      } else {
+        showToast(
+          failedCount > 0
+            ? `Latar diganti, tetapi ${failedCount} foto gagal diproses AI dan memakai latar asli.`
+            : `Latar foto diganti ke ${nextLabel}.`,
+          failedCount > 0 ? "warning" : "success",
+          3600,
+        )
+      }
+    } finally {
+      if (backgroundVersionRef.current === version) {
+        setBackgroundBusy(false)
+        setBackgroundProgress(null)
+      }
+    }
+  }
+
   const applyDecorations = useCallback(
     async (base: string): Promise<string> => {
       if (overlays.length === 0 && stripFilter === "none") return base
@@ -820,6 +1076,13 @@ function BoothSession({
       liveClipRef.current?.cancel()
       setCountdownDisplay(null)
       setFrame(next)
+      backgroundVersionRef.current += 1
+      backgroundIdRef.current = ORIGINAL_BACKGROUND_ID
+      setBackgroundId(ORIGINAL_BACKGROUND_ID)
+      setBackgroundBusy(false)
+      setBackgroundProgress(null)
+      sourcePhotosRef.current = next.slots.map(() => null)
+      setSourcePhotos(next.slots.map(() => null))
       setPhotos(next.slots.map(() => null))
       setPhotoPans(next.slots.map(() => ({ x: 0, y: 0 })))
       setPhotoClips(next.slots.map(() => null))
@@ -909,9 +1172,9 @@ function BoothSession({
   }, [])
 
   useEffect(() => {
-    liveStyleRef.current = { filter, mirrored: isMirrored }
-    liveClipRef.current?.setStyle(filter, isMirrored)
-  }, [filter, isMirrored])
+    liveStyleRef.current = { filter: filterCss, mirrored: isMirrored }
+    liveClipRef.current?.setStyle(filterCss, isMirrored)
+  }, [filterCss, isMirrored])
 
   /** Mulai merekam klip untuk slot yang sedang dihitung mundur. */
   const startSlotClip = useCallback(() => {
@@ -1111,12 +1374,58 @@ function BoothSession({
       ctx.restore()
 
       const dataUrl = canvas.toDataURL("image/png", 1.0)
+      updateSourcePhotoAt(target, dataUrl)
       setPhotos((previous) => {
         const next = [...previous]
         next[target] = dataUrl
         return next
       })
       setPhotoPanAt(target, 0, 0)
+
+      const targetBackground = backgroundIdRef.current
+      if (isBackgroundActive(targetBackground)) {
+        const version = backgroundVersionRef.current
+        setBackgroundBusy(true)
+        setBackgroundProgress({
+          done: 0,
+          total: 1,
+          percent: 0,
+          text: "Menyiapkan pengganti latar…",
+        })
+        try {
+          const replaced = await replacePhotoBackground(
+            dataUrl,
+            targetBackground,
+            frameBackground,
+            (percent, text) => {
+              if (backgroundVersionRef.current === version) {
+                setBackgroundProgress({ done: 0, total: 1, percent, text })
+              }
+            },
+            uploadedBackgroundImageUrl(targetBackground, backgrounds),
+          )
+          if (backgroundVersionRef.current === version) {
+            setPhotos((previous) => {
+              const next = [...previous]
+              next[target] = replaced
+              return next
+            })
+          }
+        } catch {
+          if (backgroundVersionRef.current === version) {
+            showToast(
+              "Latar AI gagal diproses. Foto tetap memakai latar asli.",
+              "warning",
+              4200,
+            )
+          }
+        } finally {
+          if (backgroundVersionRef.current === version) {
+            setBackgroundBusy(false)
+            setBackgroundProgress(null)
+          }
+        }
+      }
 
       const clip = await clipPromise
       if (clip) {
@@ -1130,7 +1439,14 @@ function BoothSession({
       setIsCapturing(false)
       setCountdownDisplay(null)
     },
-    [flashEnabled, isMirrored, slots],
+    [
+      backgrounds,
+      flashEnabled,
+      frameBackground,
+      isMirrored,
+      showToast,
+      slots,
+    ],
   )
 
   const captureWithFlash = useCallback(
@@ -1157,7 +1473,7 @@ function BoothSession({
 
   const startCountdown = useCallback(
     (target: number) => {
-      if (isCapturing) return
+      if (isCapturing || backgroundBusy) return
       setIsCapturing(true)
 
       /* Flash menambah ±1 detik sebelum jepretan, jadi rekaman dimulai sedetik
@@ -1191,6 +1507,7 @@ function BoothSession({
       }, 1000)
     },
     [
+      backgroundBusy,
       captureWithFlash,
       countdownSetting,
       flashEnabled,
@@ -1200,7 +1517,7 @@ function BoothSession({
   )
 
   function handleCaptureClick() {
-    if (isCapturing || allPhotosTaken || isAutoCapturingRef.current) return
+    if (isCapturing || backgroundBusy || allPhotosTaken || isAutoCapturingRef.current) return
     if (isAutoCaptureEnabled) {
       void runAutoCapture()
       return
@@ -1262,6 +1579,7 @@ function BoothSession({
 
   const handsFreePaused =
     isCapturing ||
+    backgroundBusy ||
     allPhotosTaken ||
     isAutoCapturingRef.current ||
     isWelcomeOpen ||
@@ -1368,6 +1686,18 @@ function BoothSession({
       next[to] = moved
       return next
     })
+    setSourcePhotos((previous) => {
+      const next = [...previous]
+      const moved = next[from] ?? null
+      next[from] = next[to] ?? null
+      next[to] = moved
+      return next
+    })
+    const nextSourceRef = [...sourcePhotosRef.current]
+    const movedSource = nextSourceRef[from] ?? null
+    nextSourceRef[from] = nextSourceRef[to] ?? null
+    nextSourceRef[to] = movedSource
+    sourcePhotosRef.current = nextSourceRef
     setPhotoPans((previous) => {
       const next = [...previous]
       const moved = next[from]
@@ -1414,6 +1744,7 @@ function BoothSession({
       next[index] = null
       return next
     })
+    updateSourcePhotoAt(index, null)
     setPhotoClips((previous) => {
       const next = [...previous]
       next[index] = null
@@ -1423,12 +1754,14 @@ function BoothSession({
   }
 
   function setPhotoAt(index: number, dataUrl: string) {
+    updateSourcePhotoAt(index, dataUrl)
     setPhotos((previous) => {
       const next = [...previous]
       next[index] = dataUrl
       return next
     })
     setPhotoPanAt(index, 0, 0)
+    void applyBackgroundToSlot(index, dataUrl)
   }
 
   /** Kembali ke daftar frame; foto yang sudah diambil dibuang bila disetujui. */
@@ -1454,6 +1787,13 @@ function BoothSession({
     liveClipRef.current?.cancel()
     setIsCapturing(false)
     setCountdownDisplay(null)
+    backgroundVersionRef.current += 1
+    backgroundIdRef.current = ORIGINAL_BACKGROUND_ID
+    setBackgroundId(ORIGINAL_BACKGROUND_ID)
+    setBackgroundBusy(false)
+    setBackgroundProgress(null)
+    sourcePhotosRef.current = slots.map(() => null)
+    setSourcePhotos(slots.map(() => null))
     setPhotos(slots.map(() => null))
     setPhotoClips(slots.map(() => null))
     setPhotoPans(slots.map(() => ({ x: 0, y: 0 })))
@@ -1512,7 +1852,7 @@ function BoothSession({
   }
 
   function openRecrop(index: number) {
-    const photo = photos[index]
+    const photo = sourcePhotos[index] ?? photos[index]
     const slot = slots[index]
     if (!photo || !slot) return
     setCrop({
@@ -1624,8 +1964,12 @@ function BoothSession({
   /* --- Komposit strip ---------------------------------------------------- */
 
   const buildStripDataUrl = useCallback(
-    async (quality: number): Promise<string | null> => {
-      if (photos.every((photo) => !photo)) return null
+    async (
+      quality: number,
+      photoOverride?: Array<string | null>,
+    ): Promise<string | null> => {
+      const currentPhotos = photoOverride ?? photos
+      if (currentPhotos.every((photo) => !photo)) return null
 
       let overlay: CanvasImageSource
       if (frame.imageUrl) {
@@ -1638,7 +1982,7 @@ function BoothSession({
       }
 
       const photoImages = await Promise.all(
-        photos.map((photo) =>
+        currentPhotos.map((photo) =>
           photo ? loadImage(photo) : Promise.resolve(null),
         ),
       )
@@ -1687,6 +2031,13 @@ function BoothSession({
     [frame.height, frame.imageUrl, frame.width, photoPans, photos, slots],
   )
 
+  function captureEditorSnapshot() {
+    editorSnapshotRef.current = {
+      backgroundId: backgroundIdRef.current,
+      photos: [...photosRef.current],
+    }
+  }
+
   /* --- Finalisasi strip -------------------------------------------------- */
 
   /**
@@ -1695,7 +2046,7 @@ function BoothSession({
    * edit setelah strip tercetak.
    */
   async function openStripEditor() {
-    if (isComposing) return
+    if (isComposing || backgroundBusy) return
     setIsComposing(true)
     setDevelopMode("preparing")
     const startedAt = Date.now()
@@ -1705,6 +2056,7 @@ function BoothSession({
         showToast("Belum ada foto untuk disiapkan.", "error")
         return
       }
+      captureEditorSnapshot()
       setBaseStripImage(base)
       /* Beri jeda singkat agar layar penyiapan terbaca sebelum lembar edit
        * masuk; komposit resolusi penuh bisa selesai hampir instan. */
@@ -1862,14 +2214,26 @@ function BoothSession({
     overlays: StripOverlay[]
     filter: StripFilterValue
   }) {
+    editorSnapshotRef.current = null
     setOverlays(result.overlays)
     setStripFilter(result.filter)
     setIsEditingFromResult(false)
     void printStrip(result.image)
   }
 
-  /** Batal mengedit: kembali ke hasil bila editor dibuka dari sana. */
+  /** Batal mengedit: kembalikan latar & foto ke kondisi sebelum editor dibuka. */
   function handleEditorClose() {
+    const snapshot = editorSnapshotRef.current
+    editorSnapshotRef.current = null
+    if (snapshot) {
+      backgroundVersionRef.current += 1
+      backgroundIdRef.current = snapshot.backgroundId
+      setBackgroundId(snapshot.backgroundId)
+      photosRef.current = snapshot.photos
+      setPhotos(snapshot.photos)
+      setBackgroundBusy(false)
+      setBackgroundProgress(null)
+    }
     setIsEditorOpen(false)
     if (isEditingFromResult) {
       setIsEditingFromResult(false)
@@ -1879,6 +2243,7 @@ function BoothSession({
 
   /** Edit dari layar hasil berarti mencetak ulang strip yang baru. */
   function handleEditAgain() {
+    captureEditorSnapshot()
     setIsPreviewOpen(false)
     setIsEditingFromResult(true)
     setIsEditorOpen(true)
@@ -2249,15 +2614,16 @@ function BoothSession({
 
   /* --- Render ------------------------------------------------------------ */
 
-  const activeFilterLabel =
-    FILTER_OPTIONS.find((option) => option.value === filter)?.label ?? "Asli"
+  const activeFilterLabel = stripFilterLabel(filter)
   const activeToolSummary = isHandsFreeEnabled
     ? "Hands Free"
     : isAutoCaptureEnabled
       ? "Auto Take"
       : flashEnabled
         ? "Flash"
-        : `Timer ${countdownSetting}s`
+        : isBackgroundActive(backgroundId)
+          ? `Latar ${backgroundLabel(backgroundId, backgrounds)}`
+          : `Timer ${countdownSetting}s`
 
   const handsFreePercent = Math.round(handsFree.progress * 100)
   const handsFreeLabel =
@@ -2377,7 +2743,7 @@ function BoothSession({
                   className="h-full w-full object-cover"
                   style={{
                     transform: isMirrored ? "scaleX(-1)" : "none",
-                    filter,
+                    filter: filterCss,
                   }}
                 />
 
@@ -2443,6 +2809,34 @@ function BoothSession({
                         </span>
                       </span>
                     ) : null}
+                  </div>
+                ) : null}
+
+                {backgroundBusy && backgroundProgress ? (
+                  <div
+                    role="status"
+                    aria-live="polite"
+                    className="pointer-events-none absolute bottom-3 left-3 z-20 max-w-[calc(100%-1.5rem)] rounded-[2px] border border-[#FEF3E2]/20 bg-[#1B0D0B]/85 px-2.5 py-1.5 text-[10px] font-semibold leading-snug text-[#FEF3E2] shadow-[0_8px_20px_-12px_rgba(0,0,0,0.8)] backdrop-blur-sm"
+                  >
+                    <span className="flex items-center gap-2">
+                      <svg
+                        viewBox="0 0 24 24"
+                        className="h-3.5 w-3.5 shrink-0 animate-spin text-[#F16767] motion-reduce:animate-none"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="2.4"
+                        strokeLinecap="round"
+                        aria-hidden="true"
+                      >
+                        <path d="M21 12a9 9 0 1 1-6.2-8.56" />
+                      </svg>
+                      <span className="truncate">
+                        {backgroundProgress.text}
+                      </span>
+                      <span className="shrink-0 tabular-nums text-[#FEF3E2]/75">
+                        {backgroundProgress.percent}%
+                      </span>
+                    </span>
                   </div>
                 ) : null}
 
@@ -2541,7 +2935,9 @@ function BoothSession({
                       ? "bg-[#BF3131] text-[#FEF3E2]"
                       : flashEnabled ||
                           isAutoCaptureEnabled ||
-                          isHandsFreeEnabled
+                          isHandsFreeEnabled ||
+                          isBackgroundActive(backgroundId) ||
+                          backgroundBusy
                         ? "bg-[#BF3131]/[0.08] text-[#BF3131] hover:bg-[#BF3131]/[0.14]"
                         : "bg-[#FEF3E2]/50 text-[#7A3E32] hover:bg-[#FEF3E2]"
                   } ${FOCUS_RING}`}
@@ -2581,23 +2977,31 @@ function BoothSession({
                   id="boothFilterPanel"
                   role="group"
                   aria-label="Filter kamera"
-                  className="mt-1.5 flex min-w-0 gap-1 overflow-x-auto border-t border-dashed border-[#BF3131]/20 pt-1.5 [scrollbar-width:none] sm:flex-wrap sm:overflow-visible"
+                  className="mt-1.5 flex min-w-0 gap-1.5 overflow-x-auto border-t border-dashed border-[#BF3131]/20 pt-1.5 [scrollbar-width:none] sm:flex-wrap sm:overflow-visible"
                 >
-                  {FILTER_OPTIONS.map((option) => (
-                    <button
-                      key={option.value}
-                      type="button"
-                      aria-pressed={filter === option.value}
-                      onClick={() => setFilter(option.value)}
-                      className={`min-h-9 shrink-0 rounded-[2px] border px-2.5 text-[11px] font-semibold transition ${
-                        filter === option.value
-                          ? "border-[#BF3131] bg-[#BF3131] text-[#FEF3E2]"
-                          : "border-[#BF3131]/20 bg-[#FFFBF3] text-[#7A3E32] hover:border-[#BF3131]/45 hover:bg-[#FEF3E2]"
-                      } ${FOCUS_RING}`}
-                    >
-                      {option.label}
-                    </button>
-                  ))}
+                  {FILTER_OPTIONS.map((option) => {
+                    const active = filter === option.value
+                    return (
+                      <button
+                        key={option.value}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => setFilter(option.value)}
+                        className={`inline-flex min-h-8 shrink-0 items-center gap-1.5 rounded-full border px-2.5 text-[10px] font-semibold transition ${
+                          active
+                            ? "border-[#BF3131] bg-[#BF3131] text-[#FEF3E2] shadow-[0_4px_12px_-6px_rgba(191,49,49,0.85)]"
+                            : "border-[#BF3131]/20 bg-[#FFFBF3] text-[#7A3E32] hover:border-[#BF3131]/45 hover:bg-[#FEF3E2]"
+                        } ${FOCUS_RING}`}
+                      >
+                        <span
+                          aria-hidden="true"
+                          className="h-2.5 w-2.5 shrink-0 rounded-full border border-[#2A0A0A]/10"
+                          style={{ backgroundImage: option.swatch }}
+                        />
+                        {option.label}
+                      </button>
+                    )
+                  })}
                 </div>
               ) : null}
 
@@ -2710,7 +3114,7 @@ function BoothSession({
                   <button
                     type="button"
                     id="captureButton"
-                    disabled={isCapturing}
+                    disabled={isCapturing || backgroundBusy}
                     onClick={() => {
                       if (allPhotosTaken) {
                         void openStripEditor()
@@ -2723,19 +3127,24 @@ function BoothSession({
                     <Icon
                       name={allPhotosTaken ? "check" : "camera"}
                       className={
-                        isCapturing ? "h-5 w-5 animate-pulse" : "h-5 w-5"
+                        isCapturing || backgroundBusy
+                          ? "h-5 w-5 animate-pulse"
+                          : "h-5 w-5"
                       }
                     />
-                    {isCapturing
-                      ? "Memotret…"
-                      : allPhotosTaken
-                        ? "Rapikan strip"
-                        : "Ambil foto"}
+                    {backgroundBusy
+                      ? "Memproses latar…"
+                      : isCapturing
+                        ? "Memotret…"
+                        : allPhotosTaken
+                          ? "Rapikan strip"
+                          : "Ambil foto"}
                   </button>
 
                   <button
                     type="button"
                     id="uploadButton"
+                    disabled={backgroundBusy}
                     onClick={handleUploadClick}
                     className={`${BTN_SECONDARY} w-full sm:w-auto`}
                   >
@@ -4357,6 +4766,21 @@ function BoothSession({
           frameWidth={frame.width}
           frameHeight={frame.height}
           frameOverlayImage={frame.imageUrl ?? null}
+          backgrounds={backgrounds}
+          activeBackgroundId={backgroundId}
+          onSelectBackground={(id) => {
+            void selectBackground(id)
+          }}
+          backgroundBusy={backgroundBusy}
+          backgroundProgress={
+            backgroundProgress
+              ? {
+                  percent: backgroundProgress.percent,
+                  text: backgroundProgress.text,
+                }
+              : null
+          }
+          frameThemeSwatch={frameThemeSwatch}
         />
       ) : null}
 

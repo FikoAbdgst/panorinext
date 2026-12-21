@@ -26,6 +26,7 @@ import {
   type FlipbookCutout,
 } from "@/lib/flipbook/types";
 import type { FrameSlot } from "@/lib/frames/types";
+import { prepareOverlayImage } from "@/lib/images/remove-background-ai";
 import { createClient } from "@/lib/supabase/client";
 
 import { FlipbookCutoutEditor } from "./FlipbookCutoutEditor";
@@ -61,6 +62,7 @@ export function FlipbookAssetCard({
   const [isEditorOpen, setIsEditorOpen] = useState(false);
   const [isCutoutEditorOpen, setIsCutoutEditorOpen] = useState(false);
   const [isBusy, setIsBusy] = useState(false);
+  const [processProgress, setProcessProgress] = useState<{ percent: number; message: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const previewWidth = asset?.width ?? FLIPBOOK_FRAME_WIDTH;
   const previewHeight = asset?.height ?? FLIPBOOK_FRAME_HEIGHT;
@@ -138,8 +140,25 @@ export function FlipbookAssetCard({
     }
 
     setIsBusy(true);
+    let nextBlob: Blob = file;
     try {
-      const objectUrl = URL.createObjectURL(file);
+      setProcessProgress({ percent: 0, message: "Menyiapkan…" });
+      const result = await prepareOverlayImage(file, (percent, message) => {
+        setProcessProgress({ percent, message });
+      });
+      nextBlob = result.blob;
+    } catch (processError) {
+      setError(
+        `Deteksi bentuk slot gagal: ${
+          processError instanceof Error ? processError.message : "kesalahan tidak dikenal"
+        }. PNG asli tetap dibuka untuk dirapikan manual.`,
+      );
+    } finally {
+      setProcessProgress(null);
+    }
+
+    try {
+      const objectUrl = URL.createObjectURL(nextBlob);
       const image = await new Promise<HTMLImageElement>((resolve, reject) => {
         const element = new Image();
         element.onload = () => resolve(element);
@@ -151,8 +170,8 @@ export function FlipbookAssetCard({
         throw new Error("Ukuran PNG tidak valid.");
       }
 
-      /* Ganti pratinjau sementara. Editor langsung dibuka supaya admin bisa
-       * menghapus background putih/opaque sebelum file disimpan. */
+      /* Bentuk slot sudah dibuat transparan otomatis. Editor dibuka agar admin
+       * bisa merapikan atau menambah area slot sebelum file disimpan. */
       if (previewObjectUrlRef.current) {
         URL.revokeObjectURL(previewObjectUrlRef.current);
       }
@@ -314,8 +333,12 @@ export function FlipbookAssetCard({
           </div>
         ) : null}
         {isBusy ? (
-          <span className="absolute inset-0 flex items-center justify-center bg-white/75 text-xs font-semibold text-neutral-700">
-            Memproses...
+          <span className="absolute inset-0 flex flex-col items-center justify-center gap-1 bg-white/80 px-3 text-center text-xs font-semibold text-neutral-700">
+            <span>
+              {processProgress
+                ? `${processProgress.message} ${processProgress.percent}%`
+                : "Memproses..."}
+            </span>
           </span>
         ) : null}
       </div>
@@ -365,9 +388,11 @@ export function FlipbookAssetCard({
         </div>
 
         <p className="text-[11px] leading-relaxed text-neutral-500">
-          Pilih PNG → editor terbuka. Klik <strong>Magic Wand</strong> pada area
-          putih di dalam frame, lalu <strong>Terapkan ke Flipbook</strong>. Area
-          yang dihapus menjadi transparan dan dipakai sebagai slot foto.
+          Pilih PNG → bentuk slot (kotak, bulat, atau bentuk lain yang mayoritas
+          satu warna) dibuat transparan otomatis, lalu editor terbuka. Rapikan
+          dengan <strong>Magic Wand</strong> bila perlu, lalu klik{" "}
+          <strong>Terapkan ke Flipbook</strong>. Area transparan dipakai sebagai
+          slot foto.
         </p>
         <p className="text-[11px] leading-relaxed text-neutral-500">
           Ukuran standar: <strong>{FLIPBOOK_FRAME_SIZE_LABEL}</strong>, sama

@@ -740,11 +740,11 @@ export function FrameImageEditor({
                 className="min-h-11 w-full rounded-lg bg-[#BF3131] px-3 py-2 text-sm font-semibold text-white transition hover:bg-[#a52929] disabled:opacity-60"
               >
                 {isAutoRemoving
-                  ? "Menghapus background..."
-                  : "Hapus background otomatis"}
+                  ? "Menghapus background dengan AI…"
+                  : "Hapus background dengan AI"}
               </button>
               <p className="text-xs leading-relaxed text-neutral-600">
-                Hapus warna yang menyentuh tepi gambar secara otomatis. Gunakan
+                Hapus latar belakang gambar secara otomatis dengan AI. Gunakan
                 Undo jika hasilnya perlu dibatalkan.
               </p>
             </div>

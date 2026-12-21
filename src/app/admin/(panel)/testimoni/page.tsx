@@ -144,6 +144,7 @@ async function TestimoniContent({
     emoji: item.emoji,
     name: item.name,
     message: item.message,
+    caption: item.caption,
     created_at: item.created_at,
     frame_name: item.frame?.name ?? null,
     photo_url: item.photo_url,

@@ -7,6 +7,7 @@ import {
   approveTransactionAction,
   rejectTransactionAction,
 } from "@/app/admin/(panel)/transactions/actions";
+import { WhatsAppReplyComposer } from "@/components/admin/WhatsAppReplyComposer";
 import { formatPremiumCode } from "@/lib/premium/types";
 import {
   buildPremiumAccessMessage,
@@ -73,6 +74,15 @@ export function PremiumAccessHandoff({
             Kirim via WhatsApp
           </a>
         ) : null}
+        <WhatsAppReplyComposer
+          customerName={customerName}
+          whatsappNumber={whatsappNumber}
+          itemName={packName}
+          code={code}
+          defaultPurpose="transaction_approved"
+          triggerLabel="✨ Auto balas"
+          triggerClassName="rounded-md border border-green-600 px-3 py-1 text-xs font-medium text-green-700 hover:bg-green-50"
+        />
       </div>
       <pre className="whitespace-pre-wrap rounded-md bg-white p-3 text-xs text-neutral-600">
         {message}

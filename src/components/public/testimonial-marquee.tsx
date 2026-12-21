@@ -183,7 +183,7 @@ function TestimonialCard({
             </div>
 
             <p className="mt-1.5 line-clamp-2 min-h-[32px] text-[11px] leading-snug text-[#4A2A22] sm:min-h-[36px] sm:text-xs">
-              {testimonial.message}
+              {testimonial.caption?.trim() || testimonial.message}
             </p>
 
             <TestimonialFrameTag testimonial={testimonial} />
@@ -202,7 +202,7 @@ function TestimonialCard({
             </div>
 
             <p className="relative mt-2 line-clamp-3 min-h-[52px] text-[11px] leading-relaxed text-[#3A1B14] sm:min-h-[64px] sm:text-[13px]">
-              {testimonial.message}
+              {testimonial.caption?.trim() || testimonial.message}
             </p>
 
             <div className="relative mt-3">
@@ -521,7 +521,19 @@ export function TestimonialMarquee({ items }: { items: TestimonialItem[] }) {
                   </div>
                 ) : null}
 
-                <p className="mt-5 text-[15px] leading-relaxed text-[#4A2A22] sm:mt-6 sm:text-base">
+                {current.caption?.trim() ? (
+                  <p className="mt-5 border-l-2 border-[#BF3131] pl-3 text-[15px] font-semibold leading-relaxed text-[#2A0A0A] sm:mt-6 sm:text-base">
+                    {current.caption}
+                  </p>
+                ) : null}
+
+                <p
+                  className={`${
+                    current.caption?.trim()
+                      ? "mt-2 text-xs sm:text-sm"
+                      : "mt-5 text-[15px] sm:mt-6 sm:text-base"
+                  } leading-relaxed text-[#4A2A22]`}
+                >
                   {current.message ?? ""}
                 </p>
 

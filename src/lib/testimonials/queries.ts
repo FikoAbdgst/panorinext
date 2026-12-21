@@ -28,6 +28,7 @@ type TestimonialRow = {
   emoji: string | null;
   name: string | null;
   message: string | null;
+  caption?: string | null;
   created_at: string;
   frame_id: number | null;
   photo_path: string | null;
@@ -79,6 +80,7 @@ async function attachFrames(rows: TestimonialRow[]): Promise<TestimonialItem[]> 
     emoji: row.emoji,
     name: row.name,
     message: row.message,
+    caption: row.caption ?? null,
     created_at: row.created_at,
     photo_url: row.photo_path ? photoUrlMap.get(row.photo_path) ?? null : null,
     photo_consent: row.photo_consent,
