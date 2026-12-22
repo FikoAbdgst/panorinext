@@ -36,6 +36,7 @@ export function ImageUploadField({
   initialUrl = null,
   requestUpload,
   removeBackground = false,
+  onFileChange,
 }: {
   name: string;
   label: string;
@@ -46,6 +47,8 @@ export function ImageUploadField({
   requestUpload: () => Promise<UploadTarget>;
   /** Buka editor transparansi gambar (khusus sticker). */
   removeBackground?: boolean;
+  /** Beri tahu parent file yang dipilih/dihapus untuk konteks isi otomatis AI. */
+  onFileChange?: (file: File | null) => void;
 }) {
   const [path, setPath] = useState(initialPath ?? "");
   const [previewUrl, setPreviewUrl] = useState<string | null>(initialUrl);
@@ -127,6 +130,8 @@ export function ImageUploadField({
       setError("Ukuran gambar maksimal 5 MB.");
       return;
     }
+
+    onFileChange?.(file);
 
     if (removeBackground) {
       let aiBlob: Blob | null = null;
@@ -235,6 +240,7 @@ export function ImageUploadField({
                 setPath("");
                 setError(null);
                 setInfo(null);
+                onFileChange?.(null);
               }}
               className="self-start text-[11px] font-semibold text-red-700 hover:underline"
             >

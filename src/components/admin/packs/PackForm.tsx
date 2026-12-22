@@ -4,8 +4,10 @@ import Link from "next/link";
 import { useActionState, useEffect, useMemo, useRef, useState } from "react";
 
 import type { PackFormState } from "@/app/admin/(panel)/packs/actions";
+import { AiFillButton } from "@/components/admin/AiFillButton";
 import type { Pack } from "@/lib/premium/types";
 import { getFramePublicUrl } from "@/lib/frames/url";
+import { slugify } from "@/lib/utils/slug";
 
 export type PackFrameOption = {
   id: number;
@@ -80,6 +82,18 @@ export function PackForm({
     );
   }
 
+  const getPackAiContext = () => ({
+    name,
+    slug,
+    description,
+    frameNames: selectedIds
+      .map((id) => premiumFrames.find((frame) => frame.id === id)?.name)
+      .filter((value): value is string => Boolean(value)),
+    selectedCount: selectedIds.length,
+    price: Number(price),
+    durationDays: Number(durationDays),
+  });
+
   return (
     <form action={formAction} className="space-y-6">
       {state.status === "error" && state.message ? (
@@ -100,27 +114,51 @@ export function PackForm({
       </div>
 
       <div className="grid gap-4 sm:grid-cols-2">
-        <label className="flex flex-col gap-1 text-sm">
-          <span className="font-medium text-neutral-700">Nama Paket</span>
+        <div className="flex flex-col gap-1 text-sm">
+          <div className="flex flex-wrap items-end justify-between gap-2">
+            <label
+              htmlFor="pack-name"
+              className="font-medium text-neutral-700"
+            >
+              Nama Paket
+            </label>
+            <AiFillButton
+              resource="pack"
+              fields={["name", "slug", "description"]}
+              context={getPackAiContext}
+              label="Isi nama & deskripsi"
+              onFill={(values) => {
+                if (values.name) {
+                  setName(values.name.slice(0, 120));
+                  if (!slugTouched && mode === "create") {
+                    setSlug(
+                      values.slug
+                        ? values.slug.slice(0, 80)
+                        : slugify(values.name),
+                    );
+                  }
+                }
+                if (values.description !== undefined) {
+                  setDescription(values.description.slice(0, 500));
+                }
+              }}
+            />
+          </div>
           <input
+            id="pack-name"
             name="name"
             value={name}
             onChange={(event) => {
               const value = event.target.value;
               setName(value);
               if (!slugTouched && mode === "create") {
-                setSlug(
-                  value
-                    .toLowerCase()
-                    .replace(/[^a-z0-9]+/g, "-")
-                    .replace(/^-+|-+$/g, ""),
-                );
+                setSlug(slugify(value));
               }
             }}
             required
             className="rounded-lg border border-neutral-300 px-3 py-2"
           />
-        </label>
+        </div>
 
         <label className="flex flex-col gap-1 text-sm">
           <span className="font-medium text-neutral-700">Slug</span>
@@ -184,17 +222,34 @@ export function PackForm({
         </label>
       </div>
 
-      <label className="flex flex-col gap-1 text-sm">
-        <span className="font-medium text-neutral-700">Deskripsi</span>
+      <div className="flex flex-col gap-1 text-sm">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <label htmlFor="pack-description" className="font-medium text-neutral-700">
+            Deskripsi
+          </label>
+          <AiFillButton
+            resource="pack"
+            fields={["description"]}
+            context={getPackAiContext}
+            label="Buat deskripsi"
+            onFill={(values) => {
+              if (values.description !== undefined) {
+                setDescription(values.description.slice(0, 500));
+              }
+            }}
+          />
+        </div>
         <textarea
+          id="pack-description"
           name="description"
           value={description}
           onChange={(event) => setDescription(event.target.value)}
+          maxLength={500}
           rows={3}
           className="rounded-lg border border-neutral-300 px-3 py-2"
           placeholder="Ceritakan isi dan suasana paket ini."
         />
-      </label>
+      </div>
 
       <div className="rounded-xl border border-neutral-200 p-4">
         <div className="flex flex-wrap items-end justify-between gap-3">

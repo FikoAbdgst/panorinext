@@ -66,12 +66,15 @@ Migrasi database ada di `supabase/migrations/` dan dijalankan lewat Supabase CLI
 | `GMAIL_USER`                    | Untuk fitur email | Akun Gmail pengirim hasil foto.                                                                    |
 | `GMAIL_APP_PASSWORD`            | Untuk fitur email | App password Gmail.                                                                                |
 | `EMAIL_FROM`                    | Opsional          | Nama/alamat pengirim email.                                                                        |
+| `GEMINI_API_KEY`                | Opsional          | Isi otomatis form admin dengan AI Gemini (termasuk analisis gambar). Tanpa ini memakai mode lokal. |
+| `OPENAI_API_KEY`                | Opsional          | Alternatif provider AI untuk isi otomatis form admin (OpenAI-compatible).                           |
 | `NEXT_PUBLIC_PREMIUM_ENABLED`   | Usulan baru       | Saklar halaman premium publik. Belum dipakai di kode saat ini.                                     |
 
 Catatan:
 
 - Variabel `NEXT_PUBLIC_*` ditanam saat **build**, jadi mengubahnya di hosting biasanya perlu redeploy.
 - `SUPABASE_SERVICE_ROLE_KEY` hanya boleh dipakai di server (`src/lib/supabase/admin.ts`).
+- Tombol **Isi dengan AI** di form CRUD admin memakai `GEMINI_API_KEY`/`OPENAI_API_KEY` bila diisi. Tanpa API key, fitur tetap berjalan memakai generator lokal (tanpa jaringan).
 
 ---
 

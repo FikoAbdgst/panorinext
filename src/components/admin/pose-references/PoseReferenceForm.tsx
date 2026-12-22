@@ -6,6 +6,7 @@ import {
   createPoseReferenceImageUploadUrlAction,
   type PoseReferenceFormState,
 } from "@/app/admin/(panel)/pose-references/actions";
+import { AiFillButton } from "@/components/admin/AiFillButton";
 import { ImageUploadField } from "@/components/admin/ImageUploadField";
 import { STORAGE_BUCKETS } from "@/lib/constants";
 import type { PoseReferenceRow } from "@/lib/pose-references/types";
@@ -54,6 +55,7 @@ export function PoseReferenceForm({
   const [title, setTitle] = useState(reference?.title ?? "");
   const [category, setCategory] = useState(reference?.category ?? "");
   const [isActive, setIsActive] = useState(reference?.is_active ?? true);
+  const [imageFile, setImageFile] = useState<File | null>(null);
 
   const previewUrl = reference?.image_path
     ? getPoseReferencePublicUrl(reference.image_path)
@@ -66,19 +68,46 @@ export function PoseReferenceForm({
       ) : null}
 
       <div>
-        <label className="flex flex-col gap-1 text-sm">
-          <span className="font-medium text-neutral-700">Judul referensi</span>
-          <input
-            type="text"
-            name="title"
-            required
-            maxLength={80}
-            value={title}
-            onChange={(event) => setTitle(event.target.value)}
-            placeholder="Contoh: Tunjuk kamera"
-            className={INPUT_CLASS}
+        <div className="flex flex-wrap items-end justify-between gap-2">
+          <label
+            htmlFor="pose-reference-title"
+            className="font-medium text-neutral-700"
+          >
+            Judul referensi
+          </label>
+          <AiFillButton
+            resource="pose-reference"
+            fields={["title", "category"]}
+            context={() => ({
+              title,
+              category,
+              imageName: imageFile?.name ?? "",
+            })}
+            image={imageFile}
+            imageName={imageFile?.name}
+            imagePath={
+              imageFile ? null : (reference?.image_path ?? null)
+            }
+            label="Isi judul & kategori"
+            onFill={(values) => {
+              if (values.title) setTitle(values.title.slice(0, 80));
+              if (values.category !== undefined) {
+                setCategory(values.category.slice(0, 40));
+              }
+            }}
           />
-        </label>
+        </div>
+        <input
+          id="pose-reference-title"
+          type="text"
+          name="title"
+          required
+          maxLength={80}
+          value={title}
+          onChange={(event) => setTitle(event.target.value)}
+          placeholder="Contoh: Tunjuk kamera"
+          className={`mt-1 ${INPUT_CLASS}`}
+        />
       </div>
 
       <div>
@@ -107,6 +136,7 @@ export function PoseReferenceForm({
         initialPath={reference?.image_path ?? null}
         initialUrl={previewUrl}
         requestUpload={createPoseReferenceImageUploadUrlAction}
+        onFileChange={setImageFile}
       />
 
       <label className="flex items-center gap-2.5 rounded-lg border border-neutral-200 bg-neutral-50 px-3 py-2.5 text-sm">

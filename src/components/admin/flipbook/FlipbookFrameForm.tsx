@@ -3,6 +3,7 @@
 import { useActionState, useEffect, useRef, useState } from "react";
 
 import type { FlipbookFrameFormState } from "@/app/admin/(panel)/flipbook/actions";
+import { AiFillButton } from "@/components/admin/AiFillButton";
 
 export type FlipbookFrameFormFrame = {
   id: number;
@@ -68,9 +69,37 @@ export function FlipbookFrameForm({
       ) : null}
 
       <div className="grid gap-4 sm:grid-cols-2">
-        <label className="flex flex-col gap-1 text-sm">
-          <span className="font-medium text-neutral-700">Nama tipe frame</span>
+        <div className="flex flex-col gap-1 text-sm">
+          <div className="flex flex-wrap items-end justify-between gap-2">
+            <label
+              htmlFor="flipbook-frame-name"
+              className="font-medium text-neutral-700"
+            >
+              Nama tipe frame
+            </label>
+            <AiFillButton
+              resource="flipbook-frame"
+              fields={["name", "slug"]}
+              context={() => ({ name, slug })}
+              label="Isi nama & slug"
+              onFill={(values) => {
+                if (values.name) {
+                  setName(values.name.slice(0, 80));
+                  if (!slugTouched && mode === "create") {
+                    setSlug(
+                      values.slug
+                        ? values.slug.slice(0, 80)
+                        : slugifyClient(values.name),
+                    );
+                  }
+                } else if (values.slug && (!slugTouched || !slug.trim())) {
+                  setSlug(values.slug.slice(0, 80));
+                }
+              }}
+            />
+          </div>
           <input
+            id="flipbook-frame-name"
             name="name"
             value={name}
             onChange={(event) => {
@@ -84,7 +113,7 @@ export function FlipbookFrameForm({
             required
             className="rounded-lg border border-neutral-300 px-3 py-2"
           />
-        </label>
+        </div>
 
         <label className="flex flex-col gap-1 text-sm">
           <span className="font-medium text-neutral-700">Slug (opsional)</span>

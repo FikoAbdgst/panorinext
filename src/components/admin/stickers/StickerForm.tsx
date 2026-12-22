@@ -6,6 +6,7 @@ import {
   createStickerImageUploadUrlAction,
   type StickerFormState,
 } from "@/app/admin/(panel)/stickers/actions";
+import { AiFillButton } from "@/components/admin/AiFillButton";
 import { ImageUploadField } from "@/components/admin/ImageUploadField";
 import { STORAGE_BUCKETS } from "@/lib/constants";
 import type { StickerRow } from "@/lib/stickers/types";
@@ -53,6 +54,7 @@ export function StickerForm({
 
   const [name, setName] = useState(sticker?.name ?? "");
   const [isActive, setIsActive] = useState(sticker?.is_active ?? true);
+  const [imageFile, setImageFile] = useState<File | null>(null);
 
   const previewUrl = sticker?.image_path
     ? getStickerPublicUrl(sticker.image_path)
@@ -65,19 +67,37 @@ export function StickerForm({
       ) : null}
 
       <div>
-        <label className="flex flex-col gap-1 text-sm">
-          <span className="font-medium text-neutral-700">Nama sticker</span>
-          <input
-            type="text"
-            name="name"
-            required
-            maxLength={80}
-            value={name}
-            onChange={(event) => setName(event.target.value)}
-            placeholder="Contoh: Hati pink"
-            className={INPUT_CLASS}
+        <div className="flex flex-wrap items-end justify-between gap-2">
+          <label
+            htmlFor="sticker-name"
+            className="text-sm font-medium text-neutral-700"
+          >
+            Nama sticker
+          </label>
+          <AiFillButton
+            resource="sticker"
+            fields={["name"]}
+            context={() => ({ name, imageName: imageFile?.name ?? "" })}
+            image={imageFile}
+            imageName={imageFile?.name}
+            imagePath={imageFile ? null : (sticker?.image_path ?? null)}
+            label="Isi nama dengan AI"
+            onFill={(values) => {
+              if (values.name) setName(values.name.slice(0, 80));
+            }}
           />
-        </label>
+        </div>
+        <input
+          id="sticker-name"
+          type="text"
+          name="name"
+          required
+          maxLength={80}
+          value={name}
+          onChange={(event) => setName(event.target.value)}
+          placeholder="Contoh: Hati pink"
+          className={`mt-1 ${INPUT_CLASS}`}
+        />
       </div>
 
       <ImageUploadField
@@ -89,6 +109,7 @@ export function StickerForm({
         initialUrl={previewUrl}
         requestUpload={createStickerImageUploadUrlAction}
         removeBackground
+        onFileChange={setImageFile}
       />
 
       <label className="flex items-center gap-2.5 rounded-lg border border-neutral-200 bg-neutral-50 px-3 py-2.5 text-sm">

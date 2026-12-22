@@ -12,7 +12,7 @@ import {
   createFrameUploadUrlAction,
   type FrameFormState,
 } from "@/app/admin/(panel)/frames/actions";
-import { generateFrameDescription } from "@/lib/admin/auto-text";
+import { AiFillButton } from "@/components/admin/AiFillButton";
 import { FRAME_STANDARD_SIZE, STORAGE_BUCKETS } from "@/lib/constants";
 import { detectSlots, hasTransparentPixels } from "@/lib/frames/detect-slots";
 import {
@@ -24,6 +24,7 @@ import type { FrameSlot } from "@/lib/frames/types";
 import { getFrameAdminPreviewUrl } from "@/lib/frames/url";
 import { prepareOverlayImage } from "@/lib/images/remove-background-ai";
 import { createClient } from "@/lib/supabase/client";
+import { slugify } from "@/lib/utils/slug";
 
 import { FrameImageEditor, type FrameImageEditResult } from "./FrameImageEditor";
 import { FrameUserPreview } from "./FrameUserPreview";
@@ -113,6 +114,7 @@ export function FrameForm({ mode, categories, action, frame, onSuccess }: FrameF
   );
   const [imagePath, setImagePath] = useState<string | null>(frame?.image_path ?? null);
   const [pendingBlob, setPendingBlob] = useState<Blob | null>(null);
+  const [imageFile, setImageFile] = useState<File | null>(null);
   const [isEditorOpen, setIsEditorOpen] = useState(false);
   const [isPreviewOpen, setIsPreviewOpen] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
@@ -276,6 +278,7 @@ export function FrameForm({ mode, categories, action, frame, onSuccess }: FrameF
       setImagePath(null);
       uploadedPathRef.current = null;
       setIsEditorOpen(false);
+      setImageFile(file);
       runDetection(image, { shapeCount: shapeCount ?? undefined });
     } catch {
       setFileError("Gagal membaca gambar.");
@@ -294,6 +297,12 @@ export function FrameForm({ mode, categories, action, frame, onSuccess }: FrameF
     setPendingBlob(result.blob);
     setImagePath(null);
     uploadedPathRef.current = null;
+    setImageFile(
+      (current) =>
+        new File([result.blob], current?.name ?? "overlay.png", {
+          type: "image/png",
+        }),
+    );
     commitDimensions({ width: result.width, height: result.height });
     commitSlots(result.slots);
     setFileError(null);
@@ -382,21 +391,25 @@ export function FrameForm({ mode, categories, action, frame, onSuccess }: FrameF
     })();
   };
 
-  const descriptionVariantRef = useRef(0);
-  const handleGenerateDescription = () => {
-    const categoryName =
+  const getFrameAiContext = () => ({
+    name,
+    slug,
+    description,
+    categoryName:
       categories.find((category) => String(category.id) === categoryId)?.name ??
-      null;
-    setDescription(
-      generateFrameDescription({
-        name,
-        categoryName,
-        slotCount: slotsRef.current.length,
-        accessType,
-        variant: descriptionVariantRef.current,
-      }).slice(0, 400),
-    );
-    descriptionVariantRef.current += 1;
+      null,
+    slotCount: slotsRef.current.length,
+    accessType,
+    width: dimensionsRef.current.width,
+    height: dimensionsRef.current.height,
+    imageName: imageFile?.name ?? "",
+  });
+
+  const handleNameChange = (value: string) => {
+    setName(value);
+    if (!slugTouched && mode === "create") {
+      setSlug(slugify(value));
+    }
   };
 
   const handleRedetect = () => {
@@ -433,26 +446,51 @@ export function FrameForm({ mode, categories, action, frame, onSuccess }: FrameF
       ) : null}
 
       <div className="grid gap-4 sm:grid-cols-2">
-        <label className="flex flex-col gap-1 text-sm">
-          <span className="font-medium text-neutral-700">Nama Frame</span>
+        <div className="flex flex-col gap-1 text-sm">
+          <div className="flex flex-wrap items-end justify-between gap-2">
+            <label
+              htmlFor="frame-name"
+              className="font-medium text-neutral-700"
+            >
+              Nama Frame
+            </label>
+            <AiFillButton
+              resource="frame"
+              fields={["name", "slug", "description"]}
+              context={getFrameAiContext}
+              image={imageFile}
+              imageName={imageFile?.name}
+              imagePath={imageFile ? null : imagePath}
+              label="Isi nama & deskripsi"
+              onFill={(values) => {
+                if (values.name) {
+                  const nextName = values.name.slice(0, 120);
+                  setName(nextName);
+                  if (!slugTouched && mode === "create") {
+                    setSlug(
+                      values.slug
+                        ? values.slug.slice(0, 80)
+                        : slugify(nextName),
+                    );
+                  }
+                } else if (values.slug && !slugTouched && mode === "create") {
+                  setSlug(values.slug.slice(0, 80));
+                }
+                if (values.description !== undefined) {
+                  setDescription(values.description.slice(0, 400));
+                }
+              }}
+            />
+          </div>
           <input
+            id="frame-name"
             name="name"
             value={name}
-            onChange={(event) => {
-              setName(event.target.value);
-              if (!slugTouched && mode === "create") {
-                setSlug(
-                  event.target.value
-                    .toLowerCase()
-                    .replace(/[^a-z0-9]+/g, "-")
-                    .replace(/^-+|-+$/g, ""),
-                );
-              }
-            }}
+            onChange={(event) => handleNameChange(event.target.value)}
             required
             className="rounded-lg border border-neutral-300 px-3 py-2"
           />
-        </label>
+        </div>
 
         <label className="flex flex-col gap-1 text-sm">
           <span className="font-medium text-neutral-700">Slug (opsional)</span>
@@ -515,13 +553,20 @@ export function FrameForm({ mode, categories, action, frame, onSuccess }: FrameF
               (opsional, tampil di katalog)
             </span>
           </label>
-          <button
-            type="button"
-            onClick={handleGenerateDescription}
-            className="rounded-lg border border-[#BF3131]/30 bg-[#FEF3E2] px-3 py-1.5 text-xs font-semibold text-[#BF3131] hover:bg-[#FBE5CC]"
-          >
-            ✨ Buat otomatis
-          </button>
+          <AiFillButton
+            resource="frame"
+            fields={["description"]}
+            context={getFrameAiContext}
+            image={imageFile}
+            imageName={imageFile?.name}
+            imagePath={imageFile ? null : imagePath}
+            label="Buat deskripsi"
+            onFill={(values) => {
+              if (values.description !== undefined) {
+                setDescription(values.description.slice(0, 400));
+              }
+            }}
+          />
         </div>
         <textarea
           id="frame-description"

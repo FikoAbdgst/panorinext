@@ -6,6 +6,7 @@ import {
   createBackgroundImageUploadUrlAction,
   type BackgroundFormState,
 } from "@/app/admin/(panel)/backgrounds/actions";
+import { AiFillButton } from "@/components/admin/AiFillButton";
 import { ImageUploadField } from "@/components/admin/ImageUploadField";
 import { STORAGE_BUCKETS } from "@/lib/constants";
 import type { BackgroundRow } from "@/lib/backgrounds/types";
@@ -53,6 +54,7 @@ export function BackgroundForm({
 
   const [name, setName] = useState(background?.name ?? "");
   const [isActive, setIsActive] = useState(background?.is_active ?? true);
+  const [imageFile, setImageFile] = useState<File | null>(null);
 
   const previewUrl = background?.image_path
     ? getBackgroundPublicUrl(background.image_path)
@@ -65,19 +67,37 @@ export function BackgroundForm({
       ) : null}
 
       <div>
-        <label className="flex flex-col gap-1 text-sm">
-          <span className="font-medium text-neutral-700">Nama latar</span>
-          <input
-            type="text"
-            name="name"
-            required
-            maxLength={80}
-            value={name}
-            onChange={(event) => setName(event.target.value)}
-            placeholder="Contoh: Tirai merah, Studio klasik"
-            className={INPUT_CLASS}
+        <div className="flex flex-wrap items-end justify-between gap-2">
+          <label
+            htmlFor="background-name"
+            className="text-sm font-medium text-neutral-700"
+          >
+            Nama latar
+          </label>
+          <AiFillButton
+            resource="background"
+            fields={["name"]}
+            context={() => ({ name, imageName: imageFile?.name ?? "" })}
+            image={imageFile}
+            imageName={imageFile?.name}
+            imagePath={imageFile ? null : (background?.image_path ?? null)}
+            label="Isi nama dengan AI"
+            onFill={(values) => {
+              if (values.name) setName(values.name.slice(0, 80));
+            }}
           />
-        </label>
+        </div>
+        <input
+          id="background-name"
+          type="text"
+          name="name"
+          required
+          maxLength={80}
+          value={name}
+          onChange={(event) => setName(event.target.value)}
+          placeholder="Contoh: Tirai merah, Studio klasik"
+          className={`mt-1 ${INPUT_CLASS}`}
+        />
       </div>
 
       <ImageUploadField
@@ -88,6 +108,7 @@ export function BackgroundForm({
         initialPath={background?.image_path ?? null}
         initialUrl={previewUrl}
         requestUpload={createBackgroundImageUploadUrlAction}
+        onFileChange={setImageFile}
       />
 
       <label className="flex items-center gap-2.5 rounded-lg border border-neutral-200 bg-neutral-50 px-3 py-2.5 text-sm">

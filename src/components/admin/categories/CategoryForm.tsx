@@ -1,8 +1,9 @@
 "use client";
 
-import { useActionState, useEffect, useRef } from "react";
+import { useActionState, useEffect, useRef, useState } from "react";
 
 import type { CategoryFormState } from "@/app/admin/(panel)/categories/actions";
+import { AiFillButton } from "@/components/admin/AiFillButton";
 
 type CategoryFormCategory = {
   id: number;
@@ -32,6 +33,8 @@ export function CategoryForm({ mode, action, category, onSuccess }: CategoryForm
     }
   }, [state]);
 
+  const [name, setName] = useState(category?.name ?? "");
+
   return (
     <form action={formAction} className="space-y-5">
       {state.status === "error" && state.message ? (
@@ -40,17 +43,35 @@ export function CategoryForm({ mode, action, category, onSuccess }: CategoryForm
         </p>
       ) : null}
 
-      <label className="flex flex-col gap-1 text-sm">
-        <span className="font-medium text-neutral-700">Nama Kategori</span>
+      <div className="flex flex-col gap-1 text-sm">
+        <div className="flex flex-wrap items-end justify-between gap-2">
+          <label
+            htmlFor="category-name"
+            className="font-medium text-neutral-700"
+          >
+            Nama Kategori
+          </label>
+          <AiFillButton
+            resource="category"
+            fields={["name"]}
+            context={() => ({ name })}
+            label="Saran nama AI"
+            onFill={(values) => {
+              if (values.name) setName(values.name.slice(0, 255));
+            }}
+          />
+        </div>
         <input
+          id="category-name"
           name="name"
-          defaultValue={category?.name ?? ""}
+          value={name}
+          onChange={(event) => setName(event.target.value)}
           required
           maxLength={255}
           className="rounded-lg border border-neutral-300 px-3 py-2"
           placeholder="mis. Aesthetic"
         />
-      </label>
+      </div>
 
       <button
         type="submit"

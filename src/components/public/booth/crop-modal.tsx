@@ -26,16 +26,60 @@ export function CropModal({
   onClose: () => void;
 }) {
   const imageRef = useRef<HTMLImageElement | null>(null);
+  const stageRef = useRef<HTMLDivElement | null>(null);
   const cropperRef = useRef<Cropper | null>(null);
 
   useEffect(() => {
     const image = imageRef.current;
-    if (!image) {
+    const stage = stageRef.current;
+    if (!image || !stage) {
       return;
     }
+    const stageElement: HTMLDivElement = stage;
 
     let cancelled = false;
     let cropper: Cropper | null = null;
+    let syncFrame = 0;
+
+    /* Cropper.js menempelkan gambar ukur sementara ke <body> saat memuat
+     * gambar. Di perangkat mobile, gambar selebar foto galeri itu sempat
+     * melebarkan layout viewport sehingga Cropper mengukur lebar kontainer
+     * lebih besar dari aslinya, lalu lebar viewport kembali normal. Akibatnya
+     * kanvas foto bergeser ke kanan dan terpotong. render() mengukur ulang
+     * kontainer dan menengahkan kembali kanvas serta bingkai. */
+    function syncToStage() {
+      const current = cropperRef.current;
+      if (!current) {
+        return;
+      }
+      const data = current.getContainerData();
+      if (typeof data.width !== "number" || typeof data.height !== "number") {
+        return;
+      }
+      if (
+        Math.abs(data.width - stageElement.clientWidth) < 0.5 &&
+        Math.abs(data.height - stageElement.clientHeight) < 0.5
+      ) {
+        return;
+      }
+      (current as Cropper & { render: () => void }).render();
+    }
+
+    function scheduleSync() {
+      if (syncFrame) {
+        cancelAnimationFrame(syncFrame);
+      }
+      syncFrame = requestAnimationFrame(() => {
+        syncFrame = 0;
+        syncToStage();
+      });
+    }
+
+    const resizeObserver =
+      typeof ResizeObserver !== "undefined"
+        ? new ResizeObserver(scheduleSync)
+        : null;
+    resizeObserver?.observe(stage);
 
     void import("cropperjs").then(({ default: CropperCtor }) => {
       if (cancelled || !imageRef.current) {
@@ -51,12 +95,17 @@ export function CropModal({
         scalable: false,
         zoomable: request.mode === "crop",
         background: false,
+        ready: scheduleSync,
       });
       cropperRef.current = cropper;
     });
 
     return () => {
       cancelled = true;
+      if (syncFrame) {
+        cancelAnimationFrame(syncFrame);
+      }
+      resizeObserver?.disconnect();
       cropper?.destroy();
       cropperRef.current = null;
     };
@@ -124,7 +173,10 @@ export function CropModal({
           </button>
         </div>
 
-        <div className="crop-stage relative h-[48vh] min-h-0 w-full overflow-hidden bg-[#1B0D0B] sm:h-[54vh]">
+        <div
+          ref={stageRef}
+          className="crop-stage relative h-[48vh] min-h-0 w-full overflow-hidden bg-[#1B0D0B] sm:h-[54vh]"
+        >
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
             ref={imageRef}
