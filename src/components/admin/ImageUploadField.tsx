@@ -56,6 +56,7 @@ export function ImageUploadField({
   const [info, setInfo] = useState<string | null>(null);
   const [isUploading, setIsUploading] = useState(false);
   const [isAiProcessing, setIsAiProcessing] = useState(false);
+  const [isAiSlow, setIsAiSlow] = useState(false);
   const [aiProgress, setAiProgress] = useState<{ percent: number; message: string } | null>(null);
   const [isEditorOpen, setIsEditorOpen] = useState(false);
   const [editorImageUrl, setEditorImageUrl] = useState<string | null>(null);
@@ -85,6 +86,12 @@ export function ImageUploadField({
       }
     };
   }, []);
+
+  useEffect(() => {
+    if (!isAiProcessing) return;
+    const timer = window.setTimeout(() => setIsAiSlow(true), 6000);
+    return () => window.clearTimeout(timer);
+  }, [isAiProcessing]);
 
   const uploadImage = async (upload: Blob, contentType: string) => {
     setIsUploading(true);
@@ -138,6 +145,7 @@ export function ImageUploadField({
       if (await imageBlobHasTransparency(file)) {
         setInfo("PNG sudah transparan. Rapikan bila perlu, lalu simpan.");
       } else {
+        setIsAiSlow(false);
         setIsAiProcessing(true);
         setAiProgress({ percent: 0, message: "Menyiapkan model AI…" });
         try {
@@ -251,6 +259,15 @@ export function ImageUploadField({
           {isAiProcessing && aiProgress ? (
             <span className="text-[11px] font-medium text-[#BF3131]">
               {aiProgress.message} {aiProgress.percent}%
+            </span>
+          ) : null}
+          {isAiProcessing && isAiSlow ? (
+            <span
+              role="alert"
+              className="rounded border border-amber-300 bg-amber-50 px-2 py-1 text-[11px] leading-relaxed text-amber-900"
+            >
+              Masih memproses di perangkat. Proses pertama bisa lebih lama
+              karena memuat model AI — bukan masalah jaringan.
             </span>
           ) : null}
           {isUploading ? (

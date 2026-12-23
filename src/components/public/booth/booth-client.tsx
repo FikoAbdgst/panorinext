@@ -40,9 +40,6 @@ import {
 import {
   ORIGINAL_BACKGROUND_ID,
   backgroundLabel,
-  fallbackFramePalette,
-  frameThemeSwatchGradient,
-  getFrameThemePalette,
   isBackgroundActive,
   replacePhotoBackground,
   uploadedBackgroundImageUrl,
@@ -538,6 +535,11 @@ function BoothSession({
   const [photos, setPhotos] = useState<Array<string | null>>(() =>
     slots.map(() => null),
   )
+  /* Foto asli sebelum dipotong. Dipakai sebagai sumber setiap kali pengguna
+   * mengatur ulang potongan, termasuk setelah potongan sebelumnya disimpan. */
+  const [originalPhotos, setOriginalPhotos] = useState<Array<string | null>>(() =>
+    slots.map(() => null),
+  )
   /* Foto sumber sebelum latar AI diganti. Disimpan agar pilihan latar bisa
    * diganti/dibatalkan tanpa memotret ulang. */
   const [sourcePhotos, setSourcePhotos] = useState<Array<string | null>>(() =>
@@ -545,15 +547,20 @@ function BoothSession({
   )
   const [backgroundId, setBackgroundId] = useState(ORIGINAL_BACKGROUND_ID)
   const [backgroundBusy, setBackgroundBusy] = useState(false)
+  const [backgroundSlow, setBackgroundSlow] = useState(false)
   const [backgroundProgress, setBackgroundProgress] = useState<{
     done: number
     total: number
     percent: number
     text: string
   } | null>(null)
-  const [frameThemeSwatch, setFrameThemeSwatch] = useState(() =>
-    frameThemeSwatchGradient(fallbackFramePalette(initialFrame.name)),
-  )
+  /* Tampilkan peringatan bila proses latar AI memakan waktu lama (mis. unduhan
+   * model pertama kali) agar pengguna tidak mengira aplikasi/jaringan macet. */
+  useEffect(() => {
+    if (!backgroundBusy) return
+    const timer = window.setTimeout(() => setBackgroundSlow(true), 6000)
+    return () => window.clearTimeout(timer)
+  }, [backgroundBusy])
   /* Posisi fokus foto di dalam slot: -1 (kiri/atas) sampai 1 (kanan/bawah).
    * Disimpan di state halaman karena hanya perlu hidup selama sesi booth dan
    * dipakai untuk preview, unduh per slot, GIF, serta strip final. */
@@ -663,6 +670,7 @@ function BoothSession({
   const hasShownTestimoniRef = useRef(false)
   const toastIdRef = useRef(0)
   const photosRef = useRef<Array<string | null>>(photos)
+  const originalPhotosRef = useRef<Array<string | null>>(originalPhotos)
   const sourcePhotosRef = useRef<Array<string | null>>(sourcePhotos)
   const backgroundIdRef = useRef(backgroundId)
   const backgroundVersionRef = useRef(0)
@@ -704,6 +712,10 @@ function BoothSession({
   }, [photos])
 
   useEffect(() => {
+    originalPhotosRef.current = originalPhotos
+  }, [originalPhotos])
+
+  useEffect(() => {
     sourcePhotosRef.current = sourcePhotos
   }, [sourcePhotos])
 
@@ -715,24 +727,6 @@ function BoothSession({
     () => ({ imageUrl: frame.imageUrl, name: frame.name }),
     [frame.imageUrl, frame.name],
   )
-
-  useEffect(() => {
-    let active = true
-    void getFrameThemePalette({ imageUrl: frame.imageUrl, name: frame.name })
-      .then((palette) => {
-        if (active) setFrameThemeSwatch(frameThemeSwatchGradient(palette))
-      })
-      .catch(() => {
-        if (active) {
-          setFrameThemeSwatch(
-            frameThemeSwatchGradient(fallbackFramePalette(frame.name)),
-          )
-        }
-      })
-    return () => {
-      active = false
-    }
-  }, [frame.imageUrl, frame.name])
 
   const { blocked, forceNewSession } = useSingleSession({
     enabled: !frame.isFree,
@@ -813,6 +807,17 @@ function BoothSession({
     setToast(null)
   }, [])
 
+  function updateOriginalPhotoAt(index: number, value: string | null) {
+    setOriginalPhotos((previous) => {
+      const next = [...previous]
+      next[index] = value
+      return next
+    })
+    const nextRef = [...originalPhotosRef.current]
+    nextRef[index] = value
+    originalPhotosRef.current = nextRef
+  }
+
   function updateSourcePhotoAt(index: number, value: string | null) {
     setSourcePhotos((previous) => {
       const next = [...previous]
@@ -829,6 +834,7 @@ function BoothSession({
     const targetBackground = backgroundIdRef.current
     if (!isBackgroundActive(targetBackground)) return
     const version = backgroundVersionRef.current
+    setBackgroundSlow(false)
     setBackgroundBusy(true)
     setBackgroundProgress({
       done: 0,
@@ -915,6 +921,7 @@ function BoothSession({
       return
     }
 
+    setBackgroundSlow(false)
     setBackgroundBusy(true)
     let failedCount = 0
     let nextPhotos = [...photosRef.current]
@@ -1081,6 +1088,8 @@ function BoothSession({
       setBackgroundId(ORIGINAL_BACKGROUND_ID)
       setBackgroundBusy(false)
       setBackgroundProgress(null)
+      originalPhotosRef.current = next.slots.map(() => null)
+      setOriginalPhotos(next.slots.map(() => null))
       sourcePhotosRef.current = next.slots.map(() => null)
       setSourcePhotos(next.slots.map(() => null))
       setPhotos(next.slots.map(() => null))
@@ -1374,6 +1383,7 @@ function BoothSession({
       ctx.restore()
 
       const dataUrl = canvas.toDataURL("image/png", 1.0)
+      updateOriginalPhotoAt(target, dataUrl)
       updateSourcePhotoAt(target, dataUrl)
       setPhotos((previous) => {
         const next = [...previous]
@@ -1385,6 +1395,7 @@ function BoothSession({
       const targetBackground = backgroundIdRef.current
       if (isBackgroundActive(targetBackground)) {
         const version = backgroundVersionRef.current
+        setBackgroundSlow(false)
         setBackgroundBusy(true)
         setBackgroundProgress({
           done: 0,
@@ -1686,6 +1697,18 @@ function BoothSession({
       next[to] = moved
       return next
     })
+    setOriginalPhotos((previous) => {
+      const next = [...previous]
+      const moved = next[from] ?? null
+      next[from] = next[to] ?? null
+      next[to] = moved
+      return next
+    })
+    const nextOriginalRef = [...originalPhotosRef.current]
+    const movedOriginal = nextOriginalRef[from] ?? null
+    nextOriginalRef[from] = nextOriginalRef[to] ?? null
+    nextOriginalRef[to] = movedOriginal
+    originalPhotosRef.current = nextOriginalRef
     setSourcePhotos((previous) => {
       const next = [...previous]
       const moved = next[from] ?? null
@@ -1744,6 +1767,7 @@ function BoothSession({
       next[index] = null
       return next
     })
+    updateOriginalPhotoAt(index, null)
     updateSourcePhotoAt(index, null)
     setPhotoClips((previous) => {
       const next = [...previous]
@@ -1792,6 +1816,8 @@ function BoothSession({
     setBackgroundId(ORIGINAL_BACKGROUND_ID)
     setBackgroundBusy(false)
     setBackgroundProgress(null)
+    originalPhotosRef.current = slots.map(() => null)
+    setOriginalPhotos(slots.map(() => null))
     sourcePhotosRef.current = slots.map(() => null)
     setSourcePhotos(slots.map(() => null))
     setPhotos(slots.map(() => null))
@@ -1834,6 +1860,7 @@ function BoothSession({
         aspectRatio: slot.w / slot.h,
         mode: "crop",
         onConfirm: (dataUrl) => {
+          updateOriginalPhotoAt(index, src)
           setPhotoAt(index, dataUrl)
           setPhotoClips((previous) => {
             const next = [...previous]
@@ -1852,7 +1879,10 @@ function BoothSession({
   }
 
   function openRecrop(index: number) {
-    const photo = sourcePhotos[index] ?? photos[index]
+    /* Selalu potong ulang dari foto asli (hasil upload/jepretan pertama),
+     * bukan dari hasil potongan yang sudah disimpan. */
+    const photo =
+      originalPhotosRef.current[index] ?? sourcePhotos[index] ?? photos[index]
     const slot = slots[index]
     if (!photo || !slot) return
     setCrop({
@@ -2204,7 +2234,23 @@ function BoothSession({
     }
   }
 
+  /** Hapus latar AI yang aktif dan kembalikan foto ke versi sebelum latar. */
+  function clearActiveBackground() {
+    if (!isBackgroundActive(backgroundIdRef.current)) return
+    backgroundVersionRef.current += 1
+    backgroundIdRef.current = ORIGINAL_BACKGROUND_ID
+    setBackgroundId(ORIGINAL_BACKGROUND_ID)
+    setBackgroundBusy(false)
+    setBackgroundProgress(null)
+    const restored = photosRef.current.map((photo, index) =>
+      photo ? (sourcePhotosRef.current[index] ?? photo) : null,
+    )
+    photosRef.current = restored
+    setPhotos(restored)
+  }
+
   function handleClosePreview() {
+    clearActiveBackground()
     setIsPreviewOpen(false)
   }
 
@@ -2837,6 +2883,15 @@ function BoothSession({
                         {backgroundProgress.percent}%
                       </span>
                     </span>
+                    {backgroundSlow ? (
+                      <span
+                        role="alert"
+                        className="mt-1 block max-w-[300px] text-[9px] font-medium leading-snug text-[#FEF3E2]/80"
+                      >
+                        Masih memproses di perangkat. Proses pertama bisa lebih
+                        lama karena memuat model AI — bukan masalah jaringan.
+                      </span>
+                    ) : null}
                   </div>
                 ) : null}
 
@@ -4780,7 +4835,7 @@ function BoothSession({
                 }
               : null
           }
-          frameThemeSwatch={frameThemeSwatch}
+          backgroundSlow={backgroundSlow}
         />
       ) : null}
 

@@ -28,6 +28,90 @@ function loadImgly(): Promise<ImglyModule> {
 const AI_MODEL = "isnet_fp16" as const;
 
 /**
+ * Konfigurasi dasar model. Bentuk objek dijaga sama dengan panggilan
+ * `removeBackground` agar memoize internal library (kunci JSON.stringify)
+ * cocok saat model sudah di-preload lebih dulu.
+ */
+const AI_BASE_CONFIG = {
+  model: AI_MODEL,
+  output: { format: "image/png" as const, quality: 1 },
+};
+
+const AI_FETCH_ARGS = { cache: "force-cache" as const };
+
+let activeRawProgress:
+  | ((key: string, current: number, total: number) => void)
+  | null = null;
+
+/* Satu fungsi progress bersama; library menyimpan config dari pemanggilan
+ * pertama (saat preload) sehingga callback harus dirutekan lewat variabel ini
+ * agar progress tiap pemanggilan berikutnya tetap jalan. */
+function dispatchAiProgress(key: string, current: number, total: number): void {
+  activeRawProgress?.(key, current, total);
+}
+
+const AI_RUN_CONFIG = {
+  ...AI_BASE_CONFIG,
+  fetchArgs: AI_FETCH_ARGS,
+  progress: dispatchAiProgress,
+};
+
+/**
+ * Mulai unduh model + WASM lebih awal saat tab Latar dibuka supaya klik latar
+ * pertama tidak menunggu unduhan dari nol. Error diabaikan; panggilan
+ * berikutnya akan mencoba lagi.
+ */
+let preloadPromise: Promise<void> | null = null;
+export function preloadBackgroundModel(): Promise<void> {
+  if (typeof window === "undefined") return Promise.resolve();
+  if (!preloadPromise) {
+    preloadPromise = loadImgly()
+      .then(({ preload }) => preload(AI_RUN_CONFIG))
+      .catch((error) => {
+        preloadPromise = null;
+        throw error;
+      });
+  }
+  return preloadPromise;
+}
+
+function runAiWithProgress<T>(
+  onProgress: BackgroundRemovalProgress | undefined,
+  run: (progress: typeof dispatchAiProgress) => Promise<T>,
+): Promise<T> {
+  const handler = onProgress
+    ? (key: string, current: number, total: number) => {
+        const mapped = mapAiProgress(key, current, total);
+        if (mapped) onProgress(mapped.percent, mapped.text);
+      }
+    : null;
+  const previous = activeRawProgress;
+  activeRawProgress = handler;
+  return run(dispatchAiProgress).finally(() => {
+    activeRawProgress = previous;
+  });
+}
+
+function mapAiProgress(
+  key: string,
+  current: number,
+  total: number,
+): { percent: number; text: string } | null {
+  if (!Number.isFinite(total) || total <= 0) return null;
+  const ratio = Math.min(1, Math.max(0, current / total));
+  if (key.startsWith("fetch")) {
+    return {
+      percent: 6 + Math.round(ratio * 34),
+      text: "Mengunduh model AI…",
+    };
+  }
+  return {
+    percent: 40 + Math.round(ratio * 42),
+    text: "Menghapus latar dengan AI…",
+  };
+}
+
+/**
  * Menghapus latar gambar memakai model AI di browser (ISNET via
  * @imgly/background-removal). Model dan WASM diunduh sekali dari CDN, lalu
  * di-cache oleh browser. Tidak butuh API key atau server.
@@ -43,21 +127,9 @@ export async function removeImageBackgroundWithAi(
   onProgress?.(0, "Menyiapkan model AI…");
   const { removeBackground } = await loadImgly();
 
-  const result = await removeBackground(source, {
-    model: AI_MODEL,
-    output: { format: "image/png", quality: 1 },
-    progress: (key, current, total) => {
-      if (!onProgress || !Number.isFinite(total) || total <= 0) {
-        return;
-      }
-      const ratio = Math.min(1, Math.max(0, current / total));
-      if (key.startsWith("fetch")) {
-        onProgress(Math.round(ratio * 45), "Mengunduh model AI…");
-      } else {
-        onProgress(45 + Math.round(ratio * 55), "Menghapus latar dengan AI…");
-      }
-    },
-  });
+  const result = await runAiWithProgress(onProgress, () =>
+    removeBackground(source, AI_RUN_CONFIG),
+  );
 
   onProgress?.(100, "Latar selesai dihapus.");
   return result;
@@ -178,26 +250,31 @@ function refineAlphaWithGuidedFilter(
 }
 
 /**
- * Hapus pulau-pulau kecil sisa potongan AI (mis. bercak latar lama yang
- * terbawa) tanpa menggarisbawahi bagian objek yang terhubung ke badan utama.
+ * Fokuskan hasil AI ke subjek utama: komponen foreground terbesar dipertahankan,
+ * komponen lain yang jauh lebih kecil (orang/objek latar atau bercak sisa)
+ * dibuang. Komponen berukuran sepadan tetap disimpan agar foto grup tidak
+ * terpotong.
  */
-function removeTinyForegroundIslands(
+function keepMainForegroundComponents(
   alpha: Float32Array,
   width: number,
   height: number,
   queue: Int32Array,
 ): void {
   const pixelCount = width * height;
-  const threshold = 0.15;
-  const minArea = Math.max(32, Math.round(pixelCount * 0.00015));
-  const visited = new Uint8Array(pixelCount);
+  const threshold = 0.04;
+  const labels = new Int32Array(pixelCount);
+  const sizes: number[] = [0];
+  let componentCount = 0;
+  let largest = 0;
 
   for (let start = 0; start < pixelCount; start += 1) {
-    if (visited[start] || alpha[start] < threshold) continue;
+    if (labels[start] !== 0 || alpha[start] < threshold) continue;
+    componentCount += 1;
     let head = 0;
     let tail = 0;
     queue[tail++] = start;
-    visited[start] = 1;
+    labels[start] = componentCount;
 
     while (head < tail) {
       const index = queue[head++];
@@ -211,17 +288,27 @@ function removeTinyForegroundIslands(
           const nx = x + dx;
           if (nx < 0 || nx >= width) continue;
           const neighbor = ny * width + nx;
-          if (visited[neighbor] || alpha[neighbor] < threshold) continue;
-          visited[neighbor] = 1;
+          if (labels[neighbor] !== 0 || alpha[neighbor] < threshold) {
+            continue;
+          }
+          labels[neighbor] = componentCount;
           queue[tail++] = neighbor;
         }
       }
     }
 
-    if (tail < minArea) {
-      for (let i = 0; i < tail; i += 1) {
-        alpha[queue[i]] = 0;
-      }
+    sizes[componentCount] = tail;
+    if (tail > largest) largest = tail;
+  }
+
+  if (componentCount <= 1) return;
+
+  const minArea = Math.max(64, Math.round(pixelCount * 0.00025));
+  const keepCutoff = Math.max(minArea, Math.round(largest * 0.15));
+  for (let i = 0; i < pixelCount; i += 1) {
+    const label = labels[i];
+    if (label !== 0 && sizes[label] < keepCutoff) {
+      alpha[i] = 0;
     }
   }
 }
@@ -257,9 +344,35 @@ function decontaminateForegroundColors(
   const filled = new Uint8Array(pixelCount);
   let head = 0;
   let tail = 0;
+  /* Hanya piksel inti di batas objek yang jadi sumber warna, supaya BFS tidak
+   * menyapu seluruh badan objek (jauh lebih cepat untuk foto resolusi tinggi). */
   for (let i = 0; i < pixelCount; i += 1) {
     if (alpha[i] >= coreThreshold) {
       filled[i] = 1;
+    }
+  }
+  for (let i = 0; i < pixelCount; i += 1) {
+    if (alpha[i] < coreThreshold) continue;
+    const x = i % width;
+    const y = (i / width) | 0;
+    let touchesEdge = false;
+    if (x > 0) {
+      const a = alpha[i - 1];
+      if (a >= 0.02 && a < coreThreshold) touchesEdge = true;
+    }
+    if (!touchesEdge && x + 1 < width) {
+      const a = alpha[i + 1];
+      if (a >= 0.02 && a < coreThreshold) touchesEdge = true;
+    }
+    if (!touchesEdge && y > 0) {
+      const a = alpha[i - width];
+      if (a >= 0.02 && a < coreThreshold) touchesEdge = true;
+    }
+    if (!touchesEdge && y + 1 < height) {
+      const a = alpha[i + width];
+      if (a >= 0.02 && a < coreThreshold) touchesEdge = true;
+    }
+    if (touchesEdge) {
       queue[tail++] = i;
     }
   }
@@ -311,8 +424,8 @@ export function refineCutoutImageData<T extends PixelImageData>(
   }
 
   /* Radius mengikuti resolusi agar efek perapian sama di berbagai ukuran. */
-  const radius = Math.max(2, Math.min(4, Math.round(Math.max(width, height) / 640)));
-  refineAlphaWithGuidedFilter(imageData, alpha, radius, 0.0008);
+  const radius = Math.max(2, Math.min(3, Math.round(Math.max(width, height) / 1024)));
+  refineAlphaWithGuidedFilter(imageData, alpha, radius, 0.0005);
 
   for (let i = 0; i < pixelCount; i += 1) {
     /* Sedikit regangkan kontras alpha untuk membuang kabut tipis dan
@@ -321,7 +434,7 @@ export function refineCutoutImageData<T extends PixelImageData>(
   }
 
   const queue = new Int32Array(pixelCount);
-  removeTinyForegroundIslands(alpha, width, height, queue);
+  keepMainForegroundComponents(alpha, width, height, queue);
   decontaminateForegroundColors(imageData, alpha, queue);
 
   for (let i = 0, offset = 3; i < pixelCount; i += 1, offset += 4) {
@@ -332,33 +445,23 @@ export function refineCutoutImageData<T extends PixelImageData>(
 
 /**
  * Versi khusus foto booth: hapus latar dengan AI lalu rapikan potongannya
- * (tepian lebih bersih, tanpa halo warna latar lama).
+ * (tepian lebih bersih, tanpa halo warna latar lama). Mengembalikan ImageData
+ * transparan resolusi penuh agar pemanggil bisa langsung mengomposit tanpa
+ * encode/decode PNG tambahan.
  */
 export async function removePhotoBackgroundWithAi(
   source: Blob,
   onProgress?: BackgroundRemovalProgress,
-): Promise<Blob> {
+): Promise<ImageData> {
   if (typeof window === "undefined") {
     throw new Error("Hapus latar AI hanya bisa dijalankan di browser.");
   }
 
   onProgress?.(0, "Menyiapkan model AI…");
   const { removeBackground } = await loadImgly();
-  const resultBlob = await removeBackground(source, {
-    model: AI_MODEL,
-    output: { format: "image/png", quality: 1 },
-    progress: (key, current, total) => {
-      if (!onProgress || !Number.isFinite(total) || total <= 0) {
-        return;
-      }
-      const ratio = Math.min(1, Math.max(0, current / total));
-      if (key.startsWith("fetch")) {
-        onProgress(6 + Math.round(ratio * 34), "Mengunduh model AI…");
-      } else {
-        onProgress(40 + Math.round(ratio * 42), "Menghapus latar dengan AI…");
-      }
-    },
-  });
+  const resultBlob = await runAiWithProgress(onProgress, () =>
+    removeBackground(source, AI_RUN_CONFIG),
+  );
 
   onProgress?.(84, "Merapikan tepi potongan…");
   const { image, objectUrl } = await loadImageFromBlob(resultBlob);
@@ -366,14 +469,12 @@ export async function removePhotoBackgroundWithAi(
     const width = image.naturalWidth || image.width;
     const height = image.naturalHeight || image.height;
     if (width <= 0 || height <= 0) {
-      return resultBlob;
+      throw new Error("Ukuran hasil potongan latar tidak valid.");
     }
-    const cutout = getImageData(image, width, height);
+    const cutout = getImageData(image, width, height) as ImageData;
     refineCutoutImageData(cutout);
-    onProgress?.(95, "Menyimpan potongan latar…");
-    const refinedBlob = await imageDataToPngBlob(cutout as AlphaImageData);
-    onProgress?.(100, "Potongan latar siap.");
-    return refinedBlob;
+    onProgress?.(96, "Potongan latar siap.");
+    return cutout;
   } finally {
     if (objectUrl) {
       URL.revokeObjectURL(objectUrl);

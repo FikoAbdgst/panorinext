@@ -14,12 +14,10 @@ import {
 import type { BoothSticker } from "@/lib/booth/types"
 import type { BoothBackground } from "@/lib/backgrounds/types"
 import {
-  FRAME_THEME_BACKGROUND_ID,
   ORIGINAL_BACKGROUND_ID,
-  PLAIN_BACKGROUNDS,
   backgroundLabel,
   isBackgroundActive,
-  plainBackgroundId,
+  preloadPhotoBackgroundModel,
   uploadedBackgroundId,
 } from "@/lib/booth/backgrounds"
 import {
@@ -285,7 +283,7 @@ export function StripEditor({
   onSelectBackground,
   backgroundBusy = false,
   backgroundProgress = null,
-  frameThemeSwatch,
+  backgroundSlow = false,
 }: {
   baseImage: string
   stickers: BoothSticker[]
@@ -339,8 +337,8 @@ export function StripEditor({
   onSelectBackground?: (backgroundId: string) => void
   backgroundBusy?: boolean
   backgroundProgress?: { percent: number; text: string } | null
-  /** Gradien swatch untuk tombol tema frame. */
-  frameThemeSwatch?: string
+  /** Proses latar sudah berjalan cukup lama; tampilkan peringatan. */
+  backgroundSlow?: boolean
 }) {
   const showBackgroundTab = typeof onSelectBackground === "function"
   const poseContext: PoseStageContext | null =
@@ -395,6 +393,14 @@ export function StripEditor({
     activeBackgroundId,
     backgrounds,
   )
+
+  /* Saat tab Latar dibuka, mulai unduh model AI di belakang layar supaya
+   * klik latar pertama terasa lebih cepat. */
+  useEffect(() => {
+    if (tab === "latar" && showBackgroundTab) {
+      void preloadPhotoBackgroundModel()
+    }
+  }, [showBackgroundTab, tab])
 
   useEffect(() => {
     let cancelled = false
@@ -1597,8 +1603,9 @@ export function StripEditor({
                       </span>
                     </div>
                     <p className="text-[11px] leading-relaxed text-[#7A5A50]">
-                      Latar foto dihapus AI di perangkat lalu diganti latar
-                      pilihan. Semua foto di strip ikut diperbarui.
+                      AI memfokuskan subjek utama lalu menghapus latar asli
+                      langsung di perangkat. Pilih satu latar; semua foto di
+                      strip ikut diperbarui.
                     </p>
 
                     {backgroundBusy && backgroundProgress ? (
@@ -1626,9 +1633,20 @@ export function StripEditor({
                       </div>
                     ) : null}
 
+                    {backgroundBusy && backgroundSlow ? (
+                      <p
+                        role="alert"
+                        className="rounded-[2px] border border-[#B9811F]/35 bg-[#FBF0D8] px-2.5 py-2 text-[10px] font-medium leading-relaxed text-[#5D3D0B]"
+                      >
+                        Masih memproses. Proses pertama bisa lebih lama karena
+                        model AI diunduh dan berjalan di perangkat — bukan
+                        masalah jaringan, mohon tunggu sebentar.
+                      </p>
+                    ) : null}
+
                     <div
                       role="group"
-                      aria-label="Pilihan latar asli atau tema frame"
+                      aria-label="Pilihan latar"
                       className="flex flex-wrap gap-1"
                     >
                       <button
@@ -1645,29 +1663,6 @@ export function StripEditor({
                         } ${FOCUS_RING}`}
                       >
                         Asli
-                      </button>
-                      <button
-                        type="button"
-                        title="Latar bertema warna frame"
-                        aria-pressed={
-                          activeBackgroundId === FRAME_THEME_BACKGROUND_ID
-                        }
-                        disabled={backgroundBusy}
-                        onClick={() =>
-                          onSelectBackground(FRAME_THEME_BACKGROUND_ID)
-                        }
-                        className={`inline-flex min-h-8 items-center gap-1.5 rounded-[2px] border px-2 text-[10px] font-semibold transition disabled:cursor-not-allowed disabled:opacity-50 ${
-                          activeBackgroundId === FRAME_THEME_BACKGROUND_ID
-                            ? "border-[#BF3131] bg-[#BF3131]/10 text-[#BF3131]"
-                            : "border-[#BF3131]/20 bg-[#FFFBF3] text-[#7A3E32] hover:border-[#BF3131]/45 hover:bg-[#FEF3E2]"
-                        } ${FOCUS_RING}`}
-                      >
-                        <span
-                          aria-hidden="true"
-                          className="h-4 w-4 shrink-0 rounded-full border border-[#BF3131]/25"
-                          style={{ backgroundImage: frameThemeSwatch }}
-                        />
-                        Tema frame
                       </button>
                     </div>
 
@@ -1743,45 +1738,6 @@ export function StripEditor({
                         di panel admin.
                       </p>
                     )}
-
-                    <div>
-                      <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-[#7A5A50]">
-                        Warna polos
-                      </p>
-                      <div
-                        className="mt-1.5 flex flex-wrap gap-1"
-                        role="group"
-                        aria-label="Pilihan latar polos"
-                      >
-                        {PLAIN_BACKGROUNDS.map((preset) => {
-                          const id = plainBackgroundId(preset.id)
-                          const active = activeBackgroundId === id
-                          return (
-                            <button
-                              key={preset.id}
-                              type="button"
-                              title={`Latar ${preset.label}`}
-                              aria-label={`Latar ${preset.label}`}
-                              aria-pressed={active}
-                              disabled={backgroundBusy}
-                              onClick={() => onSelectBackground(id)}
-                              className={`inline-flex min-h-8 items-center gap-1.5 rounded-[2px] border px-2 text-[10px] font-semibold transition disabled:cursor-not-allowed disabled:opacity-50 ${
-                                active
-                                  ? "border-[#BF3131] bg-[#BF3131]/10 text-[#BF3131]"
-                                  : "border-[#BF3131]/20 bg-[#FFFBF3] text-[#7A3E32] hover:border-[#BF3131]/45 hover:bg-[#FEF3E2]"
-                              } ${FOCUS_RING}`}
-                            >
-                              <span
-                                aria-hidden="true"
-                                className="h-4 w-4 shrink-0 rounded-full border border-[#2A0A0A]/15"
-                                style={{ backgroundColor: preset.color }}
-                              />
-                              {preset.label}
-                            </button>
-                          )
-                        })}
-                      </div>
-                    </div>
                   </div>
                 ) : tab === "pose" && canAddPoses ? (
                   <div className="space-y-2.5 rounded-[3px] border border-[#BF3131]/25 bg-[#FFFBF3] p-3">
