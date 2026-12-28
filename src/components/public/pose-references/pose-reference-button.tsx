@@ -23,6 +23,8 @@ export function PoseReferenceButton({
   disabled = false,
   slotCount = 0,
   slotUsage,
+  defaultSlot = 0,
+  onSlotChange,
   onInsert,
 }: {
   references: BoothPoseReference[]
@@ -33,6 +35,10 @@ export function PoseReferenceButton({
   slotCount?: number
   /** Jumlah pose yang sudah ada di tiap slot, untuk penanda di pemilih slot. */
   slotUsage?: number[]
+  /** Slot yang dipilih saat panel dibuka, mis. slot yang sedang akan difoto. */
+  defaultSlot?: number
+  /** Dipanggil saat pengguna memilih slot tujuan di panel referensi pose. */
+  onSlotChange?: (slotIndex: number) => void
   onInsert?: (
     reference: BoothPoseReference,
     slotIndex: number,
@@ -46,10 +52,12 @@ export function PoseReferenceButton({
   const [insertError, setInsertError] = useState<string | null>(null)
 
   const canInsert = Boolean(onInsert && slotCount > 0)
-  const activeSlot = Math.min(
-    Math.max(selectedSlot, 0),
-    Math.max(slotCount - 1, 0),
+  const clampSlot = useCallback(
+    (index: number) =>
+      Math.min(Math.max(index, 0), Math.max(slotCount - 1, 0)),
+    [slotCount],
   )
+  const activeSlot = clampSlot(selectedSlot)
 
   const categories = useMemo(() => {
     const set = new Set<string>()
@@ -74,6 +82,23 @@ export function PoseReferenceButton({
     setCategory("all")
     setInsertError(null)
   }, [])
+
+  const openPanel = useCallback(() => {
+    const nextSlot = clampSlot(defaultSlot)
+    setSelectedSlot(nextSlot)
+    setInsertError(null)
+    if (canInsert) onSlotChange?.(nextSlot)
+    setOpen(true)
+  }, [canInsert, clampSlot, defaultSlot, onSlotChange])
+
+  const selectSlot = useCallback(
+    (index: number) => {
+      const nextSlot = clampSlot(index)
+      setSelectedSlot(nextSlot)
+      onSlotChange?.(nextSlot)
+    },
+    [clampSlot, onSlotChange],
+  )
 
   useEffect(() => {
     if (!open) return
@@ -106,6 +131,7 @@ export function PoseReferenceButton({
     setIsInserting(true)
     setInsertError(null)
     try {
+      onSlotChange?.(activeSlot)
       await onInsert(selected, activeSlot)
       closePanel()
     } catch {
@@ -115,7 +141,15 @@ export function PoseReferenceButton({
     } finally {
       setIsInserting(false)
     }
-  }, [activeSlot, canInsert, closePanel, isInserting, onInsert, selected])
+  }, [
+    activeSlot,
+    canInsert,
+    closePanel,
+    isInserting,
+    onInsert,
+    onSlotChange,
+    selected,
+  ])
 
   if (references.length === 0) return null
 
@@ -124,7 +158,7 @@ export function PoseReferenceButton({
       <button
         type="button"
         disabled={disabled}
-        onClick={() => setOpen(true)}
+        onClick={openPanel}
         className={
           triggerClassName ??
           `inline-flex min-h-9 items-center justify-center gap-1.5 rounded-[2px] border border-[#BF3131]/20 bg-[#FFFBF3] px-2 text-[11px] font-semibold text-[#7A3E32] transition hover:border-[#BF3131]/45 hover:bg-[#FEF3E2] disabled:pointer-events-none disabled:opacity-40 ${FOCUS_RING}`
@@ -225,7 +259,7 @@ export function PoseReferenceButton({
                             type="button"
                             aria-pressed={active}
                             disabled={isInserting}
-                            onClick={() => setSelectedSlot(index)}
+                            onClick={() => selectSlot(index)}
                             className={`inline-flex min-h-9 items-center justify-center gap-1 rounded-[2px] border px-3 text-[11px] font-semibold transition disabled:opacity-50 ${
                               active
                                 ? "border-[#BF3131] bg-[#BF3131] text-[#FEF3E2]"

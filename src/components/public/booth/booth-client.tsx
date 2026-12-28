@@ -614,6 +614,12 @@ function BoothSession({
     slotIndex: number
     poseIndex: number
   } | null>(null)
+  /* Slot yang dipilih di panel referensi pose; menimpa fokus pratinjau kamera
+   * sampai slot kosong berikutnya berubah. */
+  const [poseFocus, setPoseFocus] = useState<{
+    slot: number
+    nextEmptySlot: number
+  } | null>(null)
   /* Ukuran area strip diukur dari layout supaya preview frame ikut menyempit
    * di layar kecil dan melebar di kolom yang longgar. */
   const [stripBox, setStripBox] = useState({
@@ -1031,6 +1037,10 @@ function BoothSession({
         frame.height,
       )
       setOverlays((current) => [...current, overlay])
+      setPoseFocus({
+        slot: slotIndex,
+        nextEmptySlot: photosRef.current.findIndex((photo) => !photo),
+      })
       setPosePanelOpen(true)
       showToast(
         `Pose "${reference.title}" dimasukkan ke Slot ${slotIndex + 1}. Bisa diatur di meja edit.`,
@@ -1156,6 +1166,32 @@ function BoothSession({
   const takenCount = photos.filter(Boolean).length
   const allPhotosTaken = takenCount === totalSlots
   const nextEmptySlot = photos.findIndex((photo) => !photo)
+
+  /* Pratinjau pose di sudut kamera mengikuti slot yang dipilih di panel
+   * referensi pose, lalu kembali ke slot kosong berikutnya setelah jepretan. */
+  const focusedPoseSlot =
+    poseFocus && poseFocus.nextEmptySlot === nextEmptySlot
+      ? poseFocus.slot
+      : null
+  const poseHudSlot =
+    focusedPoseSlot ?? (nextEmptySlot >= 0 ? nextEmptySlot : null)
+  const poseHudOverlays =
+    poseHudSlot === null
+      ? []
+      : poseOverlays.filter(
+          (overlay) => (overlay.slotIndex ?? 0) === poseHudSlot,
+        )
+  const poseHudOverlay =
+    poseHudOverlays.length > 0
+      ? poseHudOverlays[poseHudOverlays.length - 1]
+      : null
+
+  const handlePoseSlotChange = useCallback(
+    (slotIndex: number) => {
+      setPoseFocus({ slot: slotIndex, nextEmptySlot })
+    },
+    [nextEmptySlot],
+  )
 
   const scale = useMemo(
     () =>
@@ -1486,6 +1522,7 @@ function BoothSession({
     (target: number) => {
       if (isCapturing || backgroundBusy) return
       setIsCapturing(true)
+      setPoseFocus(null)
 
       /* Flash menambah ±1 detik sebelum jepretan, jadi rekaman dimulai sedetik
        * lebih lambat agar durasi klip tetap ±3 detik sampai foto ditangkap. */
@@ -1539,6 +1576,7 @@ function BoothSession({
   }
 
   async function captureWithCountdown(target: number) {
+    setPoseFocus(null)
     const clipLeadSeconds = flashEnabled
       ? Math.max(1, LIVE_CLIP_SECONDS - 1)
       : LIVE_CLIP_SECONDS
@@ -2899,6 +2937,38 @@ function BoothSession({
                   {takenCount}/{totalSlots}
                 </div>
 
+                {poseHudOverlay && poseHudSlot !== null ? (
+                  <button
+                    type="button"
+                    aria-label={`Lihat pratinjau pose Slot ${poseHudSlot + 1}: ${poseHudOverlay.label ?? "Pose"}`}
+                    title="Lihat pratinjau pose"
+                    onClick={() =>
+                      setPosePreview({
+                        slotIndex: poseHudSlot,
+                        poseIndex: Math.max(0, poseHudOverlays.length - 1),
+                      })
+                    }
+                    className={`absolute bottom-3 right-3 z-20 flex h-16 w-14 items-center justify-center overflow-hidden rounded-[3px] border border-[#FEF3E2]/40 bg-[#FEF3E2] p-1 shadow-[0_10px_24px_-12px_rgba(0,0,0,0.85)] transition hover:border-[#FEF3E2] hover:brightness-105 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#FEF3E2] focus-visible:ring-offset-2 focus-visible:ring-offset-[#1B0D0B] sm:h-[72px] sm:w-16`}
+                  >
+                    {poseHudOverlay.imageUrl ? (
+                      <img
+                        src={poseHudOverlay.imageUrl}
+                        alt=""
+                        className="h-full w-full rounded-[2px] object-contain"
+                        draggable={false}
+                      />
+                    ) : (
+                      <Icon
+                        name="sparkle"
+                        className="h-4 w-4 text-[#BF3131]"
+                      />
+                    )}
+                    <span className="absolute right-1 top-1 rounded-full bg-[#2A0A0A]/80 px-1 py-[1px] text-[8px] font-bold leading-none tabular-nums text-[#FEF3E2]">
+                      {poseHudSlot + 1}
+                    </span>
+                  </button>
+                ) : null}
+
                 <div
                   id="countdown-overlay"
                   className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center text-8xl font-extrabold tabular-nums text-[#FEF3E2] sm:text-9xl"
@@ -3757,6 +3827,8 @@ function BoothSession({
                   disabled={isCapturing}
                   slotCount={totalSlots}
                   slotUsage={poseCountBySlot}
+                  defaultSlot={poseHudSlot ?? 0}
+                  onSlotChange={handlePoseSlotChange}
                   onInsert={handlePoseInsert}
                   triggerLabel="Butuh ide pose?"
                   triggerClassName={`mt-3 inline-flex min-h-11 w-full items-center justify-center gap-1.5 rounded-[2px] bg-[#BF3131] px-4 py-2 text-xs font-semibold text-[#FEF3E2] shadow-[3px_3px_0_#7A1C1C] transition hover:-translate-y-0.5 hover:bg-[#A02828] disabled:pointer-events-none disabled:opacity-40 ${FOCUS_RING}`}
