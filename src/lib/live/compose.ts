@@ -72,14 +72,21 @@ export async function composeLiveSlotPhoto(
 ): Promise<{ blob: Blob; width: number; height: number }> {
   const slotAspect =
     slot.w > 0 && slot.h > 0 ? slot.w / slot.h : LIVE_PREVIEW_ASPECT;
+  // Tiap orang dijepret dengan rasio kamera (LIVE_PREVIEW_ASPECT), jadi ukuran
+  // foto per orang di hasil gabungan harus sama dengan kamera. Potongan yang
+  // terjadi hanya mengikuti bingkai slot (terlihat di pratinjau frame), bukan
+  // potongan tambahan di dalam foto per orang.
+  const personAspect = LIVE_PREVIEW_ASPECT;
+  const horizontal = slotAspect >= 4 / 3;
+  const combinedAspect = horizontal ? personAspect * 2 : personAspect / 2;
   const maxDimension = options?.maxDimension ?? LIVE_SLOT_PHOTO_MAX_DIMENSION;
   const width =
-    slotAspect >= 1
+    combinedAspect >= 1
       ? maxDimension
-      : Math.max(1, Math.round(maxDimension * slotAspect));
+      : Math.max(1, Math.round(maxDimension * combinedAspect));
   const height =
-    slotAspect >= 1
-      ? Math.max(1, Math.round(maxDimension / slotAspect))
+    combinedAspect >= 1
+      ? Math.max(1, Math.round(maxDimension / combinedAspect))
       : maxDimension;
 
   const canvas = document.createElement("canvas");
@@ -96,7 +103,6 @@ export async function composeLiveSlotPhoto(
 
   const divider = Math.max(2, Math.round(Math.min(width, height) * 0.008));
   // Slot lebar (>= 4:3) -> host di kiri, tamu di kanan. Slot potret -> atas/bawah.
-  const horizontal = slotAspect >= 4 / 3;
   if (horizontal) {
     const halfWidth = Math.max(1, (width - divider) / 2);
     drawCover(ctx, host, 0, 0, halfWidth, height);
@@ -198,17 +204,20 @@ export type LiveCaptureOptions = {
 };
 
 /**
- * Ambil frame dari elemen video lokal menjadi JPEG. Resolusi dibatasi 1600px
- * sisi terpanjang supaya transfer data channel + memori HP tetap ringan.
- * Filter dan sticker kamera dibakar ke foto; frame tidak di-mirror seperti
- * pratinjau self-view, tetapi posisi sticker tetap mengikuti yang terlihat.
+ * Ambil frame dari elemen video lokal atau kanvas pratinjau (yang sudah
+ * membawa latar realtime) menjadi JPEG. Resolusi dibatasi 1600px sisi
+ * terpanjang supaya transfer data channel + memori HP tetap ringan.
+ * Kanvas pratinjau tampil cermin, jadi dibalik lagi di sini agar hasil foto
+ * tidak ter-mirror. Filter dan sticker kamera dibakar ke foto dengan posisi
+ * yang tetap mengikuti pratinjau.
  */
 export async function captureVideoFrame(
-  video: HTMLVideoElement,
+  source: HTMLVideoElement | HTMLCanvasElement,
   options?: LiveCaptureOptions,
 ): Promise<Blob> {
-  const sourceWidth = video.videoWidth;
-  const sourceHeight = video.videoHeight;
+  const isCanvas = source instanceof HTMLCanvasElement;
+  const sourceWidth = isCanvas ? source.width : source.videoWidth;
+  const sourceHeight = isCanvas ? source.height : source.videoHeight;
   if (!sourceWidth || !sourceHeight) {
     throw new Error("Kamera belum siap. Tunggu sebentar lalu coba lagi.");
   }
@@ -231,7 +240,15 @@ export async function captureVideoFrame(
   if (filterCss !== "none") {
     ctx.filter = filterCss;
   }
-  ctx.drawImage(video, 0, 0, width, height);
+  if (isCanvas) {
+    ctx.save();
+    ctx.translate(width, 0);
+    ctx.scale(-1, 1);
+    ctx.drawImage(source, 0, 0, width, height);
+    ctx.restore();
+  } else {
+    ctx.drawImage(source, 0, 0, width, height);
+  }
   ctx.filter = "none";
   if (options?.stickers?.length) {
     await drawLiveStickers(

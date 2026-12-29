@@ -12,8 +12,6 @@ import {
   ORIGINAL_BACKGROUND_ID,
   backgroundLabel,
   isBackgroundActive,
-  replacePhotoBackground,
-  uploadedBackgroundImageUrl,
 } from "@/lib/booth/backgrounds";
 import {
   createOverlayId,
@@ -180,6 +178,7 @@ export function LiveRoomClient({
 
   const frameIdRef = useRef<number | null>(initialFrameId);
   const localCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const remoteCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const backgroundIdRef = useRef<string>(ORIGINAL_BACKGROUND_ID);
   const backgroundVersionRef = useRef(0);
   const slotRawSourcesRef = useRef<Array<RawSlotSources | null>>([]);
@@ -268,10 +267,21 @@ export function LiveRoomClient({
     backgrounds,
     enabled: camOn,
   });
+  const remoteRealtimeBackground = useLiveRealtimeBackground({
+    videoRef: remoteVideoRef,
+    canvasRef: remoteCanvasRef,
+    backgroundId,
+    backgrounds,
+    enabled: remoteHasVideo,
+  });
   const filterCss =
     cameraFilter === "none" ? undefined : stripFilterCss(cameraFilter);
   const showRealtimeBackground =
     camOn && realtimeBackground.active && realtimeBackground.status === "ready";
+  const showRemoteRealtimeBackground =
+    remoteHasVideo &&
+    remoteRealtimeBackground.active &&
+    remoteRealtimeBackground.status === "ready";
 
   // ---------------------------------------------------------------------------
   // Helper sinkronisasi state <-> ref
@@ -628,88 +638,25 @@ export function LiveRoomClient({
   // ---------------------------------------------------------------------------
   // Latar foto (AI) & kolase host + tamu per slot
   // ---------------------------------------------------------------------------
-  async function buildSlotPhotoForBackground(input: {
+  /**
+   * Gabungkan foto host + tamu untuk satu slot. Latar sudah dibakar ke tiap
+   * foto saat dijepret dari kanvas pratinjau realtime, jadi tidak ada proses
+   * AI lagi setelah jepretan.
+   */
+  async function buildSlotPhoto(input: {
     raw: RawSlotSources;
     frame: LiveFrame;
     slotIndex: number;
-    backgroundId: string;
-    onProgress?: (percent: number, text: string) => void;
-  }): Promise<{ photo: StoredPhoto; failed: boolean }> {
-    const { raw, frame, slotIndex, backgroundId } = input;
+  }): Promise<StoredPhoto> {
+    const { raw, frame, slotIndex } = input;
     const slot = frame.slots[slotIndex];
     if (!slot) throw new Error("Slot frame tidak ditemukan.");
-    let hostSource = raw.host;
-    let guestSource = raw.guest;
-    let failed = false;
-
-    if (isBackgroundActive(backgroundId)) {
-      const backgroundImageUrl = uploadedBackgroundImageUrl(
-        backgroundId,
-        backgrounds,
-      );
-      const frameContext = { imageUrl: frame.imageUrl, name: frame.name };
-      try {
-        hostSource = await replacePhotoBackground(
-          raw.host,
-          backgroundId,
-          frameContext,
-          (percent, text) =>
-            input.onProgress?.(
-              Math.round(percent * 0.45),
-              text || "Memproses latar host…",
-            ),
-          backgroundImageUrl,
-        );
-        guestSource = await replacePhotoBackground(
-          raw.guest,
-          backgroundId,
-          frameContext,
-          (percent, text) =>
-            input.onProgress?.(
-              45 + Math.round(percent * 0.45),
-              text || "Memproses latar tamu…",
-            ),
-          backgroundImageUrl,
-        );
-      } catch {
-        failed = true;
-        hostSource = raw.host;
-        guestSource = raw.guest;
-      }
-    }
-
-    input.onProgress?.(92, "Menggabungkan foto berdua…");
     const [hostImage, guestImage] = await Promise.all([
-      loadImage(hostSource),
-      loadImage(guestSource),
+      loadImage(raw.host),
+      loadImage(raw.guest),
     ]);
     const combined = await composeLiveSlotPhoto(hostImage, guestImage, slot);
-    const photo = await loadStoredPhoto(combined.blob);
-    input.onProgress?.(100, "Foto berdua siap.");
-    return { photo, failed };
-  }
-
-  async function rebuildPendingStrip(frame: LiveFrame) {
-    const pending = pendingResultRef.current;
-    if (!pending) return;
-    const composed = await composeLiveStrip(
-      frame,
-      frame.slots.map(
-        (_, index) => photosRef.current[index]?.image ?? null,
-      ),
-    );
-    const dataUrl = await blobToDataUrl(composed.blob);
-    pendingResultRef.current = {
-      ...pending,
-      blob: composed.blob,
-      width: composed.width,
-      height: composed.height,
-    };
-    setEditorBase({
-      dataUrl,
-      width: composed.width,
-      height: composed.height,
-    });
+    return loadStoredPhoto(combined.blob);
   }
 
   async function handleSelectBackground(nextBackgroundId: string) {
@@ -722,122 +669,31 @@ export function LiveRoomClient({
       showToast("Pilih frame live dulu sebelum mengganti latar.", "warning");
       return;
     }
-
-    const version = backgroundVersionRef.current + 1;
-    backgroundVersionRef.current = version;
-    backgroundIdRef.current = nextBackgroundId;
-    setBackgroundId(nextBackgroundId);
-    void publishControl({ type: "background", backgroundId: nextBackgroundId });
-
-    const indexes = slotRawSourcesRef.current
-      .map((source, index) => (source ? index : -1))
-      .filter((index) => index >= 0);
-    const nextLabel = backgroundLabel(nextBackgroundId, backgrounds);
-
-    if (indexes.length === 0) {
+    if (
+      completedRoundsRef.current > 0 ||
+      slotRawSourcesRef.current.some(Boolean) ||
+      pendingResultRef.current
+    ) {
       showToast(
-        isBackgroundActive(nextBackgroundId)
-          ? `Latar ${nextLabel} dipilih. Tampil langsung di kamera.`
-          : "Latar asli dipilih.",
-        "info",
-        3000,
+        'Latar hanya bisa diganti sebelum putaran pertama. Tekan "Reset sesi" untuk mengganti latar.',
+        "warning",
+        3600,
       );
       return;
     }
 
-    setBackgroundSlow(false);
-    setBackgroundBusy(true);
-    let failedCount = 0;
-    try {
-      for (let position = 0; position < indexes.length; position += 1) {
-        const index = indexes[position];
-        const pair = slotRawSourcesRef.current[index];
-        if (!pair) continue;
-        if (backgroundVersionRef.current !== version) return;
-        setBackgroundProgress({
-          percent: Math.round((position / indexes.length) * 100),
-          text: `Latar ${nextLabel} · foto ${position + 1}/${indexes.length}`,
-        });
-        try {
-          const built = await buildSlotPhotoForBackground({
-            raw: pair,
-            frame,
-            slotIndex: index,
-            backgroundId: nextBackgroundId,
-            onProgress: (percent, text) => {
-              if (backgroundVersionRef.current !== version) return;
-              setBackgroundProgress({
-                percent: Math.round(
-                  ((position + percent / 100) / indexes.length) * 100,
-                ),
-                text,
-              });
-            },
-          });
-          if (backgroundVersionRef.current !== version) {
-            URL.revokeObjectURL(built.photo.objectUrl);
-            return;
-          }
-          if (built.failed) failedCount += 1;
-          setSlotPhoto(index, built.photo);
-        } catch {
-          if (backgroundVersionRef.current !== version) return;
-          failedCount += 1;
-          try {
-            const fallback = await buildSlotPhotoForBackground({
-              raw: pair,
-              frame,
-              slotIndex: index,
-              backgroundId: ORIGINAL_BACKGROUND_ID,
-            });
-            if (backgroundVersionRef.current !== version) {
-              URL.revokeObjectURL(fallback.photo.objectUrl);
-              return;
-            }
-            setSlotPhoto(index, fallback.photo);
-          } catch {
-            // Biarkan foto lama terpasang bila penyusunan ulang gagal total.
-          }
-        }
-      }
+    backgroundIdRef.current = nextBackgroundId;
+    setBackgroundId(nextBackgroundId);
+    void publishControl({ type: "background", backgroundId: nextBackgroundId });
 
-      if (backgroundVersionRef.current !== version) return;
-      if (pendingResultRef.current) {
-        setBackgroundProgress({
-          percent: 100,
-          text: "Menyusun ulang photostrip…",
-        });
-        try {
-          await rebuildPendingStrip(frame);
-        } catch {
-          if (backgroundVersionRef.current === version) {
-            showToast(
-              "Latar foto sudah diganti, tetapi photostrip gagal disusun ulang. Coba pilih latar lagi.",
-              "warning",
-              4400,
-            );
-          }
-        }
-      }
-      if (backgroundVersionRef.current !== version) return;
-      if (!isBackgroundActive(nextBackgroundId)) {
-        showToast("Latar asli dikembalikan.", "info", 2400);
-      } else {
-        showToast(
-          failedCount > 0
-            ? `Latar diganti, tetapi ${failedCount} foto gagal diproses AI dan memakai latar asli.`
-            : `Latar foto diganti ke ${nextLabel}.`,
-          failedCount > 0 ? "warning" : "success",
-          3600,
-        );
-      }
-    } finally {
-      if (backgroundVersionRef.current === version) {
-        setBackgroundBusy(false);
-        setBackgroundProgress(null);
-        setBackgroundSlow(false);
-      }
-    }
+    const nextLabel = backgroundLabel(nextBackgroundId, backgrounds);
+    showToast(
+      isBackgroundActive(nextBackgroundId)
+        ? `Latar ${nextLabel} dipilih. Tampil langsung di kamera.`
+        : "Latar asli dipilih.",
+      "info",
+      3000,
+    );
   }
 
   // ---------------------------------------------------------------------------
@@ -899,38 +755,16 @@ export function LiveRoomClient({
       host: active.hostRaw,
       guest: active.guestRaw,
     };
-    const targetBackground = backgroundIdRef.current;
-    const useBackground = isBackgroundActive(targetBackground);
-    if (useBackground) {
-      setBackgroundSlow(false);
-      setBackgroundBusy(true);
-      setBackgroundProgress({
-        percent: 0,
-        text: "Menyiapkan latar foto…",
-      });
-    }
 
-    let built: { photo: StoredPhoto; failed: boolean };
+    let photo: StoredPhoto;
     try {
-      built = await buildSlotPhotoForBackground({
+      photo = await buildSlotPhoto({
         raw: rawPair,
         frame,
         slotIndex,
-        backgroundId: targetBackground,
-        onProgress: useBackground
-          ? (percent, text) => {
-              if (activeRoundRef.current === active) {
-                setBackgroundProgress({ percent, text });
-              }
-            }
-          : undefined,
       });
     } catch (error) {
       if (activeRoundRef.current === active) {
-        if (useBackground) {
-          setBackgroundBusy(false);
-          setBackgroundProgress(null);
-        }
         active.finalizing = false;
         cancelHostRound(
           active.round,
@@ -943,29 +777,18 @@ export function LiveRoomClient({
     }
 
     if (activeRoundRef.current !== active || active.completed) {
-      URL.revokeObjectURL(built.photo.objectUrl);
+      URL.revokeObjectURL(photo.objectUrl);
       return;
-    }
-    if (useBackground) {
-      setBackgroundBusy(false);
-      setBackgroundProgress(null);
     }
 
     setSlotRawSource(slotIndex, rawPair);
-    setSlotPhoto(slotIndex, built.photo);
+    setSlotPhoto(slotIndex, photo);
     active.completed = true;
     activeRoundRef.current = null;
     updateCompletedRounds(active.round);
     updatePhase("idle");
     setCountdown(null);
     void publishControl({ type: "round_complete", round: active.round });
-    if (built.failed) {
-      showToast(
-        "Latar AI gagal diproses untuk putaran ini. Foto memakai latar asli.",
-        "warning",
-        4200,
-      );
-    }
     if (active.round >= frame.roundCount) {
       void finalizeStrip(frame);
     } else {
@@ -1051,7 +874,11 @@ export function LiveRoomClient({
       try {
         const video = localVideoRef.current;
         if (!video) throw new Error("Pratinjau kamera belum siap.");
-        blob = await captureVideoFrame(video, {
+        const source =
+          showRealtimeBackground && localCanvasRef.current
+            ? localCanvasRef.current
+            : video;
+        blob = await captureVideoFrame(source, {
           filter: cameraFilterRef.current,
           stickers: cameraStickersRef.current,
           previewAspect: LIVE_PREVIEW_ASPECT,
@@ -1170,7 +997,11 @@ export function LiveRoomClient({
       const video = localVideoRef.current;
       if (!video) throw new Error("Pratinjau kamera belum siap.");
       if (!camOn) throw new Error("Kamera sedang dimatikan.");
-      blob = await captureVideoFrame(video, {
+      const source =
+        showRealtimeBackground && localCanvasRef.current
+          ? localCanvasRef.current
+          : video;
+      blob = await captureVideoFrame(source, {
         filter: cameraFilterRef.current,
         stickers: cameraStickersRef.current,
         previewAspect: LIVE_PREVIEW_ASPECT,
@@ -1828,7 +1659,17 @@ export function LiveRoomClient({
                   muted
                   aria-label={`Video ${partnerName}`}
                   className={`h-full w-full object-cover ${remoteHasVideo ? "opacity-100" : "opacity-0"}`}
+                  style={{ transform: "scaleX(-1)" }}
                 />
+                {remoteHasVideo && remoteRealtimeBackground.active ? (
+                  <canvas
+                    ref={remoteCanvasRef}
+                    aria-hidden="true"
+                    className={`pointer-events-none absolute inset-0 z-[1] h-full w-full transition-opacity duration-200 ${
+                      showRemoteRealtimeBackground ? "opacity-100" : "opacity-0"
+                    }`}
+                  />
+                ) : null}
                 {!partnerPresent || !remoteHasVideo ? (
                   <div className="absolute inset-0 flex flex-col items-center justify-center gap-1.5 bg-[#140908] px-4 text-center">
                     <span className="text-xs font-semibold text-[#FEF3E2]/90">
