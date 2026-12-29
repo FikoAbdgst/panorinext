@@ -70,11 +70,29 @@ function loadBackgroundImage(url: string): Promise<HTMLImageElement> {
   const cached = backgroundImageCache.get(url);
   if (cached) return cached;
   const promise = new Promise<HTMLImageElement>((resolve, reject) => {
-    const image = new Image();
-    image.decoding = "async";
-    image.onload = () => resolve(image);
-    image.onerror = () => reject(new Error("Gambar latar gagal dimuat."));
-    image.src = url;
+    fetch(url, { cache: "no-store" })
+      .then((res) => {
+        if (!res.ok) throw new Error("Gagal memuat gambar");
+        return res.blob();
+      })
+      .then((blob) => {
+        const objectUrl = URL.createObjectURL(blob);
+        const image = new Image();
+        image.decoding = "async";
+        image.onload = () => {
+          URL.revokeObjectURL(objectUrl);
+          resolve(image);
+        };
+        image.onerror = () => {
+          URL.revokeObjectURL(objectUrl);
+          reject(new Error("Gambar latar gagal dimuat."));
+        };
+        image.src = objectUrl;
+      })
+      .catch((err) => {
+        backgroundImageCache.delete(url);
+        reject(err);
+      });
   });
   backgroundImageCache.set(url, promise);
   promise.catch(() => {
@@ -84,6 +102,7 @@ function loadBackgroundImage(url: string): Promise<HTMLImageElement> {
   });
   return promise;
 }
+
 
 /**
  * Ganti latar kamera secara langsung (realtime) di pratinjau lokal.
