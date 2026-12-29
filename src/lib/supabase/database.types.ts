@@ -834,6 +834,97 @@ export type Database = {
         };
         Relationships: [];
       };
+      live_rooms: {
+        Row: {
+          id: string;
+          code: string;
+          host_token_hash: string;
+          frame_id: number | null;
+          created_at: string;
+          updated_at: string;
+          expires_at: string;
+          completed_at: string | null;
+          result_token: string | null;
+        };
+        Insert: {
+          id?: string;
+          code: string;
+          host_token_hash: string;
+          frame_id?: number | null;
+          created_at?: string;
+          updated_at?: string;
+          expires_at?: string;
+          completed_at?: string | null;
+          result_token?: string | null;
+        };
+        Update: {
+          id?: string;
+          code?: string;
+          host_token_hash?: string;
+          frame_id?: number | null;
+          created_at?: string;
+          updated_at?: string;
+          expires_at?: string;
+          completed_at?: string | null;
+          result_token?: string | null;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "live_rooms_frame_id_fkey";
+            columns: ["frame_id"];
+            isOneToOne: false;
+            referencedRelation: "frames";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      live_results: {
+        Row: {
+          id: string;
+          token: string;
+          room_code: string;
+          frame_id: number | null;
+          frame_name: string;
+          image_path: string;
+          width: number;
+          height: number;
+          created_at: string;
+          expires_at: string;
+        };
+        Insert: {
+          id?: string;
+          token: string;
+          room_code: string;
+          frame_id?: number | null;
+          frame_name: string;
+          image_path: string;
+          width: number;
+          height: number;
+          created_at?: string;
+          expires_at?: string;
+        };
+        Update: {
+          id?: string;
+          token?: string;
+          room_code?: string;
+          frame_id?: number | null;
+          frame_name?: string;
+          image_path?: string;
+          width?: number;
+          height?: number;
+          created_at?: string;
+          expires_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "live_results_frame_id_fkey";
+            columns: ["frame_id"];
+            isOneToOne: false;
+            referencedRelation: "frames";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
       print_orders: {
         Row: {
           id: number;

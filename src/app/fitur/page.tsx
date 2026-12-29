@@ -4,9 +4,9 @@ import { BackButton } from "@/components/public/back-button"
 import { BoothFeatureCards } from "@/components/public/booth-feature-cards"
 
 export const metadata: Metadata = {
-  title: "Pilih Fitur Photo Booth",
+  title: "Pilih Fitur Photo Booth — Termasuk Mode LDR",
   description:
-    "Mulai sesi foto dengan frame slot klasik atau flipbook 3D. Pilih fitur yang paling cocok, lalu pindah kapan saja.",
+    "Mulai sesi foto dengan frame slot klasik, flipbook 3D, atau Mode LDR: video call berdua beda kota dengan jepretan sinkron dan photostrip otomatis.",
 }
 
 export default function FiturPage() {
@@ -31,8 +31,10 @@ export default function FiturPage() {
             </h1>
 
             <p className="mx-auto mt-4 max-w-lg text-pretty text-sm leading-relaxed text-[#5B3A32] sm:text-base">
-              Pilih gaya sesimu dulu. Bisa pindah kapan saja lewat tombol di
-              ujung tiap halaman.
+              Pilih gaya sesimu dulu: frame slot klasik, flipbook 3D, atau{" "}
+              <span className="font-semibold text-[#2A0A0A]">Mode LDR</span>{" "}
+              untuk photobox berdua jarak jauh. Bisa pindah kapan saja lewat
+              tombol di ujung tiap halaman.
             </p>
           </div>
 

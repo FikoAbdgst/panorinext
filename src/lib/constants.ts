@@ -23,6 +23,7 @@ export const STORAGE_BUCKETS = {
   stickers: "stickers",
   poseReferences: "pose-references",
   boothBackgrounds: "booth-backgrounds",
+  liveResults: "live-results",
   general: "general",
 } as const;
 

@@ -22,6 +22,7 @@ Dokumen ini sekaligus menjadi catatan produk + teknis untuk fitur premium (belum
 12. [Checklist rilis premium](#12-checklist-rilis-premium)
 13. [Glossary](#13-glossary)
 14. [Cetak & Kirim](#14-cetak--kirim)
+15. [Live Photobooth (jarak jauh)](#15-live-photobooth-jarak-jauh)
 
 ---
 
@@ -69,6 +70,9 @@ Migrasi database ada di `supabase/migrations/` dan dijalankan lewat Supabase CLI
 | `GEMINI_API_KEY`                | Opsional          | Isi otomatis form admin dengan AI Gemini (termasuk analisis gambar). Tanpa ini memakai mode lokal. |
 | `OPENAI_API_KEY`                | Opsional          | Alternatif provider AI untuk isi otomatis form admin (OpenAI-compatible).                           |
 | `NEXT_PUBLIC_PREMIUM_ENABLED`   | Usulan baru       | Saklar halaman premium publik. Belum dipakai di kode saat ini.                                     |
+| `LIVEKIT_URL`                   | Untuk fitur live  | URL WebSocket project LiveKit Cloud (`wss://...`).                                                  |
+| `LIVEKIT_API_KEY`               | Untuk fitur live  | API key LiveKit untuk menerbitkan token peserta & membuat room.                                    |
+| `LIVEKIT_API_SECRET`            | Untuk fitur live  | API secret LiveKit. **Hanya di server**, jangan pernah diekspos ke client.                         |
 
 Catatan:
 
@@ -1232,6 +1236,60 @@ Semua bisa diubah dari **`/admin/print`** tanpa deploy. Order menyimpan snapshot
 | `GET /api/print/geocode?q=`        | Proxy Nominatim untuk pencarian alamat (browser tidak memanggil langsung).      |
 
 Jarak memakai **haversine × 1,3** sebagai estimasi jalan. Harga final selalu dihitung ulang di server; client hanya menampilkan hasil quote. `PRINT_QUOTE_SECRET` dipakai untuk menandatangani quote (fallback ke service role key bila kosong).
+
+---
+
+## 15. Live Photobooth (jarak jauh)
+
+Fitur free-tool untuk 2 orang di tempat berbeda: host membuat room, membagikan link, lalu keduanya melakukan video call, jepret sinkron, dan mendapatkan photostrip PNG yang bisa diunduh/dibagikan lewat link atau QR selama **7 hari**.
+
+### Layanan yang dipakai
+
+| Kebutuhan | Layanan | Catatan |
+| --------- | ------- | ------- |
+| Video, audio, data kontrol | LiveKit Cloud free tier | SFU + TURN sudah ditangani; token diterbitkan server. |
+| Database & penyimpanan hasil | Supabase (yang sudah dipakai) | Tabel `live_rooms`, `live_results`, bucket privat `live-results`. |
+| Hosting | Cloudflare (disarankan untuk produksi komersial) | Vercel Hobby tidak boleh untuk penggunaan komersial. Catatan: `nodemailer`/SMTP tidak jalan di Cloudflare Workers; fitur email perlu adaptor lain saat pindah hosting. |
+
+### Setup
+
+1. Jalankan migrasi `supabase/migrations/20261229000001_live_photobooth.sql` dan `supabase/migrations/20261229000002_live_room_single_use.sql` di Supabase (membuat tabel, bucket privat `live-results`, dan kolom kunci sekali pakai).
+2. Buat project gratis di LiveKit Cloud, lalu isi `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET` di `.env.local` (pastikan menyalin secret asli, bukan tampilan tersamar `••••` dari dashboard).
+3. Pastikan Supabase admin (`NEXT_PUBLIC_SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`) sudah terisi.
+4. Set `NEXT_PUBLIC_APP_URL` ke domain publik (mis. `https://panoricam.vercel.app`) agar link undangan tamu, QR, dan link hasil selalu mengarah ke domain tersebut—termasuk saat host menguji di localhost. Jika kosong, sistem memakai origin browser saat ini.
+5. Buka `/live` → **Buat room live** → bagikan link `/live/{KODE}` ke tamu (jangan bagikan URL yang mengandung `#host=...`; token host hanya untuk perangkat host).
+
+Tanpa kredensial LiveKit, `/live` menampilkan pesan bahwa fitur belum dikonfigurasi dan tidak crash.
+
+### Aturan main
+
+- Room maksimal 2 peserta: `host-{KODE}` dan `guest-{KODE}`. Link tamu langsung masuk panggilan video tanpa ruang tunggu.
+- **Kode room sekali pakai**: setelah photostrip berhasil diunggah dan disimpan, room dikunci (`completed_at` + `result_token`). Token LiveKit baru tidak diterbitkan lagi untuk kode itu, halaman room mengarah ke hasil, dan sesi berikutnya wajib membuat room/kode baru.
+- Hanya **host** yang bisa memilih frame dan menekan tombol jepret. Tamu hanya melihat briefing/status dan hitung mundur.
+- Frame yang bisa dipakai hanya **frame gratis** dengan jumlah slot **genap** (`> 0`).
+- Tiap putaran mengisi 2 slot: foto host di slot genap (`2r`) dan foto tamu di slot ganjil (`2r+1`). Frame 4 slot = 2 putaran, 6 slot = 3 putaran.
+- Foto tamu dikirim ke host lewat LiveKit byte stream (topik `panoricam-live-photo`), lalu host menyusun photostrip lokal memakai pipeline `composeStrip` dan mengunggah PNG ke bucket privat.
+- Room berlaku 24 jam; hasil dan link/QR berlaku 7 hari. Pembersihan data kedaluwarsa dilakukan lazy saat membuat room/hasil baru.
+
+### Endpoint & halaman
+
+| Route | Fungsi |
+| ----- | ------ |
+| `GET /live` | Landing + tombol buat room. |
+| `GET /live/[code]` | Room video call (host & tamu). |
+| `GET /live/hasil/[token]` | Halaman hasil publik: unduh PNG, salin link, QR. |
+| `POST /api/live/rooms` | Buat room; mengembalikan kode + `hostToken` sekali saja. |
+| `POST /api/live/rooms/[code]/token` | Terbitkan token LiveKit (host jika `hostToken` valid, selain itu tamu). |
+| `PATCH /api/live/rooms/[code]` | Host mengganti frame sebelum jepretan pertama. |
+| `POST /api/live/rooms/[code]/result` | Host menyiapkan token hasil + signed upload URL PNG. |
+| `POST /api/live/rooms/[code]/complete` | Host mengunci room setelah PNG berhasil diunggah (sekali pakai). |
+| `GET /api/live/results/[token]/image` | Redirect ke signed URL gambar; `?download=1` untuk unduhan. |
+
+### Batasan MVP
+
+- Hasil masih berupa **photostrip PNG** (belum ada live flipbook/GIF); arsitektur pesan kontrol + byte stream disiapkan agar bisa ditambah rekaman frame nanti.
+- Belum ada rate limit khusus untuk pembuatan room; pantau kuota gratis LiveKit/Supabase bila dibuka publik.
+- Token host disimpan di `localStorage` perangkat host dan di-hash SHA-256 di database. Jangan bagikan link yang mengandung fragmen `#host=...`.
 
 ---
 

@@ -124,6 +124,14 @@ export function Footer() {
                   Flipbook
                 </Link>
               </li>
+              <li>
+                <Link
+                  href="/live"
+                  className="transition hover:text-[#BF3131] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BF3131] focus-visible:ring-offset-2 focus-visible:ring-offset-[#FEF3E2]"
+                >
+                  Mode LDR
+                </Link>
+              </li>
               {PREMIUM_PUBLIC_ENABLED ? (
                 <li>
                   <Link
