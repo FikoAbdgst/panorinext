@@ -7,8 +7,8 @@ function percent(value: number, total: number): string {
 }
 
 /**
- * Pratinjau frame live: slot genap (host) diberi rona merah brand, slot ganjil
- * (tamu) diberi rona gelap, lalu overlay PNG frame digambar di atasnya.
+ * Pratinjau frame live: setiap slot (satu foto berisi host + tamu) diberi
+ * rona merah brand, lalu overlay PNG frame digambar di atasnya.
  */
 export function LiveFrameThumb({
   frame,
@@ -26,11 +26,7 @@ export function LiveFrameThumb({
         {frame.slots.map((slot, index) => (
           <div
             key={index}
-            className={`absolute overflow-hidden ${
-              index % 2 === 0
-                ? "bg-[#BF3131]/30"
-                : "bg-[#2A0A0A]/18"
-            }`}
+            className="absolute overflow-hidden bg-[#BF3131]/30"
             style={{
               left: percent(slot.x, frame.width),
               top: percent(slot.y, frame.height),
@@ -42,9 +38,7 @@ export function LiveFrameThumb({
               transformOrigin: "center",
             }}
           >
-            <span className="sr-only">
-              {index % 2 === 0 ? "Slot host" : "Slot tamu"}
-            </span>
+            <span className="sr-only">Slot foto berdua {index + 1}</span>
           </div>
         ))}
       </div>

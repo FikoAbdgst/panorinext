@@ -52,8 +52,7 @@ export function LiveFramePickerModal({
                 Pilih frame live
               </h2>
               <p className="mt-1 text-xs leading-relaxed text-[#7A5A50]">
-                Hanya frame dengan jumlah slot genap. Tiap putaran mengisi 2
-                slot: host lalu tamu.
+                Tiap slot berisi foto host dan tamu berdampingan.
               </p>
             </div>
             <button
@@ -75,16 +74,9 @@ export function LiveFramePickerModal({
               </svg>
             </button>
           </div>
-          <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-[10px] font-bold uppercase tracking-[0.14em] text-[#7A5A50]">
-            <span className="inline-flex items-center gap-1.5">
-              <span className="h-2.5 w-2.5 rounded-sm bg-[#BF3131]/45" />
-              Slot host
-            </span>
-            <span className="inline-flex items-center gap-1.5">
-              <span className="h-2.5 w-2.5 rounded-sm bg-[#2A0A0A]/25" />
-              Slot tamu
-            </span>
-          </div>
+          <p className="mt-2.5 text-[11px] leading-relaxed text-[#7A5A50]">
+            Ketuk salah satu frame untuk langsung memakainya di room.
+          </p>
         </div>
 
         <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:px-6 sm:py-5">
@@ -95,7 +87,8 @@ export function LiveFramePickerModal({
               </p>
               <p className="mt-1 text-xs leading-relaxed text-[#7A5A50]">
                 Tambahkan frame gratis dengan jumlah slot genap (2, 4, 6, …)
-                dari panel admin.
+                dari panel admin. Tiap slot akan diisi foto host dan tamu
+                berdampingan.
               </p>
             </div>
           ) : (
@@ -109,6 +102,7 @@ export function LiveFramePickerModal({
                       disabled={saving}
                       onClick={() => onSelect(frame)}
                       aria-pressed={active}
+                      aria-label={`Pakai frame ${frame.name}`}
                       className={`group flex w-full flex-col items-stretch rounded-xl border p-2.5 text-left transition disabled:cursor-wait disabled:opacity-60 ${FOCUS_RING} ${
                         active
                           ? "border-[#BF3131] bg-[#FEF3E2] shadow-[0_10px_24px_-18px_rgba(191,49,49,0.8)]"

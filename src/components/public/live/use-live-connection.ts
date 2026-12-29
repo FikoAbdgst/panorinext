@@ -5,7 +5,9 @@ import { Room, RoomEvent, Track } from "livekit-client";
 
 import {
   CAMERA_OPTIONS,
+  loadStoredGuestToken,
   resolveHostTokenFromUrl,
+  storeGuestToken,
 } from "@/lib/live/client-helpers";
 import {
   LIVE_CONTROL_TOPIC,
@@ -270,12 +272,13 @@ export function useLiveConnection(
     const start = async () => {
       try {
         const hostToken = resolveHostTokenFromUrl(code);
+        const guestToken = loadStoredGuestToken(code);
         const response = await fetch(
           `/api/live/rooms/${encodeURIComponent(code)}/token`,
           {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ hostToken }),
+            body: JSON.stringify({ hostToken, guestToken }),
           },
         );
         const data = (await response.json().catch(() => null)) as
@@ -284,6 +287,17 @@ export function useLiveConnection(
               message?: string;
             })
           | null;
+        // Simpan guest token sebelum cek cancelled supaya kursi tamu yang
+        // sudah diklaim server tidak hilang bila komponen keburu unmount.
+        if (
+          data &&
+          data.success === true &&
+          data.role === "guest" &&
+          typeof data.guestToken === "string" &&
+          data.guestToken
+        ) {
+          storeGuestToken(code, data.guestToken);
+        }
         if (cancelled) return;
         if (
           !response.ok ||

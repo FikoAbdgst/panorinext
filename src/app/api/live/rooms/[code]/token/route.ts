@@ -4,15 +4,20 @@ import { isLiveFeatureConfigured } from "@/lib/live/config";
 import { liveError, readJsonBody, readString } from "@/lib/live/http";
 import { createLiveParticipantToken } from "@/lib/live/livekit";
 import {
+  claimLiveRoomGuest,
   getLiveRoomByCode,
   isLiveRoomCompleted,
   isLiveRoomExpired,
 } from "@/lib/live/queries";
 import {
+  generateGuestToken,
+  hashGuestToken,
   normalizeRoomCode,
   isValidRoomCode,
+  verifyGuestToken,
   verifyHostToken,
 } from "@/lib/live/tokens";
+import type { LiveRole } from "@/lib/live/types";
 
 /**
  * Terbitkan token LiveKit untuk host/tamu. Host dikenali dari host token;
@@ -38,6 +43,7 @@ export async function POST(
 
   const body = await readJsonBody(request);
   const hostToken = readString(body.hostToken);
+  const guestToken = readString(body.guestToken);
 
   try {
     const room = await getLiveRoomByCode(code);
@@ -55,12 +61,55 @@ export async function POST(
       return liveError("Room sudah kedaluwarsa. Minta host membuat room baru.", 410);
     }
 
-    const role =
-      hostToken && verifyHostToken(hostToken, room.host_token_hash)
-        ? "host"
-        : "guest";
+    const isHost = Boolean(
+      hostToken && verifyHostToken(hostToken, room.host_token_hash),
+    );
+    const role: LiveRole = isHost ? "host" : "guest";
+    let issuedGuestToken: string | undefined;
+
+    if (role === "guest" && room.guest_token_hash) {
+      // Kursi tamu sudah diklaim: hanya perangkat tamu pertama (yang memegang
+      // guest token) yang boleh reconnect.
+      if (
+        !guestToken ||
+        !verifyGuestToken(guestToken, room.guest_token_hash)
+      ) {
+        return liveError(
+          "Room ini sudah dimasuki tamu lain. Minta host membuat room baru untuk tamu yang berbeda.",
+          409,
+          "guest_taken",
+        );
+      }
+    }
 
     const tokenData = await createLiveParticipantToken({ code, role });
+
+    if (role === "guest" && !room.guest_token_hash) {
+      // Klaim kursi tamu setelah token siap, secara atomik supaya dua tamu
+      // yang membuka link bersamaan tidak bisa sama-sama masuk.
+      const newGuestToken = generateGuestToken();
+      const claimed = await claimLiveRoomGuest(
+        code,
+        hashGuestToken(newGuestToken),
+      );
+      if (!claimed) {
+        const latest = await getLiveRoomByCode(code);
+        if (latest && isLiveRoomCompleted(latest)) {
+          return liveError(
+            "Kode room ini sudah dipakai untuk satu sesi. Minta host membuat room baru.",
+            410,
+            "room_used",
+          );
+        }
+        return liveError(
+          "Room ini sudah dimasuki tamu lain. Minta host membuat room baru untuk tamu yang berbeda.",
+          409,
+          "guest_taken",
+        );
+      }
+      issuedGuestToken = newGuestToken;
+    }
+
     return NextResponse.json({
       success: true,
       token: tokenData.token,
@@ -68,6 +117,7 @@ export async function POST(
       role,
       identity: tokenData.identity,
       name: tokenData.name,
+      ...(issuedGuestToken ? { guestToken: issuedGuestToken } : {}),
       room: {
         code: room.code,
         frameId: room.frame_id,

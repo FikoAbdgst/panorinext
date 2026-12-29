@@ -23,6 +23,7 @@ import {
 } from "@/components/public/booth/crop-modal"
 import { BoothDevelopOverlay } from "@/components/public/booth/develop-overlay"
 import { FramePickerModal } from "@/components/public/booth/frame-picker-modal"
+import { BusyOverlay } from "@/components/public/loading-overlay"
 import { incrementFrameUsedAction } from "@/app/booth/actions"
 import { StripEditor } from "@/components/public/booth/strip-editor"
 import { useHandsFreeCapture } from "@/components/public/booth/use-hands-free-capture"
@@ -522,6 +523,7 @@ function BoothSession({
 }: BoothClientProps) {
   const [frame, setFrame] = useState<BoothFrame>(initialFrame)
   const [isFramePickerOpen, setIsFramePickerOpen] = useState(false)
+  const [isFrameSwitching, setIsFrameSwitching] = useState(false)
   const [overlays, setOverlays] = useState<StripOverlay[]>([])
   const [stripFilter, setStripFilter] = useState<StripFilterValue>("none")
   const [baseStripImage, setBaseStripImage] = useState<string | null>(null)
@@ -1075,13 +1077,30 @@ function BoothSession({
   )
 
   const handleFrameSelect = useCallback(
-    (next: BoothFrameOption) => {
+    async (next: BoothFrameOption) => {
       if (isCapturing || isAutoCapturingRef.current) {
         showToast("Tunggu sebentar, sesi foto sedang berjalan.", "warning")
         return
       }
       setIsFramePickerOpen(false)
       if (next.id === frame.id) return
+
+      /* Tampilkan loading transparan selama frame baru dibaca browser. */
+      setIsFrameSwitching(true)
+      try {
+        if (next.imageUrl) {
+          await new Promise<void>((resolve) => {
+            const image = new window.Image()
+            image.onload = () => resolve()
+            image.onerror = () => resolve()
+            image.src = next.imageUrl as string
+            if (image.complete) resolve()
+          })
+        }
+        await sleep(220)
+      } finally {
+        /* Lanjut pasang frame walau gambar gagal dimuat. */
+      }
 
       const hasPhotos = photos.some(Boolean)
 
@@ -1131,6 +1150,7 @@ function BoothSession({
         ? `Frame diganti ke ${next.name}. Foto lama dikosongkan, mulai dari awal.`
         : `Frame diganti ke ${next.name}.`
 
+      setIsFrameSwitching(false)
       showToast(message, "success", 3200)
     },
     [frame.id, isCapturing, photos, showToast],
@@ -2742,6 +2762,11 @@ function BoothSession({
           onDone={dismissToast}
         />
       ) : null}
+      <BusyOverlay show={isFrameSwitching} label="Memuat frame…" />
+      <BusyOverlay
+        show={isComposing && developMode === null}
+        label="Menyiapkan…"
+      />
 
       <header className="sticky top-0 z-30 border-b border-[#BF3131]/20 bg-[#FEF3E2]/95 backdrop-blur-md">
         <div className="mx-auto flex h-14 w-full max-w-6xl items-center gap-2 px-4 sm:h-16 sm:gap-3 sm:px-6">
@@ -3112,7 +3137,7 @@ function BoothSession({
                         type="button"
                         aria-pressed={active}
                         onClick={() => setFilter(option.value)}
-                        className={`inline-flex min-h-8 shrink-0 items-center gap-1.5 rounded-full border px-2.5 text-[10px] font-semibold transition ${
+                        className={`inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-full border px-3 text-[11px] font-semibold transition ${
                           active
                             ? "border-[#BF3131] bg-[#BF3131] text-[#FEF3E2] shadow-[0_4px_12px_-6px_rgba(191,49,49,0.85)]"
                             : "border-[#BF3131]/20 bg-[#FFFBF3] text-[#7A3E32] hover:border-[#BF3131]/45 hover:bg-[#FEF3E2]"
@@ -3139,14 +3164,14 @@ function BoothSession({
                     type="button"
                     aria-pressed={isMirrored}
                     onClick={() => setIsMirrored((mirrored) => !mirrored)}
-                    className={`inline-flex min-h-9 items-center justify-center gap-1.5 rounded-[2px] border px-2 text-[11px] font-semibold transition ${
+                    className={`inline-flex min-h-11 items-center justify-center gap-1.5 rounded-[2px] border px-2.5 text-xs font-semibold transition ${
                       isMirrored
                         ? "border-[#BF3131] bg-[#BF3131]/[0.1] text-[#BF3131]"
                         : "border-[#BF3131]/20 bg-[#FFFBF3] text-[#7A3E32] hover:border-[#BF3131]/45 hover:bg-[#FEF3E2]"
                     } ${FOCUS_RING}`}
                   >
                     <Icon name="mirror" className="h-4 w-4 shrink-0" />
-                    Mirror
+                    Cermin
                     {isMirrored ? <span className="sr-only">aktif</span> : null}
                   </button>
 
@@ -3159,7 +3184,7 @@ function BoothSession({
                         (currentIndex + 1) % COUNTDOWN_OPTIONS.length
                       setCountdownSetting(COUNTDOWN_OPTIONS[nextIndex])
                     }}
-                    className={`inline-flex min-h-9 items-center justify-center gap-1.5 rounded-[2px] border border-[#BF3131] bg-[#BF3131]/[0.1] px-2 text-[11px] font-semibold text-[#BF3131] tabular-nums transition ${FOCUS_RING}`}
+                    className={`inline-flex min-h-11 items-center justify-center gap-1.5 rounded-[2px] border border-[#BF3131] bg-[#BF3131]/[0.1] px-2.5 text-xs font-semibold text-[#BF3131] tabular-nums transition ${FOCUS_RING}`}
                   >
                     <Icon name="timer" className="h-4 w-4 shrink-0" />
                     Timer {countdownSetting}s
@@ -3170,7 +3195,7 @@ function BoothSession({
                       type="button"
                       aria-pressed={flashEnabled}
                       onClick={() => setIsFlashEnabled((enabled) => !enabled)}
-                      className={`inline-flex min-h-9 items-center justify-center gap-1.5 rounded-[2px] border px-2 text-[11px] font-semibold transition ${
+                      className={`inline-flex min-h-11 items-center justify-center gap-1.5 rounded-[2px] border px-2.5 text-xs font-semibold transition ${
                         flashEnabled
                           ? "border-[#BF3131] bg-[#BF3131]/[0.1] text-[#BF3131]"
                           : "border-[#BF3131]/20 bg-[#FFFBF3] text-[#7A3E32] hover:border-[#BF3131]/45 hover:bg-[#FEF3E2]"
@@ -3185,14 +3210,14 @@ function BoothSession({
                     type="button"
                     aria-pressed={isAutoCaptureEnabled}
                     onClick={toggleAutoCapture}
-                    className={`inline-flex min-h-9 items-center justify-center gap-1.5 rounded-[2px] border px-2 text-[11px] font-semibold transition ${
+                    className={`inline-flex min-h-11 items-center justify-center gap-1.5 rounded-[2px] border px-2.5 text-xs font-semibold transition ${
                       isAutoCaptureEnabled
                         ? "border-[#BF3131] bg-[#BF3131]/[0.1] text-[#BF3131]"
                         : "border-[#BF3131]/20 bg-[#FFFBF3] text-[#7A3E32] hover:border-[#BF3131]/45 hover:bg-[#FEF3E2]"
                     } ${FOCUS_RING}`}
                   >
                     <Icon name="auto" className="h-4 w-4 shrink-0" />
-                    Auto Take
+                    Auto jepret
                   </button>
 
                   <button
@@ -3206,7 +3231,7 @@ function BoothSession({
                       isAutoCaptureEnabled
                     }
                     onClick={toggleHandsFree}
-                    className={`inline-flex min-h-9 items-center justify-center gap-1.5 rounded-[2px] border px-2 text-[11px] font-semibold transition disabled:cursor-not-allowed disabled:opacity-50 ${
+                    className={`inline-flex min-h-11 items-center justify-center gap-1.5 rounded-[2px] border px-2.5 text-xs font-semibold transition disabled:cursor-not-allowed disabled:opacity-50 ${
                       isHandsFreeEnabled
                         ? "border-[#BF3131] bg-[#BF3131]/[0.1] text-[#BF3131]"
                         : "border-[#BF3131]/20 bg-[#FFFBF3] text-[#7A3E32] hover:border-[#BF3131]/45 hover:bg-[#FEF3E2]"
@@ -3224,7 +3249,7 @@ function BoothSession({
                           facingMode === "user" ? "environment" : "user",
                         )
                       }}
-                      className={`inline-flex min-h-9 items-center justify-center gap-1.5 rounded-[2px] border border-[#BF3131]/20 bg-[#FFFBF3] px-2 text-[11px] font-semibold text-[#7A3E32] transition hover:border-[#BF3131]/45 hover:bg-[#FEF3E2] ${FOCUS_RING}`}
+                      className={`inline-flex min-h-11 items-center justify-center gap-1.5 rounded-[2px] border border-[#BF3131]/20 bg-[#FFFBF3] px-2.5 text-xs font-semibold text-[#7A3E32] transition hover:border-[#BF3131]/45 hover:bg-[#FEF3E2] ${FOCUS_RING}`}
                     >
                       <Icon name="camera" className="h-4 w-4 shrink-0" />
                       Balik kamera

@@ -269,6 +269,8 @@ export function StripEditor({
   previewLabel = "Pratinjau strip",
   applyLabel = "Keluarkan strip",
   applyBusyLabel = "Menyiapkan…",
+  skipLabel = "Lewati dekorasi",
+  onSkip,
   showStickers = true,
   showFilters = true,
   initialAspectRatio,
@@ -309,6 +311,9 @@ export function StripEditor({
   applyLabel?: string
   /** Label tombol simpan saat sedang memproses. */
   applyBusyLabel?: string
+  /** Bila diisi, tampilkan tombol sekunder untuk melewati dekorasi. */
+  onSkip?: () => void
+  skipLabel?: string
   /** Sembunyikan tab sticker bila katalog sticker tidak dimuat. */
   showStickers?: boolean
   /** Sembunyikan seluruh pilihan filter foto (mis. edit cover flipbook). */
@@ -786,7 +791,7 @@ export function StripEditor({
   }
 
   async function handleSave() {
-    if (isSaving) return
+    if (isSaving || backgroundBusy) return
     setIsSaving(true)
     setError(null)
     try {
@@ -2310,12 +2315,22 @@ export function StripEditor({
                 PNG · resolusi penuh
               </span>
             )}
+            {onSkip ? (
+              <button
+                type="button"
+                onClick={onSkip}
+                disabled={isSaving || backgroundBusy}
+                className={BTN_GHOST}
+              >
+                {skipLabel}
+              </button>
+            ) : null}
             <button
               type="button"
               onClick={() => {
                 void handleSave()
               }}
-              disabled={isSaving}
+              disabled={isSaving || backgroundBusy}
               className={BTN_PRIMARY}
             >
               {isSaving ? applyBusyLabel : applyLabel}

@@ -10,8 +10,8 @@ export type LiveFrame = {
   width: number;
   height: number;
   slots: FrameSlot[];
-  /** Jumlah putaran jepret = jumlah slot / 2 (host + tamu per putaran). */
-  pairCount: number;
+  /** Jumlah putaran jepret = jumlah slot. Tiap slot berisi foto host + tamu. */
+  roundCount: number;
 };
 
 export type LiveRoomState = {
@@ -39,7 +39,24 @@ export type LiveTokenResponse = {
   role: LiveRole;
   identity: string;
   name: string;
+  /** Hanya dikirim sekali saat tamu pertama mengklaim kursi. */
+  guestToken?: string;
   room: LiveRoomState;
+};
+
+/** Sticker kamera live; koordinat relatif terhadap pratinjau 4:3. */
+export type LiveStickerPlacement = {
+  id: string;
+  stickerId: number;
+  imageUrl: string;
+  label: string;
+  /** Pusat sticker, 0–1 terhadap lebar/tinggi pratinjau. */
+  x: number;
+  y: number;
+  /** Ukuran relatif terhadap lebar pratinjau. */
+  size: number;
+  /** Rotasi derajat searah jarum jam. */
+  rotation: number;
 };
 
 export const LIVE_CONTROL_TOPIC = "panoricam-live-control";
@@ -51,8 +68,10 @@ export type LiveControlMessage =
       frameId: number | null;
       completedRounds: number;
       result: LiveResultInfo | null;
+      backgroundId?: string | null;
     }
   | { type: "frame"; frameId: number }
+  | { type: "background"; backgroundId: string }
   | { type: "capture_start"; round: number; frameId: number; countdownMs: number }
   | { type: "capture_failed"; round: number; message: string }
   | { type: "capture_cancel"; round: number; message: string }

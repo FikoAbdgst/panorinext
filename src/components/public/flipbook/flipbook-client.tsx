@@ -12,6 +12,7 @@ import {
   BoothToast,
   type ToastType,
 } from "@/components/public/booth/booth-toast"
+import { BusyOverlay } from "@/components/public/loading-overlay"
 import { FlipbookAssembleOverlay } from "@/components/public/flipbook/flipbook-assemble-overlay"
 import { FlipbookFramePickerModal } from "@/components/public/flipbook/flipbook-frame-picker-modal"
 import { FlipbookTestimonialModal } from "@/components/public/flipbook/flipbook-testimonial-modal"
@@ -334,6 +335,8 @@ export function FlipbookClient({
   const [coverEditBase, setCoverEditBase] = useState<string | null>(null)
   const [isPreparingCover, setIsPreparingCover] = useState(false)
   const [isAssembling, setIsAssembling] = useState(false)
+  /** Label overlay loading transparan (muat frame / buka kamera). */
+  const [busyLabel, setBusyLabel] = useState<string | null>(null)
 
   const [photos, setPhotos] = useState<Array<string | null>>(emptyPhotos)
   const [activeIndex, setActiveIndex] = useState(0)
@@ -498,6 +501,7 @@ export function FlipbookClient({
       }
       setFacingMode(mode)
       setCameraError(null)
+      setBusyLabel(null)
     },
     [],
   )
@@ -506,6 +510,7 @@ export function FlipbookClient({
     async (mode: FacingMode) => {
       if (typeof navigator === "undefined" || !navigator.mediaDevices) {
         setCameraError("Kamera tidak tersedia di perangkat ini.")
+        setBusyLabel(null)
         return
       }
 
@@ -551,6 +556,7 @@ export function FlipbookClient({
         setCameraError(
           "Gagal mengakses kamera. Izinkan kamera di browser, lalu tekan Coba lagi.",
         )
+        setBusyLabel(null)
         return
       }
 
@@ -942,18 +948,40 @@ export function FlipbookClient({
 
   /** Ganti frame = sesi baru: foto dan cover lama langsung dibuang. */
   const handleSelectFrame = useCallback(
-    (id: number) => {
+    async (id: number) => {
       if (id === selectedFrameId) return
       cancelCapture()
-      setSelectedFrameId(id)
       setIsAssembling(false)
       if (assemblyTimerRef.current !== null) {
         window.clearTimeout(assemblyTimerRef.current)
         assemblyTimerRef.current = null
       }
+      const nextFrame = frames.find((frame) => frame.id === id) ?? null
+      const urls = [
+        nextFrame?.cover?.imageUrl ?? null,
+        nextFrame?.back?.imageUrl ?? null,
+        ...(nextFrame?.pages ?? []).map((asset) => asset?.imageUrl ?? null),
+      ].filter((url): url is string => Boolean(url))
+      if (urls.length > 0) {
+        setBusyLabel("Memuat frame…")
+        try {
+          await Promise.all(
+            urls.map((url) => {
+              const image = new window.Image()
+              image.src = url
+              return image.decode().catch(() => undefined)
+            }),
+          )
+        } catch {
+          /* Tetap lanjut walau pratinjau frame gagal di-decode. */
+        }
+        await new Promise((resolve) => window.setTimeout(resolve, 220))
+      }
+      setSelectedFrameId(id)
       resetPhotos()
+      setBusyLabel(null)
     },
-    [cancelCapture, resetPhotos, selectedFrameId],
+    [cancelCapture, frames, resetPhotos, selectedFrameId],
   )
 
   /**
@@ -1023,6 +1051,8 @@ export function FlipbookClient({
           onDone={dismissToast}
         />
       ) : null}
+      <BusyOverlay show={busyLabel !== null} label={busyLabel ?? "Memuat…"} />
+      <BusyOverlay show={isPreparingCover} label="Menyiapkan cover…" />
 
       {stage === "frame" ? (
         <FlipbookWizard
@@ -1032,6 +1062,7 @@ export function FlipbookClient({
           onStartCapture={() => {
             const firstEmpty = photos.findIndex((photo) => !photo)
             setActiveIndex(firstEmpty === -1 ? 0 : firstEmpty)
+            setBusyLabel("Membuka kamera…")
             setStage("capture")
           }}
         />

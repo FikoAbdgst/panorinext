@@ -4,8 +4,8 @@
  * 5/9/13/17 = pangkal jari, 8/12/16/20 = ujung jari).
  */
 export type HandLandmark = {
-  x: number
-  y: number
+  x: number;
+  y: number;
   z?: number
 }
 
@@ -46,11 +46,13 @@ const PALM_FINGERS: readonly FingerChain[] = [
   [17, 18, 19, 20], // kelingking
 ]
 
-/* Ambang cukup longgar untuk tangan yang sedikit miring, tetapi tetap menolak
- * jari yang menggulung ke telapak. */
-const STRAIGHT_ANGLE_DEG = 145
-const REACH_RATIO = 1.22
-const MIN_PALM_SPAN = 0.045
+/* Ambang dibuat longgar supaya tangan yang miring, agak dekat/jauh dari kamera,
+ * atau dibaca dari kamera depan HP tetap dikenali. Minimal 3 dari 4 jari lurus
+ * sudah dianggap telapak terbuka (satu jari boleh tertekuk sedikit). */
+const STRAIGHT_ANGLE_DEG = 128
+const REACH_RATIO = 1.1
+const MIN_PALM_SPAN = 0.028
+const MIN_EXTENDED_FINGERS = 3
 
 function distance(a: HandLandmark, b: HandLandmark): number {
   const dx = a.x - b.x
@@ -86,9 +88,9 @@ function isFingerExtended(
 }
 
 /**
- * True bila empat jari utama lurus dan terbuka (telapak menghadap kamera atau
- * punggung tangan, keduanya sama-sama terbaca). Ibu jari tidak diwajibkan agar
- * gestur tetap mudah dikenali dari berbagai sudut.
+ * True bila telapak terbuka menghadap kamera (atau punggung tangan). Ibu jari
+ * tidak diwajibkan dan cukup 3 dari 4 jari utama yang lurus agar gestur mudah
+ * dikenali dari berbagai sudut dan cahaya.
  */
 export function isOpenPalm(
   landmarks: ReadonlyArray<HandLandmark> | null | undefined,
@@ -98,7 +100,9 @@ export function isOpenPalm(
   const middleMcp = landmarks[9]
   if (!wrist || !middleMcp) return false
   if (distance(wrist, middleMcp) < MIN_PALM_SPAN) return false
-  return PALM_FINGERS.every((finger) =>
-    isFingerExtended(landmarks, finger),
-  )
+  let extended = 0
+  for (const finger of PALM_FINGERS) {
+    if (isFingerExtended(landmarks, finger)) extended += 1
+  }
+  return extended >= MIN_EXTENDED_FINGERS
 }

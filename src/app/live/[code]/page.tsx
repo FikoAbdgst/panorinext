@@ -4,6 +4,8 @@ import { redirect } from "next/navigation";
 import { connection } from "next/server";
 
 import { LiveRoomClient } from "@/components/public/live/live-room-client";
+import { listActiveBackgrounds } from "@/lib/backgrounds/queries";
+import type { BoothBackground } from "@/lib/backgrounds/types";
 import { isLiveFeatureConfigured } from "@/lib/live/config";
 import { formatLiveDateTime } from "@/lib/live/links";
 import {
@@ -12,6 +14,8 @@ import {
   isLiveRoomExpired,
   listLiveFrames,
 } from "@/lib/live/queries";
+import { listActiveStickers } from "@/lib/stickers/queries";
+import type { BoothSticker } from "@/lib/stickers/types";
 import {
   isValidRoomCode,
   normalizeRoomCode,
@@ -134,10 +138,21 @@ export default async function LiveRoomPage({
   }
 
   let frames: LiveFrame[] = [];
-  try {
-    frames = await listLiveFrames();
-  } catch {
-    frames = [];
+  let stickers: BoothSticker[] = [];
+  let backgrounds: BoothBackground[] = [];
+  const [framesResult, stickersResult, backgroundsResult] = await Promise.allSettled([
+    listLiveFrames(),
+    listActiveStickers(),
+    listActiveBackgrounds(),
+  ]);
+  if (framesResult.status === "fulfilled") {
+    frames = framesResult.value;
+  }
+  if (stickersResult.status === "fulfilled") {
+    stickers = stickersResult.value;
+  }
+  if (backgroundsResult.status === "fulfilled") {
+    backgrounds = backgroundsResult.value;
   }
 
   return (
@@ -146,6 +161,8 @@ export default async function LiveRoomPage({
       initialFrameId={room.frame_id}
       expiresAt={room.expires_at}
       frames={frames}
+      stickers={stickers}
+      backgrounds={backgrounds}
     />
   );
 }

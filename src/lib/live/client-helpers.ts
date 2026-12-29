@@ -14,6 +14,7 @@ export const COUNTDOWN_MS = 3000;
 export const ROUND_TIMEOUT_MS = COUNTDOWN_MS + 25000;
 export const MAX_GUEST_PHOTO_BYTES = 15 * 1024 * 1024;
 export const HOST_TOKEN_PREFIX = "panoricam:live:host:";
+export const GUEST_TOKEN_PREFIX = "panoricam:live:guest:";
 
 export const CAMERA_OPTIONS = {
   resolution: { width: 1280, height: 720, frameRate: 24 },
@@ -56,6 +57,35 @@ export function resolveHostTokenFromUrl(code: string): string | null {
   }
 }
 
+/** Ambil token tamu tersimpan (identitas perangkat tamu pertama). */
+export function loadStoredGuestToken(code: string): string | null {
+  if (typeof window === "undefined") return null;
+  try {
+    return window.localStorage.getItem(`${GUEST_TOKEN_PREFIX}${code}`);
+  } catch {
+    return null;
+  }
+}
+
+/** Simpan token tamu setelah kursi tamu berhasil diklaim. */
+export function storeGuestToken(code: string, token: string): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(`${GUEST_TOKEN_PREFIX}${code}`, token);
+  } catch {
+    // localStorage bisa diblokir; reconnect di tab yang sama tetap jalan.
+  }
+}
+
+export function clearStoredGuestToken(code: string): void {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.removeItem(`${GUEST_TOKEN_PREFIX}${code}`);
+  } catch {
+    // abaikan
+  }
+}
+
 export async function loadStoredPhoto(blob: Blob): Promise<StoredPhoto> {
   const { image, objectUrl } = await loadImageFromBlob(blob);
   return { image, objectUrl };
@@ -83,6 +113,29 @@ export function uint8ToBlob(bytes: Uint8Array, type: string): Blob {
   return new Blob([bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) as ArrayBuffer], {
     type,
   });
+}
+
+export function blobToDataUrl(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === "string") {
+        resolve(reader.result);
+      } else {
+        reject(new Error("Gagal membaca gambar."));
+      }
+    };
+    reader.onerror = () => reject(new Error("Gagal membaca gambar."));
+    reader.readAsDataURL(blob);
+  });
+}
+
+export async function dataUrlToBlob(dataUrl: string): Promise<Blob> {
+  const response = await fetch(dataUrl);
+  if (!response.ok) {
+    throw new Error("Gagal memproses gambar hasil edit.");
+  }
+  return response.blob();
 }
 
 export async function publishControlMessage(

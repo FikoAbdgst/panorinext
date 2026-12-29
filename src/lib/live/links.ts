@@ -28,5 +28,5 @@ export function formatLiveDateTime(value: string | number | Date): string {
 }
 
 export function formatLiveSlots(slotCount: number): string {
-  return `${slotCount} slot · ${Math.floor(slotCount / 2)}× jepret`;
+  return `${slotCount} slot · ${slotCount}× jepret berdua`;
 }

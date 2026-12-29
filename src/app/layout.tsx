@@ -5,6 +5,8 @@ import Script from "next/script";
 import "aos/dist/aos.css";
 import "./globals.css";
 
+import { RouteLoadingOverlay } from "@/components/public/loading-overlay";
+
 const poppins = Poppins({
   variable: "--font-poppins",
   subsets: ["latin"],
@@ -23,6 +25,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
     <html lang="id" className={`${poppins.variable} h-full antialiased`}>
       <body className="min-h-full flex flex-col">
         {children}
+        <RouteLoadingOverlay />
         <Script id="refresh-scroll-restore" strategy="beforeInteractive">
           {`
             try {

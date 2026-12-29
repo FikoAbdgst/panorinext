@@ -3,8 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 
-const FOCUS_RING =
-  "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BF3131] focus-visible:ring-offset-2 focus-visible:ring-offset-[#FFFBF3]";
+import { LIVE_FOCUS_RING as FOCUS_RING } from "@/lib/live/styles";
 
 export function LiveCreateRoom({
   disabled,
@@ -50,12 +49,12 @@ export function LiveCreateRoom({
   };
 
   return (
-    <div className="flex flex-col items-start gap-2.5">
+    <div className="flex flex-col items-stretch gap-2.5 sm:items-start">
       <button
         type="button"
         onClick={() => void createRoom()}
         disabled={disabled || loading}
-        className={`inline-flex min-h-12 items-center justify-center gap-2 rounded-lg bg-[#BF3131] px-6 py-3 text-sm font-bold text-[#FEF3E2] shadow-[3px_3px_0_#7A1C1C] transition hover:-translate-y-0.5 hover:bg-[#A02828] active:translate-y-0 disabled:pointer-events-none disabled:opacity-55 disabled:shadow-none ${FOCUS_RING}`}
+        className={`inline-flex min-h-12 w-full items-center justify-center gap-2 rounded-lg bg-[#BF3131] px-6 py-3 text-sm font-bold text-[#FFFBF3] shadow-[3px_3px_0_#7A1C1C] transition hover:-translate-y-0.5 hover:bg-[#A02828] active:translate-y-0 disabled:pointer-events-none disabled:opacity-55 disabled:shadow-none sm:w-auto ${FOCUS_RING}`}
       >
         {loading ? (
           <>

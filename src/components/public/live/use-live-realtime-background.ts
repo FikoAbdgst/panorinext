@@ -1,0 +1,337 @@
+"use client";
+
+import { useEffect, useState, type RefObject } from "react";
+import type { ImageSegmenter } from "@mediapipe/tasks-vision";
+
+import type { BoothBackground } from "@/lib/backgrounds/types";
+import {
+  isBackgroundActive,
+  uploadedBackgroundImageUrl,
+} from "@/lib/booth/backgrounds";
+import { getCoverSourceRect } from "@/lib/frames/geometry";
+
+export type RealtimeBackgroundStatus = "idle" | "loading" | "ready" | "error";
+
+const WASM_PATH = "/mediapipe/wasm";
+const MODEL_PATH = "/models/selfie_segmenter.tflite";
+/* Pratinjau 4:3 berukuran kecil: cukup tajam di layar HP, ringan untuk CPU. */
+const PREVIEW_WIDTH = 384;
+const PREVIEW_HEIGHT = 288;
+const SEGMENT_INTERVAL_MS = 70;
+const MASK_LOW = 0.28;
+const MASK_HIGH = 0.78;
+const MAX_INFERENCE_ERRORS = 4;
+
+let gpuSegmenterPromise: Promise<ImageSegmenter> | null = null;
+let cpuSegmenterPromise: Promise<ImageSegmenter> | null = null;
+
+async function createSegmenter(
+  delegate: "GPU" | "CPU",
+): Promise<ImageSegmenter> {
+  const vision = await import("@mediapipe/tasks-vision");
+  const fileset = await vision.FilesetResolver.forVisionTasks(WASM_PATH);
+  return vision.ImageSegmenter.createFromOptions(fileset, {
+    baseOptions: { modelAssetPath: MODEL_PATH, delegate },
+    runningMode: "VIDEO",
+    outputConfidenceMasks: true,
+    outputCategoryMask: false,
+  });
+}
+
+function loadSegmenter(preferCpu = false): Promise<ImageSegmenter> {
+  if (preferCpu) {
+    if (!cpuSegmenterPromise) {
+      cpuSegmenterPromise = createSegmenter("CPU").catch((error) => {
+        cpuSegmenterPromise = null;
+        throw error;
+      });
+    }
+    return cpuSegmenterPromise;
+  }
+  if (!gpuSegmenterPromise) {
+    gpuSegmenterPromise = createSegmenter("GPU")
+      .catch(() => createSegmenter("CPU"))
+      .catch((error) => {
+        gpuSegmenterPromise = null;
+        throw error;
+      });
+  }
+  return gpuSegmenterPromise;
+}
+
+const backgroundImageCache = new Map<string, Promise<HTMLImageElement>>();
+
+function loadBackgroundImage(url: string): Promise<HTMLImageElement> {
+  const cached = backgroundImageCache.get(url);
+  if (cached) return cached;
+  const promise = new Promise<HTMLImageElement>((resolve, reject) => {
+    const image = new Image();
+    image.decoding = "async";
+    image.onload = () => resolve(image);
+    image.onerror = () => reject(new Error("Gambar latar gagal dimuat."));
+    image.src = url;
+  });
+  backgroundImageCache.set(url, promise);
+  promise.catch(() => {
+    if (backgroundImageCache.get(url) === promise) {
+      backgroundImageCache.delete(url);
+    }
+  });
+  return promise;
+}
+
+/**
+ * Ganti latar kamera secara langsung (realtime) di pratinjau lokal.
+ * Segmentasi orang berjalan di perangkat dengan model selfie segmenter
+ * MediaPipe; latar pilihan digambar di belakang orang setiap beberapa frame.
+ * Latar digambar langsung ke canvas (bukan dibaca per piksel) supaya canvas
+ * tidak terblokir aturan keamanan gambar lintas domain.
+ */
+export function useLiveRealtimeBackground({
+  videoRef,
+  canvasRef,
+  backgroundId,
+  backgrounds,
+  enabled,
+}: {
+  videoRef: RefObject<HTMLVideoElement | null>;
+  canvasRef: RefObject<HTMLCanvasElement | null>;
+  backgroundId: string;
+  backgrounds: BoothBackground[];
+  enabled: boolean;
+}): { active: boolean; status: RealtimeBackgroundStatus } {
+  const [status, setStatus] = useState<RealtimeBackgroundStatus>("idle");
+  const imageUrl = isBackgroundActive(backgroundId)
+    ? uploadedBackgroundImageUrl(backgroundId, backgrounds)
+    : null;
+  const url = imageUrl ?? "";
+  const active = enabled && Boolean(imageUrl);
+
+  useEffect(() => {
+    if (!active || !url) return;
+    let cancelled = false;
+    let rafId = 0;
+    let lastSegmentAt = 0;
+    let errors = 0;
+    let cpuRetryTried = false;
+    let segmenter: ImageSegmenter | null = null;
+    let backgroundImage: HTMLImageElement | null = null;
+    let bgCover = { sx: 0, sy: 0, sw: 0, sh: 0 };
+    let mask: Float32Array | null = null;
+    let maskW = 0;
+    let maskH = 0;
+    let maskMap: Int32Array | null = null;
+    let maskMapKey = "";
+
+    const frameCanvas = document.createElement("canvas");
+    frameCanvas.width = PREVIEW_WIDTH;
+    frameCanvas.height = PREVIEW_HEIGHT;
+    const frameCtx = frameCanvas.getContext("2d", {
+      willReadFrequently: true,
+    });
+    const personCanvas = document.createElement("canvas");
+    personCanvas.width = PREVIEW_WIDTH;
+    personCanvas.height = PREVIEW_HEIGHT;
+    const personCtx = personCanvas.getContext("2d");
+
+    const fail = () => {
+      cancelled = true;
+      window.cancelAnimationFrame(rafId);
+      setStatus("error");
+    };
+
+    const tick = (now: number) => {
+      if (cancelled) return;
+      rafId = window.requestAnimationFrame(tick);
+      const video = videoRef.current;
+      const canvas = canvasRef.current;
+      if (!video || !canvas) return;
+      if (video.readyState < 2 || video.videoWidth <= 0 || video.videoHeight <= 0) {
+        return;
+      }
+      if (!frameCtx || !personCtx || !backgroundImage) return;
+      if (canvas.width !== PREVIEW_WIDTH || canvas.height !== PREVIEW_HEIGHT) {
+        canvas.width = PREVIEW_WIDTH;
+        canvas.height = PREVIEW_HEIGHT;
+      }
+      const ctx = canvas.getContext("2d");
+      if (!ctx) return;
+
+      /* Video diputar cermin seperti pratinjau self-view; latar tidak. */
+      const videoCover = getCoverSourceRect(
+        video.videoWidth,
+        video.videoHeight,
+        PREVIEW_WIDTH,
+        PREVIEW_HEIGHT,
+      );
+      frameCtx.setTransform(1, 0, 0, 1, 0, 0);
+      frameCtx.clearRect(0, 0, PREVIEW_WIDTH, PREVIEW_HEIGHT);
+      frameCtx.save();
+      frameCtx.translate(PREVIEW_WIDTH, 0);
+      frameCtx.scale(-1, 1);
+      frameCtx.drawImage(
+        video,
+        videoCover.sx,
+        videoCover.sy,
+        videoCover.sw,
+        videoCover.sh,
+        0,
+        0,
+        PREVIEW_WIDTH,
+        PREVIEW_HEIGHT,
+      );
+      frameCtx.restore();
+
+      /* Segmentasi memakai frame pratinjau yang sudah dicermin & dipotong:
+       * posisi mask otomatis sama dengan yang terlihat, dan resolusi tetap
+       * kecil berapa pun resolusi kamera. */
+      if (segmenter && now - lastSegmentAt >= SEGMENT_INTERVAL_MS) {
+        lastSegmentAt = now;
+        try {
+          segmenter.segmentForVideo(frameCanvas, now, (result) => {
+            try {
+              const confidence = result.confidenceMasks?.[0];
+              if (confidence) {
+                const width = confidence.width;
+                const height = confidence.height;
+                const data = confidence.getAsFloat32Array();
+                if (!mask || maskW !== width || maskH !== height) {
+                  mask = new Float32Array(data.length);
+                  maskW = width;
+                  maskH = height;
+                  mask.set(data);
+                } else {
+                  /* Haluskan antar-frame supaya tepi orang tidak berkedip. */
+                  for (let i = 0; i < data.length; i += 1) {
+                    mask[i] = mask[i] * 0.45 + data[i] * 0.55;
+                  }
+                }
+              }
+            } finally {
+              result.close();
+            }
+          });
+          errors = 0;
+        } catch {
+          errors += 1;
+          if (!cpuRetryTried && errors >= 2) {
+            /* Delegate GPU kadang membuat inferensi gagal; coba ulang di CPU. */
+            cpuRetryTried = true;
+            errors = 0;
+            try {
+              segmenter.close();
+            } catch {
+              /* abaikan */
+            }
+            segmenter = null;
+            void loadSegmenter(true)
+              .then((instance) => {
+                if (!cancelled) segmenter = instance;
+              })
+              .catch(() => {
+                if (!cancelled) fail();
+              });
+          } else if (errors >= MAX_INFERENCE_ERRORS) {
+            fail();
+            return;
+          }
+        }
+      }
+
+      const frameData = frameCtx.getImageData(
+        0,
+        0,
+        PREVIEW_WIDTH,
+        PREVIEW_HEIGHT,
+      );
+
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, PREVIEW_WIDTH, PREVIEW_HEIGHT);
+      ctx.imageSmoothingEnabled = true;
+      ctx.imageSmoothingQuality = "high";
+      ctx.drawImage(
+        backgroundImage,
+        bgCover.sx,
+        bgCover.sy,
+        bgCover.sw,
+        bgCover.sh,
+        0,
+        0,
+        PREVIEW_WIDTH,
+        PREVIEW_HEIGHT,
+      );
+
+      if (!mask || maskW <= 0 || maskH <= 0) {
+        /* Mask belum siap: tampilkan video asli di atas latar. */
+        ctx.drawImage(frameCanvas, 0, 0);
+        return;
+      }
+
+      const mapKey = `${maskW}x${maskH}`;
+      if (!maskMap || maskMapKey !== mapKey) {
+        maskMap = new Int32Array(PREVIEW_WIDTH * PREVIEW_HEIGHT);
+        for (let y = 0; y < PREVIEW_HEIGHT; y += 1) {
+          const my = Math.min(
+            maskH - 1,
+            Math.max(0, Math.floor(((y + 0.5) / PREVIEW_HEIGHT) * maskH)),
+          );
+          for (let x = 0; x < PREVIEW_WIDTH; x += 1) {
+            const mx = Math.min(
+              maskW - 1,
+              Math.max(0, Math.floor(((x + 0.5) / PREVIEW_WIDTH) * maskW)),
+            );
+            maskMap[y * PREVIEW_WIDTH + x] = my * maskW + mx;
+          }
+        }
+        maskMapKey = mapKey;
+      }
+
+      /* Simpan hanya piksel orang (alpha = keyakinan mask), lalu tumpuk. */
+      const pixels = frameData.data;
+      const map = maskMap;
+      const range = MASK_HIGH - MASK_LOW;
+      for (let i = 0, p = 3; i < map.length; i += 1, p += 4) {
+        let alpha = (mask[map[i]] - MASK_LOW) / range;
+        if (alpha <= 0) alpha = 0;
+        else if (alpha >= 1) alpha = 1;
+        pixels[p] = alpha * 255;
+      }
+      personCtx.putImageData(frameData, 0, 0);
+      ctx.drawImage(personCanvas, 0, 0);
+    };
+
+    const boot = async () => {
+      await Promise.resolve();
+      if (cancelled) return;
+      setStatus("loading");
+      try {
+        const [image, instance] = await Promise.all([
+          loadBackgroundImage(url),
+          loadSegmenter(),
+        ]);
+        if (cancelled) return;
+        backgroundImage = image;
+        bgCover = getCoverSourceRect(
+          image.naturalWidth || image.width,
+          image.naturalHeight || image.height,
+          PREVIEW_WIDTH,
+          PREVIEW_HEIGHT,
+        );
+        segmenter = instance;
+        setStatus("ready");
+        rafId = window.requestAnimationFrame(tick);
+      } catch {
+        if (!cancelled) setStatus("error");
+      }
+    };
+
+    void boot();
+
+    return () => {
+      cancelled = true;
+      window.cancelAnimationFrame(rafId);
+    };
+  }, [active, url, videoRef, canvasRef]);
+
+  return { active, status };
+}

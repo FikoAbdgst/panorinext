@@ -36,9 +36,15 @@ const WASM_PATH = "/mediapipe/wasm"
 const MODEL_PATH = "/models/hand_landmarker.task"
 /* Sekitar 12-14 deteksi per detik: cukup responsif untuk gestur tahan 550 ms
  * tanpa membebani CPU/GPU perangkat. */
-const DETECT_INTERVAL_MS = 70
+const DETECT_INTERVAL_MS = 55
 /* Tangan harus benar-benar turun sebentar sebelum gestur berikutnya diterima. */
-const RELEASE_CONFIRM_MS = 240
+const RELEASE_CONFIRM_MS = 220
+/* Jeda singkat saat palm sempat hilang satu-dua frame (umum di kamera HP)
+ * supaya hitungan tahan tidak direset total. */
+const PALM_LOSS_GRACE_MS = 260
+/* Bila currentTime macet (umum di sebagian browser HP), tetap jalankan
+ * deteksi berkala agar gestur tidak pernah lolos. */
+const STALE_FRAME_RETRY_MS = 220
 const MAX_INFERENCE_ERRORS = 6
 
 /**
@@ -210,7 +216,8 @@ export function useHandsFreeCapture({
         return
       }
       if (now - lastDetectAt < DETECT_INTERVAL_MS) return
-      if (video.currentTime === lastVideoTime) return
+      const sameFrame = video.currentTime === lastVideoTime
+      if (sameFrame && now - lastDetectAt < STALE_FRAME_RETRY_MS) return
       lastDetectAt = now
       lastVideoTime = video.currentTime
 
@@ -232,6 +239,7 @@ export function useHandsFreeCapture({
 
       let holding = false
       if (palm) {
+        lastPalmAt = now
         if (awaiting) {
           /* Tangan belum turun sejak jepretan sebelumnya: tahan dulu. */
           holdStart = null
@@ -245,15 +253,21 @@ export function useHandsFreeCapture({
           if (held >= HANDS_FREE_HOLD_MS) {
             holdStart = null
             awaiting = true
-            lastPalmAt = now
             setShownProgress(0)
             setAwaitingRelease(true)
             latestRef.current.onTrigger()
           }
         }
       } else {
-        holdStart = null
-        setShownProgress(0)
+        if (holdStart !== null && now - lastPalmAt < PALM_LOSS_GRACE_MS) {
+          /* Tahan sebentar: anggap masih memegang gestur. */
+          const held = now - holdStart
+          holding = held > 0
+          setShownProgress(held / HANDS_FREE_HOLD_MS)
+        } else {
+          holdStart = null
+          setShownProgress(0)
+        }
         if (awaiting && now - lastPalmAt >= RELEASE_CONFIRM_MS) {
           awaiting = false
           setAwaitingRelease(false)
@@ -283,9 +297,11 @@ export function useHandsFreeCapture({
             },
             runningMode: "VIDEO",
             numHands: 1,
-            minHandDetectionConfidence: 0.55,
-            minHandPresenceConfidence: 0.55,
-            minTrackingConfidence: 0.55,
+            /* Ambang lebih rendah agar tangan tetap terbaca di kamera HP
+             * dengan cahaya redup atau jarak agak jauh. */
+            minHandDetectionConfidence: 0.35,
+            minHandPresenceConfidence: 0.35,
+            minTrackingConfidence: 0.4,
           })
 
         let instance: HandLandmarker

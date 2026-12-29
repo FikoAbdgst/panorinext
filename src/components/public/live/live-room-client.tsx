@@ -5,28 +5,69 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 
 import { BoothToast, type ToastType } from "@/components/public/booth/booth-toast";
+import { StripEditor } from "@/components/public/booth/strip-editor";
+import { BusyOverlay } from "@/components/public/loading-overlay";
+import type { BoothBackground } from "@/lib/backgrounds/types";
+import {
+  ORIGINAL_BACKGROUND_ID,
+  backgroundLabel,
+  isBackgroundActive,
+  replacePhotoBackground,
+  uploadedBackgroundImageUrl,
+} from "@/lib/booth/backgrounds";
+import {
+  createOverlayId,
+  stripFilterCss,
+  type StripFilterValue,
+  type StripOverlay,
+} from "@/lib/booth/decorate";
+import { loadImage } from "@/lib/frames/image";
 import {
   COUNTDOWN_MS,
+  GUEST_TOKEN_PREFIX,
   HOST_TOKEN_PREFIX,
   ROUND_TIMEOUT_MS,
+  blobToDataUrl,
   combinePhotoChunks,
+  dataUrlToBlob,
   loadStoredPhoto,
   publishControlMessage,
   saveLiveResult,
   uint8ToBlob,
   type StoredPhoto,
 } from "@/lib/live/client-helpers";
-import { captureVideoFrame, composeLiveStrip } from "@/lib/live/compose";
+import {
+  LIVE_PREVIEW_ASPECT,
+  captureVideoFrame,
+  composeLiveSlotPhoto,
+  composeLiveStrip,
+} from "@/lib/live/compose";
 import { formatLiveDateTime, formatLiveSlots } from "@/lib/live/links";
+import {
+  LIVE_BTN_ON_DARK,
+  LIVE_BTN_PRIMARY,
+  LIVE_BTN_QUIET,
+  LIVE_BTN_SECONDARY,
+  LIVE_CARD,
+  LIVE_EYEBROW,
+  LIVE_FOCUS_RING,
+} from "@/lib/live/styles";
 import {
   LIVE_CONTROL_TOPIC,
   LIVE_PHOTO_TOPIC,
   type LiveControlMessage,
   type LiveFrame,
   type LiveResultInfo,
+  type LiveStickerPlacement,
   type LiveTokenResponse,
 } from "@/lib/live/types";
+import type { BoothSticker } from "@/lib/stickers/types";
 
+import {
+  LiveCameraEffectsPanel,
+  LiveCameraStickerLayer,
+  MAX_LIVE_STICKERS,
+} from "./live-camera-effects";
 import { LiveFramePickerModal } from "./live-frame-picker-modal";
 import { LiveResultOverlay } from "./live-result-overlay";
 import { LiveStripPreview } from "./live-strip-preview";
@@ -35,12 +76,14 @@ import {
   type PhotoStreamReader,
 } from "./use-live-connection";
 import { useLiveOrigin, useLiveQr } from "./use-live-qr";
+import { useLiveRealtimeBackground } from "./use-live-realtime-background";
 
 type SessionPhase =
   | "idle"
   | "countdown"
   | "capturing"
   | "waiting"
+  | "processing"
   | "composing"
   | "saving";
 
@@ -54,15 +97,23 @@ type ToastState = {
 type ActiveHostRound = {
   round: number;
   frameId: number;
-  hostImage?: StoredPhoto;
-  guestImage?: StoredPhoto;
+  /** Data URL foto host mentah (sudah filter/stiker) sebelum latar & kolase. */
+  hostRaw?: string;
+  /** Data URL foto tamu mentah (sudah filter/stiker) sebelum latar & kolase. */
+  guestRaw?: string;
+  finalizing?: boolean;
   completed: boolean;
 };
 
-const FOCUS_RING =
-  "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#BF3131] focus-visible:ring-offset-2 focus-visible:ring-offset-[#FFFBF3]";
-const BTN_PRIMARY = `inline-flex min-h-11 items-center justify-center gap-2 rounded-lg bg-[#BF3131] px-4 py-2.5 text-sm font-semibold text-[#FEF3E2] shadow-[2px_2px_0_#7A1C1C] transition hover:-translate-y-0.5 hover:bg-[#A02828] active:translate-y-0 disabled:pointer-events-none disabled:opacity-50 disabled:shadow-none ${FOCUS_RING}`;
-const BTN_SECONDARY = `inline-flex min-h-10 items-center justify-center gap-2 rounded-lg border border-[#BF3131]/30 bg-[#FFFBF3] px-3.5 py-2 text-xs font-semibold text-[#BF3131] transition hover:border-[#BF3131] hover:bg-[#FEF3E2] disabled:pointer-events-none disabled:opacity-50 ${FOCUS_RING}`;
+/** Foto mentah host + tamu untuk satu slot, dipakai ulang saat ganti latar. */
+type RawSlotSources = {
+  host: string;
+  guest: string;
+};
+
+const FOCUS_RING = LIVE_FOCUS_RING;
+const BTN_PRIMARY = LIVE_BTN_PRIMARY;
+const BTN_SECONDARY = LIVE_BTN_SECONDARY;
 
 const STATUS_LABEL: Record<string, { text: string; dot: string }> = {
   loading: { text: "Menyiapkan…", dot: "bg-[#C98A2B]" },
@@ -78,11 +129,15 @@ export function LiveRoomClient({
   initialFrameId,
   expiresAt,
   frames,
+  stickers,
+  backgrounds,
 }: {
   code: string;
   initialFrameId: number | null;
   expiresAt: string;
   frames: LiveFrame[];
+  stickers: BoothSticker[];
+  backgrounds: BoothBackground[];
 }) {
   const router = useRouter();
   const [frameId, setFrameId] = useState<number | null>(initialFrameId);
@@ -94,19 +149,54 @@ export function LiveRoomClient({
   const [resultOpen, setResultOpen] = useState(false);
   const [resultPreviewUrl, setResultPreviewUrl] = useState<string | null>(null);
   const [resultSaveError, setResultSaveError] = useState<string | null>(null);
+  const [editorBase, setEditorBase] = useState<{
+    dataUrl: string;
+    width: number;
+    height: number;
+  } | null>(null);
+  const [editorOpen, setEditorOpen] = useState(false);
+  const [hasPendingResult, setHasPendingResult] = useState(false);
+  const [cameraFilter, setCameraFilter] = useState<StripFilterValue>("none");
+  const [cameraStickers, setCameraStickers] = useState<
+    LiveStickerPlacement[]
+  >([]);
+  const [selectedStickerId, setSelectedStickerId] = useState<string | null>(
+    null,
+  );
   const [pickerOpen, setPickerOpen] = useState(false);
   const [savingFrame, setSavingFrame] = useState(false);
+  const [backgroundId, setBackgroundId] = useState<string>(
+    ORIGINAL_BACKGROUND_ID,
+  );
+  const [backgroundBusy, setBackgroundBusy] = useState(false);
+  const [backgroundSlow, setBackgroundSlow] = useState(false);
+  const [backgroundProgress, setBackgroundProgress] = useState<{
+    percent: number;
+    text: string;
+  } | null>(null);
   const [toast, setToast] = useState<ToastState | null>(null);
   const [inviteCopied, setInviteCopied] = useState(false);
   const [captureClickBusy, setCaptureClickBusy] = useState(false);
 
   const frameIdRef = useRef<number | null>(initialFrameId);
+  const localCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const backgroundIdRef = useRef<string>(ORIGINAL_BACKGROUND_ID);
+  const backgroundVersionRef = useRef(0);
+  const slotRawSourcesRef = useRef<Array<RawSlotSources | null>>([]);
   const framesRef = useRef(frames);
   const completedRoundsRef = useRef(0);
   const phaseRef = useRef<SessionPhase>("idle");
   const photosRef = useRef<Array<StoredPhoto | null>>([]);
   const resultRef = useRef<LiveResultInfo | null>(null);
   const resultPreviewUrlRef = useRef<string | null>(null);
+  const pendingResultRef = useRef<{
+    blob: Blob;
+    width: number;
+    height: number;
+    frame: LiveFrame;
+  } | null>(null);
+  const cameraFilterRef = useRef<StripFilterValue>("none");
+  const cameraStickersRef = useRef<LiveStickerPlacement[]>([]);
   const hostTokenRef = useRef<string | null>(null);
   const activeRoundRef = useRef<ActiveHostRound | null>(null);
   const guestRoundRef = useRef<number | null>(null);
@@ -170,7 +260,18 @@ export function LiveRoomClient({
   const busy = phase !== "idle";
   const mediaNotice = cameraError ?? micError;
   const statusMeta = STATUS_LABEL[status] ?? STATUS_LABEL.loading;
-  const maxRounds = currentFrame?.pairCount ?? 0;
+  const maxRounds = currentFrame?.roundCount ?? 0;
+  const realtimeBackground = useLiveRealtimeBackground({
+    videoRef: localVideoRef,
+    canvasRef: localCanvasRef,
+    backgroundId,
+    backgrounds,
+    enabled: camOn,
+  });
+  const filterCss =
+    cameraFilter === "none" ? undefined : stripFilterCss(cameraFilter);
+  const showRealtimeBackground =
+    camOn && realtimeBackground.active && realtimeBackground.status === "ready";
 
   // ---------------------------------------------------------------------------
   // Helper sinkronisasi state <-> ref
@@ -225,11 +326,19 @@ export function LiveRoomClient({
     setSlotPhotos(next);
   }
 
+  function setSlotRawSource(index: number, pair: RawSlotSources | null) {
+    const next = [...slotRawSourcesRef.current];
+    while (next.length <= index) next.push(null);
+    next[index] = pair;
+    slotRawSourcesRef.current = next;
+  }
+
   function clearAllPhotos() {
     for (const photo of photosRef.current) {
       if (photo) URL.revokeObjectURL(photo.objectUrl);
     }
     photosRef.current = [];
+    slotRawSourcesRef.current = [];
     setSlotPhotos([]);
   }
 
@@ -239,6 +348,84 @@ export function LiveRoomClient({
     }
     resultPreviewUrlRef.current = url;
     setResultPreviewUrl(url);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Efek kamera (filter + sticker) milik peserta lokal
+  // ---------------------------------------------------------------------------
+  function updateCameraFilter(next: StripFilterValue) {
+    cameraFilterRef.current = next;
+    setCameraFilter(next);
+  }
+
+  function updateCameraStickers(next: LiveStickerPlacement[]) {
+    cameraStickersRef.current = next;
+    setCameraStickers(next);
+  }
+
+  function addCameraSticker(sticker: BoothSticker) {
+    const current = cameraStickersRef.current;
+    if (current.length >= MAX_LIVE_STICKERS) {
+      showToast(
+        `Maksimal ${MAX_LIVE_STICKERS} stiker per foto. Hapus salah satu dulu.`,
+        "info",
+        3000,
+      );
+      return;
+    }
+    const offsets: Array<[number, number]> = [
+      [0, 0],
+      [-0.18, -0.16],
+      [0.18, -0.16],
+      [0.18, 0.18],
+      [-0.18, 0.18],
+      [0, 0.24],
+      [0, -0.24],
+      [0.22, 0],
+    ];
+    const [dx, dy] = offsets[current.length % offsets.length];
+    const placement: LiveStickerPlacement = {
+      id: createOverlayId(),
+      stickerId: sticker.id,
+      imageUrl: sticker.imageUrl,
+      label: sticker.name,
+      x: Math.min(0.84, Math.max(0.16, 0.5 + dx)),
+      y: Math.min(0.84, Math.max(0.16, 0.5 + dy)),
+      size: 0.22,
+      rotation: 0,
+    };
+    updateCameraStickers([...current, placement]);
+    setSelectedStickerId(placement.id);
+  }
+
+  function updateCameraSticker(
+    id: string,
+    patch: Partial<
+      Pick<LiveStickerPlacement, "x" | "y" | "size" | "rotation">
+    >,
+  ) {
+    updateCameraStickers(
+      cameraStickersRef.current.map((sticker) =>
+        sticker.id === id ? { ...sticker, ...patch } : sticker,
+      ),
+    );
+  }
+
+  function removeCameraSticker(id: string) {
+    updateCameraStickers(
+      cameraStickersRef.current.filter((sticker) => sticker.id !== id),
+    );
+    setSelectedStickerId((current) => (current === id ? null : current));
+  }
+
+  function clearCameraStickers() {
+    updateCameraStickers([]);
+    setSelectedStickerId(null);
+  }
+
+  function clearCameraEffects() {
+    updateCameraFilter("none");
+    clearCameraStickers();
   }
 
   // ---------------------------------------------------------------------------
@@ -307,32 +494,42 @@ export function LiveRoomClient({
       frameId: frameIdRef.current,
       completedRounds: completedRoundsRef.current,
       result: resultRef.current,
+      backgroundId: backgroundIdRef.current,
     });
+  }
+
+  /** Perbarui latar tanpa memproses ulang foto (dipakai tamu dari host). */
+  function updateBackgroundState(nextBackgroundId: string) {
+    if (nextBackgroundId === backgroundIdRef.current) return;
+    backgroundIdRef.current = nextBackgroundId;
+    setBackgroundId(nextBackgroundId);
   }
 
   // ---------------------------------------------------------------------------
   // Finalisasi hasil (host)
   // ---------------------------------------------------------------------------
-  async function finalizeStrip(frame: LiveFrame) {
-    if (phaseRef.current === "composing" || phaseRef.current === "saving") return;
-    updatePhase("composing");
-    setCountdown(null);
+  async function savePendingResult() {
+    const pending = pendingResultRef.current;
+    if (!pending) return;
+    if (phaseRef.current === "composing" || phaseRef.current === "saving") {
+      return;
+    }
+    updatePhase("saving");
     let previewUrl: string | null = null;
     try {
-      const photos = frame.slots.map(
-        (_, index) => photosRef.current[index]?.image ?? null,
-      );
-      const composed = await composeLiveStrip(frame, photos);
-      previewUrl = URL.createObjectURL(composed.blob);
-      updatePhase("saving");
+      previewUrl = URL.createObjectURL(pending.blob);
       const saved = await saveLiveResult({
         code,
         hostToken: hostTokenRef.current ?? "",
-        frame,
-        width: composed.width,
-        height: composed.height,
-        blob: composed.blob,
+        frame: pending.frame,
+        width: pending.width,
+        height: pending.height,
+        blob: pending.blob,
       });
+      pendingResultRef.current = null;
+      setHasPendingResult(false);
+      setEditorBase(null);
+      setEditorOpen(false);
       setResultPreview(previewUrl);
       previewUrl = null;
       updateResult(saved);
@@ -354,6 +551,295 @@ export function LiveRoomClient({
     }
   }
 
+  async function finalizeStrip(frame: LiveFrame) {
+    if (phaseRef.current === "composing" || phaseRef.current === "saving") {
+      return;
+    }
+    updatePhase("composing");
+    setCountdown(null);
+    try {
+      const photos = frame.slots.map(
+        (_, index) => photosRef.current[index]?.image ?? null,
+      );
+      const composed = await composeLiveStrip(frame, photos);
+      pendingResultRef.current = {
+        blob: composed.blob,
+        width: composed.width,
+        height: composed.height,
+        frame,
+      };
+      setHasPendingResult(true);
+      setResultSaveError(null);
+      const dataUrl = await blobToDataUrl(composed.blob);
+      setEditorBase({
+        dataUrl,
+        width: composed.width,
+        height: composed.height,
+      });
+      updatePhase("idle");
+      setEditorOpen(true);
+    } catch (error) {
+      updatePhase("idle");
+      const message =
+        error instanceof Error
+          ? error.message
+          : "Gagal menyiapkan hasil live.";
+      setResultSaveError(message);
+      showToast(`Hasil gagal disiapkan: ${message}`, "error", 4600);
+    }
+  }
+
+  async function handleEditorApply(result: {
+    image: string;
+    overlays: StripOverlay[];
+    filter: StripFilterValue;
+  }) {
+    const pending = pendingResultRef.current;
+    if (!pending) {
+      setEditorOpen(false);
+      return;
+    }
+    try {
+      const blob = await dataUrlToBlob(result.image);
+      pendingResultRef.current = { ...pending, blob };
+      setEditorBase({
+        dataUrl: result.image,
+        width: pending.width,
+        height: pending.height,
+      });
+      setEditorOpen(false);
+      await savePendingResult();
+    } catch (error) {
+      setEditorOpen(false);
+      const message =
+        error instanceof Error
+          ? error.message
+          : "Gagal memproses hasil edit.";
+      setResultSaveError(message);
+      showToast(`Gagal memproses hasil edit: ${message}`, "error", 4600);
+    }
+  }
+
+  async function handleEditorSkip() {
+    setEditorOpen(false);
+    await savePendingResult();
+  }
+
+  // ---------------------------------------------------------------------------
+  // Latar foto (AI) & kolase host + tamu per slot
+  // ---------------------------------------------------------------------------
+  async function buildSlotPhotoForBackground(input: {
+    raw: RawSlotSources;
+    frame: LiveFrame;
+    slotIndex: number;
+    backgroundId: string;
+    onProgress?: (percent: number, text: string) => void;
+  }): Promise<{ photo: StoredPhoto; failed: boolean }> {
+    const { raw, frame, slotIndex, backgroundId } = input;
+    const slot = frame.slots[slotIndex];
+    if (!slot) throw new Error("Slot frame tidak ditemukan.");
+    let hostSource = raw.host;
+    let guestSource = raw.guest;
+    let failed = false;
+
+    if (isBackgroundActive(backgroundId)) {
+      const backgroundImageUrl = uploadedBackgroundImageUrl(
+        backgroundId,
+        backgrounds,
+      );
+      const frameContext = { imageUrl: frame.imageUrl, name: frame.name };
+      try {
+        hostSource = await replacePhotoBackground(
+          raw.host,
+          backgroundId,
+          frameContext,
+          (percent, text) =>
+            input.onProgress?.(
+              Math.round(percent * 0.45),
+              text || "Memproses latar host…",
+            ),
+          backgroundImageUrl,
+        );
+        guestSource = await replacePhotoBackground(
+          raw.guest,
+          backgroundId,
+          frameContext,
+          (percent, text) =>
+            input.onProgress?.(
+              45 + Math.round(percent * 0.45),
+              text || "Memproses latar tamu…",
+            ),
+          backgroundImageUrl,
+        );
+      } catch {
+        failed = true;
+        hostSource = raw.host;
+        guestSource = raw.guest;
+      }
+    }
+
+    input.onProgress?.(92, "Menggabungkan foto berdua…");
+    const [hostImage, guestImage] = await Promise.all([
+      loadImage(hostSource),
+      loadImage(guestSource),
+    ]);
+    const combined = await composeLiveSlotPhoto(hostImage, guestImage, slot);
+    const photo = await loadStoredPhoto(combined.blob);
+    input.onProgress?.(100, "Foto berdua siap.");
+    return { photo, failed };
+  }
+
+  async function rebuildPendingStrip(frame: LiveFrame) {
+    const pending = pendingResultRef.current;
+    if (!pending) return;
+    const composed = await composeLiveStrip(
+      frame,
+      frame.slots.map(
+        (_, index) => photosRef.current[index]?.image ?? null,
+      ),
+    );
+    const dataUrl = await blobToDataUrl(composed.blob);
+    pendingResultRef.current = {
+      ...pending,
+      blob: composed.blob,
+      width: composed.width,
+      height: composed.height,
+    };
+    setEditorBase({
+      dataUrl,
+      width: composed.width,
+      height: composed.height,
+    });
+  }
+
+  async function handleSelectBackground(nextBackgroundId: string) {
+    if (roleRef.current !== "host" || backgroundBusy) return;
+    if (resultRef.current) return;
+    if (phaseRef.current !== "idle" || activeRoundRef.current) return;
+    if (nextBackgroundId === backgroundIdRef.current) return;
+    const frame = findFrame(frameIdRef.current);
+    if (!frame) {
+      showToast("Pilih frame live dulu sebelum mengganti latar.", "warning");
+      return;
+    }
+
+    const version = backgroundVersionRef.current + 1;
+    backgroundVersionRef.current = version;
+    backgroundIdRef.current = nextBackgroundId;
+    setBackgroundId(nextBackgroundId);
+    void publishControl({ type: "background", backgroundId: nextBackgroundId });
+
+    const indexes = slotRawSourcesRef.current
+      .map((source, index) => (source ? index : -1))
+      .filter((index) => index >= 0);
+    const nextLabel = backgroundLabel(nextBackgroundId, backgrounds);
+
+    if (indexes.length === 0) {
+      showToast(
+        isBackgroundActive(nextBackgroundId)
+          ? `Latar ${nextLabel} dipilih. Tampil langsung di kamera.`
+          : "Latar asli dipilih.",
+        "info",
+        3000,
+      );
+      return;
+    }
+
+    setBackgroundSlow(false);
+    setBackgroundBusy(true);
+    let failedCount = 0;
+    try {
+      for (let position = 0; position < indexes.length; position += 1) {
+        const index = indexes[position];
+        const pair = slotRawSourcesRef.current[index];
+        if (!pair) continue;
+        if (backgroundVersionRef.current !== version) return;
+        setBackgroundProgress({
+          percent: Math.round((position / indexes.length) * 100),
+          text: `Latar ${nextLabel} · foto ${position + 1}/${indexes.length}`,
+        });
+        try {
+          const built = await buildSlotPhotoForBackground({
+            raw: pair,
+            frame,
+            slotIndex: index,
+            backgroundId: nextBackgroundId,
+            onProgress: (percent, text) => {
+              if (backgroundVersionRef.current !== version) return;
+              setBackgroundProgress({
+                percent: Math.round(
+                  ((position + percent / 100) / indexes.length) * 100,
+                ),
+                text,
+              });
+            },
+          });
+          if (backgroundVersionRef.current !== version) {
+            URL.revokeObjectURL(built.photo.objectUrl);
+            return;
+          }
+          if (built.failed) failedCount += 1;
+          setSlotPhoto(index, built.photo);
+        } catch {
+          if (backgroundVersionRef.current !== version) return;
+          failedCount += 1;
+          try {
+            const fallback = await buildSlotPhotoForBackground({
+              raw: pair,
+              frame,
+              slotIndex: index,
+              backgroundId: ORIGINAL_BACKGROUND_ID,
+            });
+            if (backgroundVersionRef.current !== version) {
+              URL.revokeObjectURL(fallback.photo.objectUrl);
+              return;
+            }
+            setSlotPhoto(index, fallback.photo);
+          } catch {
+            // Biarkan foto lama terpasang bila penyusunan ulang gagal total.
+          }
+        }
+      }
+
+      if (backgroundVersionRef.current !== version) return;
+      if (pendingResultRef.current) {
+        setBackgroundProgress({
+          percent: 100,
+          text: "Menyusun ulang photostrip…",
+        });
+        try {
+          await rebuildPendingStrip(frame);
+        } catch {
+          if (backgroundVersionRef.current === version) {
+            showToast(
+              "Latar foto sudah diganti, tetapi photostrip gagal disusun ulang. Coba pilih latar lagi.",
+              "warning",
+              4400,
+            );
+          }
+        }
+      }
+      if (backgroundVersionRef.current !== version) return;
+      if (!isBackgroundActive(nextBackgroundId)) {
+        showToast("Latar asli dikembalikan.", "info", 2400);
+      } else {
+        showToast(
+          failedCount > 0
+            ? `Latar diganti, tetapi ${failedCount} foto gagal diproses AI dan memakai latar asli.`
+            : `Latar foto diganti ke ${nextLabel}.`,
+          failedCount > 0 ? "warning" : "success",
+          3600,
+        );
+      }
+    } finally {
+      if (backgroundVersionRef.current === version) {
+        setBackgroundBusy(false);
+        setBackgroundProgress(null);
+        setBackgroundSlow(false);
+      }
+    }
+  }
+
   // ---------------------------------------------------------------------------
   // Putaran host
   // ---------------------------------------------------------------------------
@@ -368,9 +854,12 @@ export function LiveRoomClient({
     clearHostTimeout();
     cancelCountdown();
     setCountdown(null);
-    const base = (round - 1) * 2;
-    removeSlotPhoto(base);
-    removeSlotPhoto(base + 1);
+    setBackgroundBusy(false);
+    setBackgroundProgress(null);
+    setBackgroundSlow(false);
+    const slotIndex = round - 1;
+    removeSlotPhoto(slotIndex);
+    setSlotRawSource(slotIndex, null);
     updatePhase("idle");
     if (options?.broadcast !== false) {
       void publishControl({
@@ -382,12 +871,13 @@ export function LiveRoomClient({
     if (message) showToast(message, "error", 4400);
   }
 
-  function completeHostRound(active: ActiveHostRound) {
+  async function finishHostRound(active: ActiveHostRound) {
     if (
       active.completed ||
+      active.finalizing ||
       activeRoundRef.current !== active ||
-      !active.hostImage ||
-      !active.guestImage
+      !active.hostRaw ||
+      !active.guestRaw
     ) {
       return;
     }
@@ -396,14 +886,87 @@ export function LiveRoomClient({
       cancelHostRound(active.round, "Frame tidak ditemukan. Pilih frame lagi.");
       return;
     }
+    const slotIndex = active.round - 1;
+    if (!frame.slots[slotIndex]) {
+      cancelHostRound(active.round, "Slot frame tidak ditemukan.");
+      return;
+    }
+    active.finalizing = true;
+    clearHostTimeout();
+    updatePhase("processing");
+
+    const rawPair: RawSlotSources = {
+      host: active.hostRaw,
+      guest: active.guestRaw,
+    };
+    const targetBackground = backgroundIdRef.current;
+    const useBackground = isBackgroundActive(targetBackground);
+    if (useBackground) {
+      setBackgroundSlow(false);
+      setBackgroundBusy(true);
+      setBackgroundProgress({
+        percent: 0,
+        text: "Menyiapkan latar foto…",
+      });
+    }
+
+    let built: { photo: StoredPhoto; failed: boolean };
+    try {
+      built = await buildSlotPhotoForBackground({
+        raw: rawPair,
+        frame,
+        slotIndex,
+        backgroundId: targetBackground,
+        onProgress: useBackground
+          ? (percent, text) => {
+              if (activeRoundRef.current === active) {
+                setBackgroundProgress({ percent, text });
+              }
+            }
+          : undefined,
+      });
+    } catch (error) {
+      if (activeRoundRef.current === active) {
+        if (useBackground) {
+          setBackgroundBusy(false);
+          setBackgroundProgress(null);
+        }
+        active.finalizing = false;
+        cancelHostRound(
+          active.round,
+          error instanceof Error
+            ? error.message
+            : "Foto berdua gagal disusun. Putaran diulang.",
+        );
+      }
+      return;
+    }
+
+    if (activeRoundRef.current !== active || active.completed) {
+      URL.revokeObjectURL(built.photo.objectUrl);
+      return;
+    }
+    if (useBackground) {
+      setBackgroundBusy(false);
+      setBackgroundProgress(null);
+    }
+
+    setSlotRawSource(slotIndex, rawPair);
+    setSlotPhoto(slotIndex, built.photo);
     active.completed = true;
     activeRoundRef.current = null;
-    clearHostTimeout();
     updateCompletedRounds(active.round);
     updatePhase("idle");
     setCountdown(null);
     void publishControl({ type: "round_complete", round: active.round });
-    if (active.round >= frame.pairCount) {
+    if (built.failed) {
+      showToast(
+        "Latar AI gagal diproses untuk putaran ini. Foto memakai latar asli.",
+        "warning",
+        4200,
+      );
+    }
+    if (active.round >= frame.roundCount) {
       void finalizeStrip(frame);
     } else {
       showToast(
@@ -416,7 +979,9 @@ export function LiveRoomClient({
 
   async function startHostRound() {
     if (roleRef.current !== "host" || captureClickBusy) return;
-    if (activeRoundRef.current || phaseRef.current !== "idle") return;
+    if (activeRoundRef.current || phaseRef.current !== "idle" || backgroundBusy) {
+      return;
+    }
     const frame = findFrame(frameIdRef.current);
     if (!frame) {
       showToast("Pilih frame live terlebih dahulu.", "warning");
@@ -442,7 +1007,7 @@ export function LiveRoomClient({
       return;
     }
     const round = completedRoundsRef.current + 1;
-    if (round > frame.pairCount) {
+    if (round > frame.roundCount) {
       showToast("Semua slot frame sudah terisi.", "info");
       return;
     }
@@ -486,7 +1051,11 @@ export function LiveRoomClient({
       try {
         const video = localVideoRef.current;
         if (!video) throw new Error("Pratinjau kamera belum siap.");
-        blob = await captureVideoFrame(video);
+        blob = await captureVideoFrame(video, {
+          filter: cameraFilterRef.current,
+          stickers: cameraStickersRef.current,
+          previewAspect: LIVE_PREVIEW_ASPECT,
+        });
       } catch (error) {
         if (activeRoundRef.current === active) {
           cancelHostRound(
@@ -500,24 +1069,20 @@ export function LiveRoomClient({
       }
       if (activeRoundRef.current !== active) return;
 
-      let stored: StoredPhoto;
+      let rawDataUrl: string;
       try {
-        stored = await loadStoredPhoto(blob);
+        rawDataUrl = await blobToDataUrl(blob);
       } catch {
         if (activeRoundRef.current === active) {
           cancelHostRound(round, "Foto host tidak bisa diproses. Coba lagi.");
         }
         return;
       }
-      if (activeRoundRef.current !== active) {
-        URL.revokeObjectURL(stored.objectUrl);
-        return;
-      }
-      active.hostImage = stored;
-      setSlotPhoto(2 * (round - 1), stored);
+      if (activeRoundRef.current !== active) return;
+      active.hostRaw = rawDataUrl;
       setCountdown(null);
-      if (active.guestImage) {
-        completeHostRound(active);
+      if (active.guestRaw) {
+        await finishHostRound(active);
       } else {
         updatePhase("waiting");
       }
@@ -538,12 +1103,10 @@ export function LiveRoomClient({
       return;
     }
 
-    let stored: StoredPhoto;
+    let rawDataUrl: string;
     try {
       const bytes = combinePhotoChunks(await reader.readAll());
-      stored = await loadStoredPhoto(
-        uint8ToBlob(bytes, "image/jpeg"),
-      );
+      rawDataUrl = await blobToDataUrl(uint8ToBlob(bytes, "image/jpeg"));
     } catch {
       if (activeRoundRef.current === active) {
         cancelHostRound(
@@ -556,14 +1119,12 @@ export function LiveRoomClient({
     if (
       activeRoundRef.current !== active ||
       active.completed ||
-      active.guestImage
+      active.guestRaw
     ) {
-      URL.revokeObjectURL(stored.objectUrl);
       return;
     }
-    active.guestImage = stored;
-    setSlotPhoto(2 * (active.round - 1) + 1, stored);
-    if (active.hostImage) completeHostRound(active);
+    active.guestRaw = rawDataUrl;
+    if (active.hostRaw) await finishHostRound(active);
   }
 
   // ---------------------------------------------------------------------------
@@ -609,7 +1170,11 @@ export function LiveRoomClient({
       const video = localVideoRef.current;
       if (!video) throw new Error("Pratinjau kamera belum siap.");
       if (!camOn) throw new Error("Kamera sedang dimatikan.");
-      blob = await captureVideoFrame(video);
+      blob = await captureVideoFrame(video, {
+        filter: cameraFilterRef.current,
+        stickers: cameraStickersRef.current,
+        previewAspect: LIVE_PREVIEW_ASPECT,
+      });
     } catch (error) {
       if (guestRoundRef.current !== round) return;
       guestRoundRef.current = null;
@@ -687,6 +1252,9 @@ export function LiveRoomClient({
             Math.max(0, Math.floor(message.completedRounds)),
           );
         }
+        if (typeof message.backgroundId === "string") {
+          updateBackgroundState(message.backgroundId);
+        }
         const syncedResult = message.result ?? null;
         updateResult(syncedResult);
         setResultOpen(Boolean(syncedResult));
@@ -695,6 +1263,12 @@ export function LiveRoomClient({
       case "frame": {
         if (typeof message.frameId === "number" && findFrame(message.frameId)) {
           updateFrameId(message.frameId);
+        }
+        break;
+      }
+      case "background": {
+        if (typeof message.backgroundId === "string") {
+          updateBackgroundState(message.backgroundId);
         }
         break;
       }
@@ -766,6 +1340,7 @@ export function LiveRoomClient({
         cancelCountdown();
         updatePhase("idle");
         setCountdown(null);
+        updateBackgroundState(ORIGINAL_BACKGROUND_ID);
         updateCompletedRounds(0);
         updateResult(null);
         setResultOpen(false);
@@ -780,6 +1355,11 @@ export function LiveRoomClient({
   // ---------------------------------------------------------------------------
   async function handleSelectFrame(frame: LiveFrame) {
     if (roleRef.current !== "host" || savingFrame) return;
+    if (backgroundBusy) {
+      setPickerOpen(false);
+      showToast("Tunggu proses latar selesai sebelum mengganti frame.", "warning");
+      return;
+    }
     if (activeRoundRef.current || phaseRef.current !== "idle") {
       setPickerOpen(false);
       showToast("Tunggu proses jepretan selesai sebelum mengganti frame.", "warning");
@@ -845,8 +1425,8 @@ export function LiveRoomClient({
     }
     if (
       activeRoundRef.current ||
-      phaseRef.current === "composing" ||
-      phaseRef.current === "saving"
+      backgroundBusy ||
+      phaseRef.current !== "idle"
     ) {
       showToast("Tunggu proses selesai sebelum memulai sesi baru.", "warning");
       return;
@@ -864,7 +1444,18 @@ export function LiveRoomClient({
     clearHostTimeout();
     cancelCountdown();
     setCountdown(null);
+    backgroundVersionRef.current += 1;
+    backgroundIdRef.current = ORIGINAL_BACKGROUND_ID;
+    setBackgroundId(ORIGINAL_BACKGROUND_ID);
+    setBackgroundBusy(false);
+    setBackgroundProgress(null);
+    setBackgroundSlow(false);
     clearAllPhotos();
+    pendingResultRef.current = null;
+    setHasPendingResult(false);
+    setEditorBase(null);
+    setEditorOpen(false);
+    clearCameraEffects();
     updateCompletedRounds(0);
     updatePhase("idle");
     setResultPreview(null);
@@ -879,6 +1470,7 @@ export function LiveRoomClient({
     // harus memakai kode baru.
     try {
       window.localStorage.removeItem(`${HOST_TOKEN_PREFIX}${code}`);
+      window.localStorage.removeItem(`${GUEST_TOKEN_PREFIX}${code}`);
     } catch {
       // localStorage bisa diblokir; abaikan.
     }
@@ -888,15 +1480,19 @@ export function LiveRoomClient({
   function handleRetryConnection() {
     const active = activeRoundRef.current;
     if (active) {
-      const base = (active.round - 1) * 2;
-      removeSlotPhoto(base);
-      removeSlotPhoto(base + 1);
+      const slotIndex = active.round - 1;
+      removeSlotPhoto(slotIndex);
+      setSlotRawSource(slotIndex, null);
     }
     activeRoundRef.current = null;
     guestRoundRef.current = null;
     clearHostTimeout();
     cancelCountdown();
     setCountdown(null);
+    backgroundVersionRef.current += 1;
+    setBackgroundBusy(false);
+    setBackgroundProgress(null);
+    setBackgroundSlow(false);
     updatePhase("idle");
     retry();
   }
@@ -926,7 +1522,14 @@ export function LiveRoomClient({
   }, [code]);
 
   useEffect(() => {
+    if (!backgroundBusy) return;
+    const timer = window.setTimeout(() => setBackgroundSlow(true), 6000);
+    return () => window.clearTimeout(timer);
+  }, [backgroundBusy]);
+
+  useEffect(() => {
     return () => {
+      backgroundVersionRef.current += 1;
       clearCountdownTimers();
       if (hostTimeoutRef.current !== null) {
         window.clearTimeout(hostTimeoutRef.current);
@@ -939,6 +1542,7 @@ export function LiveRoomClient({
         if (photo) URL.revokeObjectURL(photo.objectUrl);
       }
       photosRef.current = [];
+      slotRawSourcesRef.current = [];
       if (resultPreviewUrlRef.current) {
         URL.revokeObjectURL(resultPreviewUrlRef.current);
         resultPreviewUrlRef.current = null;
@@ -1048,6 +1652,7 @@ export function LiveRoomClient({
     camOn &&
     remoteHasVideo &&
     !busy &&
+    !backgroundBusy &&
     !captureClickBusy &&
     Boolean(currentFrame) &&
     completedRounds < maxRounds &&
@@ -1056,29 +1661,36 @@ export function LiveRoomClient({
     ? "Sesi selesai — lihat hasil"
     : !currentFrame
       ? "Frame belum tersedia"
-      : completedRounds >= maxRounds
-        ? phase === "composing" || phase === "saving"
-          ? "Menyusun photostrip…"
-          : "Semua slot sudah terisi"
-        : phase === "countdown"
-          ? "Hitung mundur…"
-          : phase === "capturing"
-            ? "Mengambil foto…"
-            : phase === "waiting"
-              ? "Menunggu foto tamu…"
-              : !partnerPresent
-                ? "Menunggu tamu bergabung"
-                : !camOn
-                  ? "Nyalakan kamera dulu"
-                  : !remoteHasVideo
-                    ? "Menunggu kamera tamu menyala"
-                    : `Jepret putaran ${completedRounds + 1} dari ${maxRounds}`;
+      : hasPendingResult
+        ? phase === "saving"
+          ? "Menyimpan photostrip…"
+          : "Photostrip siap disimpan"
+        : completedRounds >= maxRounds
+          ? phase === "composing" || phase === "saving"
+            ? "Menyusun photostrip…"
+            : "Semua slot sudah terisi"
+          : phase === "countdown"
+            ? "Hitung mundur…"
+            : phase === "capturing"
+              ? "Mengambil foto…"
+              : phase === "waiting"
+                ? "Menunggu foto tamu…"
+                : phase === "processing"
+                  ? "Memproses foto berdua…"
+                  : !partnerPresent
+                  ? "Menunggu tamu bergabung"
+                  : !camOn
+                    ? "Nyalakan kamera dulu"
+                    : !remoteHasVideo
+                      ? "Menunggu kamera tamu menyala"
+                      : `Jepret putaran ${completedRounds + 1} dari ${maxRounds}`;
   const showRetrySave =
     isHost &&
     Boolean(currentFrame) &&
     completedRounds >= maxRounds &&
     maxRounds > 0 &&
     !result &&
+    !hasPendingResult &&
     phase === "idle" &&
     Boolean(resultSaveError);
   const roundForOverlay = Math.min(completedRounds + 1, Math.max(maxRounds, 1));
@@ -1127,6 +1739,20 @@ export function LiveRoomClient({
         </div>
       </div>
 
+      <BusyOverlay show={savingFrame} label="Memuat frame…" />
+      <BusyOverlay
+        show={
+          phase === "processing" || phase === "composing" || phase === "saving"
+        }
+        label={
+          phase === "saving"
+            ? "Menyimpan photostrip…"
+            : phase === "processing"
+              ? "Memproses foto berdua…"
+              : "Menyusun photostrip…"
+        }
+      />
+
       <div className="mt-5 grid gap-5 lg:grid-cols-[minmax(0,1fr)_340px] lg:items-start">
         {/* Kolom panggilan video & kontrol */}
         <section className="min-w-0 space-y-4" aria-label="Panggilan video live">
@@ -1141,10 +1767,45 @@ export function LiveRoomClient({
                   muted
                   aria-label="Video kamera kamu"
                   className={`h-full w-full object-cover transition-opacity ${camOn ? "opacity-100" : "opacity-0"}`}
-                  style={{ transform: "scaleX(-1)" }}
+                  style={{
+                    transform: "scaleX(-1)",
+                    filter: showRealtimeBackground ? undefined : filterCss,
+                  }}
                 />
+                {camOn && realtimeBackground.active ? (
+                  <canvas
+                    ref={localCanvasRef}
+                    aria-hidden="true"
+                    className={`pointer-events-none absolute inset-0 z-[1] h-full w-full transition-opacity duration-200 ${
+                      realtimeBackground.status === "ready"
+                        ? "opacity-100"
+                        : "opacity-0"
+                    }`}
+                    style={{ filter: filterCss }}
+                  />
+                ) : null}
+                {camOn &&
+                realtimeBackground.active &&
+                realtimeBackground.status === "loading" ? (
+                  <span className="pointer-events-none absolute bottom-2 left-2.5 z-20 inline-flex items-center gap-1.5 rounded-full bg-[#2A0A0A]/75 px-2 py-0.5 text-[10px] font-semibold text-[#FEF3E2] backdrop-blur-sm">
+                    <span
+                      aria-hidden="true"
+                      className="h-2.5 w-2.5 animate-spin rounded-full border-2 border-[#FEF3E2]/30 border-t-[#FEF3E2]"
+                    />
+                    Menyiapkan latar…
+                  </span>
+                ) : null}
+                {camOn ? (
+                  <LiveCameraStickerLayer
+                    stickers={cameraStickers}
+                    selectedId={selectedStickerId}
+                    disabled={busy || editorOpen}
+                    onSelect={setSelectedStickerId}
+                    onChange={(id, patch) => updateCameraSticker(id, patch)}
+                  />
+                ) : null}
                 {!camOn ? (
-                  <div className="absolute inset-0 flex flex-col items-center justify-center gap-1.5 bg-[#140908] px-4 text-center">
+                  <div className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-1.5 bg-[#140908] px-4 text-center">
                     <span className="text-xs font-semibold text-[#FEF3E2]/90">
                       Kamera kamu mati
                     </span>
@@ -1153,7 +1814,7 @@ export function LiveRoomClient({
                     </span>
                   </div>
                 ) : null}
-                <span className="absolute left-2.5 top-2.5 rounded-full bg-[#2A0A0A]/75 px-2.5 py-1 text-[10px] font-bold uppercase tracking-[0.12em] text-[#FEF3E2] backdrop-blur-sm">
+                <span className="absolute left-2.5 top-2.5 z-20 rounded-full bg-[#2A0A0A]/75 px-2.5 py-1 text-[10px] font-bold uppercase tracking-[0.12em] text-[#FEF3E2] backdrop-blur-sm">
                   {isHost ? "Kamu · Host" : "Kamu · Tamu"}
                 </span>
               </div>
@@ -1253,29 +1914,64 @@ export function LiveRoomClient({
           ) : null}
 
           {/* Kontrol media + aksi host */}
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center">
             <button
               type="button"
               onClick={() => void toggleCamera()}
               disabled={status !== "connected" || busyMedia !== null || busy}
-              className={BTN_SECONDARY}
+              className={`${BTN_SECONDARY} w-full sm:w-auto`}
               aria-pressed={camOn}
             >
-              {busyMedia === "cam" ? "Memproses…" : camOn ? "Kamera: Nyala" : "Kamera: Mati"}
+              <span
+                aria-hidden="true"
+                className={`h-2 w-2 rounded-full ${camOn ? "bg-[#3E8E63]" : "bg-[#BF3131]"}`}
+              />
+              {busyMedia === "cam" ? "Memproses…" : camOn ? "Kamera nyala" : "Kamera mati"}
             </button>
             <button
               type="button"
               onClick={() => void toggleMic()}
               disabled={status !== "connected" || busyMedia !== null || busy}
-              className={BTN_SECONDARY}
+              className={`${BTN_SECONDARY} w-full sm:w-auto`}
               aria-pressed={micOn}
             >
-              {busyMedia === "mic" ? "Memproses…" : micOn ? "Mikrofon: Nyala" : "Mikrofon: Mati"}
+              <span
+                aria-hidden="true"
+                className={`h-2 w-2 rounded-full ${micOn ? "bg-[#3E8E63]" : "bg-[#BF3131]"}`}
+              />
+              {busyMedia === "mic" ? "Memproses…" : micOn ? "Mikrofon nyala" : "Mikrofon mati"}
             </button>
-            <span className="ml-auto hidden text-[11px] text-[#7A5A50] sm:inline">
-              Video & suara lewat LiveKit
+            <span className="col-span-2 text-[11px] text-[#7A5A50] sm:ml-auto">
+              Video &amp; suara lewat LiveKit
             </span>
           </div>
+
+          <LiveCameraEffectsPanel
+            stickers={stickers}
+            filter={cameraFilter}
+            placements={cameraStickers}
+            selectedId={selectedStickerId}
+            onFilterChange={updateCameraFilter}
+            onAddSticker={addCameraSticker}
+            onChangeSticker={updateCameraSticker}
+            onRemoveSticker={removeCameraSticker}
+            onClearStickers={clearCameraStickers}
+            background={
+              isHost && currentFrame
+                ? {
+                    backgrounds,
+                    activeBackgroundId: backgroundId,
+                    busy: backgroundBusy,
+                    progress: backgroundProgress,
+                    slow: backgroundSlow,
+                    disabled: Boolean(result) || busy,
+                    realtimeStatus: realtimeBackground.status,
+                    onSelect: (nextBackgroundId) =>
+                      void handleSelectBackground(nextBackgroundId),
+                  }
+                : undefined
+            }
+          />
 
           {isHost ? (
             <div className="rounded-2xl border border-[#BF3131]/15 bg-[#FFFBF3] p-4 shadow-[0_18px_42px_-36px_rgba(42,10,10,0.6)] sm:p-5">
@@ -1289,7 +1985,7 @@ export function LiveRoomClient({
                       ? "Belum ada frame live yang bisa dipakai."
                       : completedRounds >= maxRounds
                         ? "Semua putaran selesai."
-                        : `Putaran ${Math.min(completedRounds + 1, maxRounds)} dari ${maxRounds} · tiap putaran mengisi 2 slot (host lalu tamu).`}
+                        : `Putaran ${Math.min(completedRounds + 1, maxRounds)} dari ${maxRounds} · tiap putaran mengisi 1 slot berisi foto host dan tamu berdampingan.`}
                   </p>
                 </div>
                 {currentFrame ? (
@@ -1312,6 +2008,25 @@ export function LiveRoomClient({
                   </svg>
                   {captureLabel}
                 </button>
+                {hasPendingResult && !result && phase === "idle" ? (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => setEditorOpen(true)}
+                      disabled={!editorBase}
+                      className={BTN_SECONDARY}
+                    >
+                      {resultSaveError ? "Hias & coba simpan" : "Hias photostrip"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void savePendingResult()}
+                      className={BTN_PRIMARY}
+                    >
+                      {resultSaveError ? "Coba simpan hasil" : "Simpan tanpa hiasan"}
+                    </button>
+                  </>
+                ) : null}
                 {showRetrySave ? (
                   <button
                     type="button"
@@ -1328,11 +2043,11 @@ export function LiveRoomClient({
                     Lihat hasil
                   </button>
                 ) : null}
-                {!result && (completedRounds > 0 || phase !== "idle") ? (
+                {!result && (completedRounds > 0 || phase !== "idle" || hasPendingResult) ? (
                   <button
                     type="button"
                     onClick={() => handleResetSession(true)}
-                    disabled={phase === "composing" || phase === "saving"}
+                    disabled={busy || backgroundBusy}
                     className={BTN_SECONDARY}
                   >
                     Reset sesi
@@ -1403,7 +2118,7 @@ export function LiveRoomClient({
                 {currentFrame ? (
                   <p className="mt-0.5 text-[11px] text-[#7A5A50]">
                     {formatLiveSlots(currentFrame.slots.length)} ·{" "}
-                    {completedRounds}/{currentFrame.pairCount} putaran selesai
+                    {completedRounds}/{currentFrame.roundCount} putaran selesai
                   </p>
                 ) : null}
               </div>
@@ -1411,7 +2126,7 @@ export function LiveRoomClient({
                 <button
                   type="button"
                   onClick={() => setPickerOpen(true)}
-                  disabled={!frames.length || busy || savingFrame}
+                  disabled={!frames.length || busy || backgroundBusy || savingFrame}
                   className={BTN_SECONDARY}
                 >
                   {currentFrame ? "Ganti frame" : "Pilih frame"}
@@ -1424,7 +2139,7 @@ export function LiveRoomClient({
                 <LiveStripPreview
                   frame={currentFrame}
                   photos={isHost ? slotPhotos : []}
-                  className="max-h-[46vh]"
+                  maxHeightVh={46}
                 />
               ) : (
                 <div className="flex aspect-[3/4] items-center justify-center rounded-lg border border-dashed border-[#BF3131]/25 bg-[#FEF3E2]/60 px-4 text-center text-xs leading-relaxed text-[#7A5A50]">
@@ -1436,8 +2151,8 @@ export function LiveRoomClient({
             </div>
             {isHost && currentFrame ? (
               <p className="mt-2.5 text-[11px] leading-relaxed text-[#7A5A50]">
-                Slot merah = foto host (kamu), slot gelap = foto tamu. Frame
-                hanya bisa diganti sebelum jepretan pertama.
+                Tiap slot berisi foto host dan tamu berdampingan. Frame hanya
+                bisa diganti sebelum jepretan pertama.
               </p>
             ) : null}
             {isGuest ? (
@@ -1455,7 +2170,9 @@ export function LiveRoomClient({
               </p>
               <p className="mt-1 text-xs leading-relaxed text-[#7A5A50]">
                 Bagikan kode <span className="font-bold tracking-[0.12em] text-[#2A0A0A]">{code}</span> atau link
-                berikut. Tamu langsung masuk ke panggilan video tanpa ruang tunggu.
+                berikut. Tamu langsung masuk ke panggilan video tanpa ruang
+                tunggu, atau bisa mengetik kode di halaman tamu{" "}
+                <span className="font-semibold text-[#2A0A0A]">/live/masuk</span>.
               </p>
               <div className="mt-3 flex items-center gap-2">
                 <input
@@ -1510,6 +2227,34 @@ export function LiveRoomClient({
           onClose={() => {
             if (!savingFrame) setPickerOpen(false);
           }}
+        />
+      ) : null}
+
+      {editorOpen && editorBase && isHost ? (
+        <StripEditor
+          baseImage={editorBase.dataUrl}
+          stickers={stickers}
+          initialOverlays={[]}
+          initialFilter="none"
+          initialAspectRatio={editorBase.width / editorBase.height}
+          eyebrow="Live Photobooth"
+          title="Hias photostrip kalian"
+          description="Tambahkan stiker, teks, filter, atau ganti latar foto. Tekan simpan untuk mengunci room dan membagikan hasil ke tamu."
+          previewLabel="Pratinjau photostrip"
+          applyLabel="Simpan photostrip"
+          applyBusyLabel="Menyimpan…"
+          skipLabel="Simpan tanpa dekorasi"
+          backgrounds={backgrounds}
+          activeBackgroundId={backgroundId}
+          onSelectBackground={(nextBackgroundId) => {
+            void handleSelectBackground(nextBackgroundId);
+          }}
+          backgroundBusy={backgroundBusy}
+          backgroundProgress={backgroundProgress}
+          backgroundSlow={backgroundSlow}
+          onApply={(edited) => void handleEditorApply(edited)}
+          onSkip={() => void handleEditorSkip()}
+          onClose={() => setEditorOpen(false)}
         />
       ) : null}
 

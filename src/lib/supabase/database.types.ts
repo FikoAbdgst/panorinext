@@ -845,6 +845,8 @@ export type Database = {
           expires_at: string;
           completed_at: string | null;
           result_token: string | null;
+          guest_token_hash: string | null;
+          guest_claimed_at: string | null;
         };
         Insert: {
           id?: string;
@@ -856,6 +858,8 @@ export type Database = {
           expires_at?: string;
           completed_at?: string | null;
           result_token?: string | null;
+          guest_token_hash?: string | null;
+          guest_claimed_at?: string | null;
         };
         Update: {
           id?: string;
@@ -867,6 +871,8 @@ export type Database = {
           expires_at?: string;
           completed_at?: string | null;
           result_token?: string | null;
+          guest_token_hash?: string | null;
+          guest_claimed_at?: string | null;
         };
         Relationships: [
           {

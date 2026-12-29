@@ -1253,22 +1253,25 @@ Fitur free-tool untuk 2 orang di tempat berbeda: host membuat room, membagikan l
 
 ### Setup
 
-1. Jalankan migrasi `supabase/migrations/20261229000001_live_photobooth.sql` dan `supabase/migrations/20261229000002_live_room_single_use.sql` di Supabase (membuat tabel, bucket privat `live-results`, dan kolom kunci sekali pakai).
+1. Jalankan migrasi `supabase/migrations/20261229000001_live_photobooth.sql`, `20261229000002_live_room_single_use.sql`, dan `20261229000003_live_guest_single_seat.sql` di Supabase (membuat tabel, bucket privat `live-results`, kolom kunci sekali pakai, dan kunci kursi tamu).
 2. Buat project gratis di LiveKit Cloud, lalu isi `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET` di `.env.local` (pastikan menyalin secret asli, bukan tampilan tersamar `••••` dari dashboard).
 3. Pastikan Supabase admin (`NEXT_PUBLIC_SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`) sudah terisi.
 4. Set `NEXT_PUBLIC_APP_URL` ke domain publik (mis. `https://panoricam.vercel.app`) agar link undangan tamu, QR, dan link hasil selalu mengarah ke domain tersebut—termasuk saat host menguji di localhost. Jika kosong, sistem memakai origin browser saat ini.
-5. Buka `/live` → **Buat room live** → bagikan link `/live/{KODE}` ke tamu (jangan bagikan URL yang mengandung `#host=...`; token host hanya untuk perangkat host).
+5. Buka `/live` → **Buat room live** → bagikan link `/live/{KODE}` ke tamu (jangan bagikan URL yang mengandung `#host=...`; token host hanya untuk perangkat host). Tamu juga bisa masuk lewat halaman khusus `/live/masuk` dengan mengetik kode room atau menempel link undangan.
 
 Tanpa kredensial LiveKit, `/live` menampilkan pesan bahwa fitur belum dikonfigurasi dan tidak crash.
 
 ### Aturan main
 
-- Room maksimal 2 peserta: `host-{KODE}` dan `guest-{KODE}`. Link tamu langsung masuk panggilan video tanpa ruang tunggu.
+- Room maksimal 2 peserta: `host-{KODE}` dan `guest-{KODE}`. Link tamu langsung masuk panggilan video tanpa ruang tunggu; tamu yang punya kode bisa masuk lewat `/live/masuk`.
 - **Kode room sekali pakai**: setelah photostrip berhasil diunggah dan disimpan, room dikunci (`completed_at` + `result_token`). Token LiveKit baru tidak diterbitkan lagi untuk kode itu, halaman room mengarah ke hasil, dan sesi berikutnya wajib membuat room/kode baru.
-- Hanya **host** yang bisa memilih frame dan menekan tombol jepret. Tamu hanya melihat briefing/status dan hitung mundur.
+- **Kursi tamu terkunci pada tamu pertama**: saat tamu pertama masuk, server mengklaim kursi tamu secara atomik dan menyimpan token tamu di perangkatnya (localStorage). Tamu tersebut tetap bisa reload/reconnect; perangkat/tamu lain yang membuka kode yang sama ditolak (`409 guest_taken`). Untuk mengganti tamu, host harus membuat room baru.
+- Hanya **host** yang bisa memilih frame dan menekan tombol jepret. Tamu melihat briefing/status, hitung mundur, dan panel **Efek kamera** (filter + stiker) untuk fotonya sendiri.
+- **Efek kamera ala booth**: host dan tamu bisa memilih filter (`STRIP_FILTERS`) dan menempel/menggeser/mengatur stiker dari katalog admin sebelum dijepret. Efek dibakar ke JPEG saat capture (`captureVideoFrame`) sehingga foto yang dikirim tamu maupun disusun host sudah membawa filter/stiker masing-masing.
+- Setelah putaran terakhir, host menyusun photostrip dasar lalu membuka meja edit `StripEditor` (stiker, teks, filter, geser/putar) sebelum menekan **Simpan photostrip**. Host bisa memilih **Simpan tanpa dekorasi** atau menutup editor dulu untuk menyimpan nanti.
 - Frame yang bisa dipakai hanya **frame gratis** dengan jumlah slot **genap** (`> 0`).
 - Tiap putaran mengisi 2 slot: foto host di slot genap (`2r`) dan foto tamu di slot ganjil (`2r+1`). Frame 4 slot = 2 putaran, 6 slot = 3 putaran.
-- Foto tamu dikirim ke host lewat LiveKit byte stream (topik `panoricam-live-photo`), lalu host menyusun photostrip lokal memakai pipeline `composeStrip` dan mengunggah PNG ke bucket privat.
+- Foto tamu dikirim ke host lewat LiveKit byte stream (topik `panoricam-live-photo`), lalu host menyusun photostrip lokal memakai pipeline `composeStrip` dan mengunggah PNG ke bucket privat setelah dekorasi akhir disetujui.
 - Room berlaku 24 jam; hasil dan link/QR berlaku 7 hari. Pembersihan data kedaluwarsa dilakukan lazy saat membuat room/hasil baru.
 
 ### Endpoint & halaman
@@ -1276,7 +1279,8 @@ Tanpa kredensial LiveKit, `/live` menampilkan pesan bahwa fitur belum dikonfigur
 | Route | Fungsi |
 | ----- | ------ |
 | `GET /live` | Landing + tombol buat room. |
-| `GET /live/[code]` | Room video call (host & tamu). |
+| `GET /live/masuk` | Halaman khusus tamu: masukkan kode room / tempel link undangan. |
+| `GET /live/[code]` | Room video call (host & tamu), termasuk panel filter & stiker kamera. |
 | `GET /live/hasil/[token]` | Halaman hasil publik: unduh PNG, salin link, QR. |
 | `POST /api/live/rooms` | Buat room; mengembalikan kode + `hostToken` sekali saja. |
 | `POST /api/live/rooms/[code]/token` | Terbitkan token LiveKit (host jika `hostToken` valid, selain itu tamu). |

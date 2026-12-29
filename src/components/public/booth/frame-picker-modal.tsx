@@ -239,7 +239,7 @@ export function FramePickerModal({
           <span className="tabular-nums">
             {filtered.length} dari {frames.length} frame
           </span>
-          <span>Frame aktif ditandai</span>
+          <span>Ketuk frame untuk memakai</span>
         </div>
       </div>
     </div>

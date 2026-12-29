@@ -5,7 +5,9 @@ import { connection } from "next/server";
 import { LiveCreateRoom } from "@/components/public/live/live-create-room";
 import { LiveFrameThumb } from "@/components/public/live/live-frame-thumb";
 import { isLiveFeatureConfigured } from "@/lib/live/config";
+import { formatLiveSlots } from "@/lib/live/links";
 import { listLiveFrames } from "@/lib/live/queries";
+import { LIVE_BTN_SECONDARY, LIVE_CARD } from "@/lib/live/styles";
 import type { LiveFrame } from "@/lib/live/types";
 
 export const metadata: Metadata = {
@@ -19,25 +21,48 @@ export const instant = false;
 const STEPS = [
   {
     number: "01",
-    title: "Host buat room",
+    title: "Buat room",
     body: "Kamu mendapat kode room dan link undangan. Bagikan link itu ke pasanganmu.",
   },
   {
     number: "02",
     title: "Tamu langsung masuk",
-    body: "Begitu link dibuka, video call dan suara langsung tersambung tanpa ruang tunggu.",
+    body: "Link atau kode room langsung menyambungkan video call tanpa ruang tunggu.",
   },
   {
     number: "03",
     title: "Jepret bersamaan",
-    body: "Host memilih frame, menekan tombol jepret, dan kalian berpose di hitung mundur yang sama.",
+    body: "Host memilih frame dan menekan jepret. Kalian berpose di hitung mundur yang sama.",
   },
   {
     number: "04",
     title: "Photostrip jadi",
-    body: "Unduh photostrip PNG atau bagikan lewat link/QR. Hasil tersimpan selama 7 hari.",
+    body: "Unduh PNG atau bagikan lewat link/QR. Hasil tersimpan selama 7 hari.",
   },
 ];
+
+const FEATURES = [
+  "Satu putaran mengisi satu slot berisi foto host + tamu.",
+  "Filter dan stiker kamera untuk masing-masing peserta.",
+  "Ganti latar foto dengan AI, sebelum atau sesudah dijepret.",
+];
+
+function CheckIcon() {
+  return (
+    <svg
+      aria-hidden="true"
+      viewBox="0 0 24 24"
+      className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#BF3131]"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2.4"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <path d="M5 12.5l4.5 4.5L20 7" />
+    </svg>
+  );
+}
 
 export default async function LiveLandingPage() {
   await connection();
@@ -53,6 +78,8 @@ export default async function LiveLandingPage() {
     }
   }
 
+  const featured = frames[0] ?? null;
+  const moreFrames = frames.slice(1, 4);
   const disabledReason = !configured
     ? "Fitur live belum aktif. Isi kredensial Supabase admin dan LiveKit di environment server (lihat .env.example)."
     : loadError
@@ -63,150 +90,234 @@ export default async function LiveLandingPage() {
 
   return (
     <div className="relative overflow-hidden">
-      <div aria-hidden="true" className="lab-paper pointer-events-none absolute inset-0 opacity-50" />
+      <div aria-hidden="true" className="lab-paper pointer-events-none absolute inset-0 opacity-40" />
 
-      <section className="relative mx-auto max-w-7xl px-4 pb-10 pt-10 sm:px-6 sm:pb-14 sm:pt-14 lg:px-8">
-        <div className="grid gap-10 lg:grid-cols-[minmax(0,1.05fr)_minmax(0,0.95fr)] lg:items-center lg:gap-14">
+      <section className="relative mx-auto max-w-6xl px-4 pb-12 pt-8 sm:px-6 sm:pb-16 sm:pt-12 lg:px-8">
+        <div className="grid gap-9 lg:grid-cols-[minmax(0,1.04fr)_minmax(0,0.96fr)] lg:items-center lg:gap-12">
           <div>
-            <p className="inline-flex items-center gap-2 rounded-full border border-[#BF3131]/20 bg-[#FFFBF3] px-3 py-1.5 text-[10px] font-bold uppercase tracking-[0.18em] text-[#BF3131]">
-              <span className="h-1.5 w-1.5 rounded-full bg-[#BF3131]" />
-              Live Photobooth · Jarak Jauh
-            </p>
-            <h1 className="mt-5 text-balance text-[2.75rem] font-extrabold leading-[0.92] tracking-[-0.055em] text-[#2A0A0A] sm:text-6xl lg:text-[4.25rem]">
+            <h1 className="text-balance text-[2.35rem] font-extrabold leading-[0.96] tracking-[-0.045em] text-[#2A0A0A] sm:text-[3.25rem] lg:text-[3.75rem]">
               Photobox berdua,
               <br />
               <span className="text-[#BF3131]">beda kota pun bisa.</span>
             </h1>
-            <p className="mt-5 max-w-xl text-pretty text-sm leading-relaxed text-[#5B3A32] sm:text-base">
+            <p className="mt-4 max-w-lg text-pretty text-sm leading-relaxed text-[#5B3A32] sm:text-base">
               Video call langsung, jepretan sinkron di hitung mundur yang sama,
               lalu photostrip kalian tersusun otomatis. Host cukup bagikan satu
               link — tamu langsung masuk ke panggilan.
             </p>
 
-            <div className="mt-7">
+            <div className="mt-6 flex flex-col items-stretch gap-2.5 sm:flex-row sm:flex-wrap sm:items-center">
               <LiveCreateRoom disabled={Boolean(disabledReason)} disabledReason={disabledReason} />
+              <Link
+                href="/live/masuk"
+                className={`${LIVE_BTN_SECONDARY} min-h-12 px-5 text-sm font-bold`}
+              >
+                <svg
+                  aria-hidden="true"
+                  viewBox="0 0 24 24"
+                  className="h-4 w-4"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.9"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                >
+                  <path d="M14 5h4a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1h-4M10 8l4 4-4 4M14 12H4" />
+                </svg>
+                Masuk sebagai tamu
+              </Link>
             </div>
+            <p className="mt-3 text-xs leading-relaxed text-[#7A5A50]">
+              Tamu cukup membuka link undangan atau memasukkan kode room 6
+              karakter di halaman tamu.
+            </p>
 
-            <div className="mt-6 flex flex-wrap items-center gap-x-5 gap-y-2 text-[11px] font-semibold text-[#7A5A50]">
-              <span>2 orang per room</span>
-              <span aria-hidden="true" className="h-1 w-1 rounded-full bg-[#BF3131]/50" />
-              <span>Frame gratis slot genap</span>
-              <span aria-hidden="true" className="h-1 w-1 rounded-full bg-[#BF3131]/50" />
-              <span>Link hasil aktif 7 hari</span>
-            </div>
+            <ul className="mt-6 flex flex-wrap items-center gap-x-5 gap-y-2 border-t border-[#BF3131]/15 pt-4 text-[11px] font-semibold text-[#5B3A32]">
+              <li className="flex items-center gap-1.5">
+                <CheckIcon />2 orang per room
+              </li>
+              <li className="flex items-center gap-1.5">
+                <CheckIcon />
+                Frame gratis slot genap
+              </li>
+              <li className="flex items-center gap-1.5">
+                <CheckIcon />
+                Link hasil aktif 7 hari
+              </li>
+            </ul>
           </div>
 
-          <div className="relative">
-            <div className="rounded-2xl border border-[#BF3131]/20 bg-[#FFFBF3] p-4 shadow-[0_28px_60px_-38px_rgba(42,10,10,0.65)] sm:p-5">
-              <div className="flex items-center justify-between gap-3">
-                <div>
-                  <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-[#BF3131]">
-                    Frame live tersedia
-                  </p>
-                  <p className="mt-1 text-sm font-bold text-[#2A0A0A]">
-                    {configured && !loadError
-                      ? `${frames.length} frame siap dipakai`
-                      : "Belum bisa dimuat"}
-                  </p>
-                </div>
-                <span className="rounded-full bg-[#FEF3E2] px-2.5 py-1 text-[10px] font-bold uppercase tracking-[0.12em] text-[#7A5A50]">
-                  Gratis
-                </span>
+          <div className={LIVE_CARD}>
+            <div className="flex items-start justify-between gap-3 border-b border-[#BF3131]/12 px-4 py-3.5 sm:px-5">
+              <div>
+                <h2 className="text-base font-extrabold tracking-[-0.02em] text-[#2A0A0A]">
+                  {configured && !loadError
+                    ? `${frames.length} frame siap dipakai`
+                    : "Frame live belum bisa dimuat"}
+                </h2>
+                <p className="mt-0.5 text-xs text-[#7A5A50]">
+                  Frame dipilih host di dalam room, gratis untuk semua tamu.
+                </p>
               </div>
-
-              {frames.length > 0 ? (
-                <ul className="mt-4 grid grid-cols-2 gap-3">
-                  {frames.slice(0, 4).map((frame) => (
-                    <li
-                      key={frame.id}
-                      className="flex flex-col items-center rounded-xl border border-[#BF3131]/12 bg-[#FEF3E2]/55 p-3"
-                    >
-                      <LiveFrameThumb frame={frame} className="h-28" />
-                      <p className="mt-2 w-full truncate text-center text-xs font-semibold text-[#2A0A0A]">
-                        {frame.name}
-                      </p>
-                      <p className="mt-0.5 text-[10px] font-semibold uppercase tracking-[0.1em] text-[#7A5A50]">
-                        {frame.slots.length} slot · {frame.pairCount}× jepret
-                      </p>
-                    </li>
-                  ))}
-                </ul>
-              ) : (
-                <div className="mt-4 flex min-h-56 flex-col items-center justify-center rounded-xl border border-dashed border-[#BF3131]/25 bg-[#FEF3E2]/60 px-5 text-center">
-                  <div className="flex items-center gap-2">
-                    <span className="h-14 w-20 rounded-lg border-2 border-[#BF3131]/35 bg-[#BF3131]/10" />
-                    <span className="h-14 w-20 rounded-lg border-2 border-[#2A0A0A]/25 bg-[#2A0A0A]/10" />
-                  </div>
-                  <p className="mt-3 text-xs leading-relaxed text-[#7A5A50]">
-                    Tiap putaran mengisi 2 slot: foto host lalu foto tamu.
-                    Frame 4 slot = 2 putaran jepret.
-                  </p>
-                </div>
-              )}
-
-              <div className="mt-4 rounded-xl border border-[#BF3131]/12 bg-[#FEF3E2]/70 px-3.5 py-3 text-[11px] leading-relaxed text-[#5B3A32]">
-                <span className="font-bold text-[#2A0A0A]">Cara pakai:</span> host
-                buat room → salin link undangan → tamu buka link → host pilih
-                frame dan tekan jepret. Tamu tidak perlu menekan tombol apa pun
-                saat sesi berjalan.
-              </div>
+              <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-[#FEF3E2] px-2.5 py-1 text-[10px] font-bold uppercase tracking-[0.1em] text-[#7A5A50]">
+                <span className="h-1.5 w-1.5 rounded-full bg-[#3E8E63]" />
+                Gratis
+              </span>
             </div>
+
+            {featured ? (
+              <div className="p-4 sm:p-5">
+                <div className="grid gap-4 sm:grid-cols-[minmax(0,0.85fr)_minmax(0,1.15fr)] sm:items-center">
+                  <div className="flex h-56 items-center justify-center rounded-xl border border-[#BF3131]/12 bg-[#FEF3E2]/55 p-3 sm:h-60">
+                    <LiveFrameThumb frame={featured} className="h-48 sm:h-52" />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-[#BF3131]">
+                      Frame pilihan
+                    </p>
+                    <p className="mt-1 truncate text-lg font-extrabold tracking-[-0.02em] text-[#2A0A0A]">
+                      {featured.name}
+                    </p>
+                    <p className="mt-0.5 text-[11px] font-semibold text-[#7A5A50]">
+                      {formatLiveSlots(featured.slots.length)}
+                    </p>
+                    <ul className="mt-3.5 space-y-2 text-xs leading-relaxed text-[#5B3A32]">
+                      {FEATURES.map((feature) => (
+                        <li key={feature} className="flex gap-2">
+                          <CheckIcon />
+                          <span>{feature}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                </div>
+
+                {moreFrames.length > 0 ? (
+                  <div className="mt-4 border-t border-[#BF3131]/10 pt-3.5">
+                    <ul className="grid grid-cols-3 gap-2.5">
+                      {moreFrames.map((frame) => (
+                        <li
+                          key={frame.id}
+                          className="flex min-w-0 flex-col items-center rounded-xl bg-[#FEF3E2]/55 px-2 pb-2.5 pt-3 text-center"
+                        >
+                          <div className="flex h-20 w-full items-center justify-center">
+                            <LiveFrameThumb frame={frame} className="h-[4.5rem]" />
+                          </div>
+                          <p className="mt-1.5 w-full truncate text-[11px] font-semibold text-[#2A0A0A]">
+                            {frame.name}
+                          </p>
+                          <p className="text-[9px] font-semibold uppercase tracking-[0.06em] text-[#7A5A50]">
+                            {frame.slots.length} slot · {frame.roundCount}× jepret
+                          </p>
+                        </li>
+                      ))}
+                    </ul>
+                    {frames.length > 4 ? (
+                      <p className="mt-2.5 text-center text-[10px] text-[#7A5A50]">
+                        +{frames.length - 4} frame lain tersedia di dalam room
+                      </p>
+                    ) : null}
+                  </div>
+                ) : null}
+
+                <p className="mt-4 rounded-xl bg-[#FEF3E2]/70 px-3.5 py-3 text-[11px] leading-relaxed text-[#5B3A32]">
+                  <span className="font-bold text-[#2A0A0A]">Di dalam room:</span>{" "}
+                  host memilih frame dan memulai jepretan; tamu tinggal berpose.
+                  Filter, stiker, dan ganti latar AI sudah tersedia.
+                </p>
+              </div>
+            ) : (
+              <div className="flex min-h-56 flex-col items-center justify-center px-5 py-8 text-center">
+                <p className="text-sm font-bold text-[#2A0A0A]">Belum ada frame live</p>
+                <p className="mt-1.5 max-w-xs text-xs leading-relaxed text-[#5B3A32]">
+                  Tambahkan frame gratis dengan slot genap. Tiap putaran
+                  mengisi satu slot berisi foto host dan tamu berdampingan.
+                </p>
+              </div>
+            )}
           </div>
         </div>
       </section>
 
       {!configured ? (
-        <section className="relative mx-auto max-w-7xl px-4 pb-6 sm:px-6 lg:px-8">
+        <section className="relative mx-auto max-w-6xl px-4 pb-8 sm:px-6 lg:px-8">
           <div className="rounded-2xl border border-[#C98A2B]/35 bg-[#FBF0DC] p-4 text-sm leading-relaxed text-[#7A4A00] sm:p-5">
             <p className="font-bold">Live photobooth belum dikonfigurasi</p>
             <p className="mt-1 text-xs sm:text-sm">
-              Isi variabel server berikut di <code className="rounded bg-[#FFFBF3] px-1.5 py-0.5">.env.local</code>{" "}
-              lalu jalankan ulang server: <code className="rounded bg-[#FFFBF3] px-1.5 py-0.5">LIVEKIT_URL</code>,{" "}
+              Isi variabel server berikut di{" "}
+              <code className="rounded bg-[#FFFBF3] px-1.5 py-0.5">.env.local</code>{" "}
+              lalu jalankan ulang server:{" "}
+              <code className="rounded bg-[#FFFBF3] px-1.5 py-0.5">LIVEKIT_URL</code>,{" "}
               <code className="rounded bg-[#FFFBF3] px-1.5 py-0.5">LIVEKIT_API_KEY</code>,{" "}
-              <code className="rounded bg-[#FFFBF3] px-1.5 py-0.5">LIVEKIT_API_SECRET</code>, serta kredensial
-              Supabase admin. Jangan lupa jalankan migrasi terbaru di Supabase.
+              <code className="rounded bg-[#FFFBF3] px-1.5 py-0.5">LIVEKIT_API_SECRET</code>,
+              serta kredensial Supabase admin. Jangan lupa jalankan migrasi terbaru di Supabase.
             </p>
           </div>
         </section>
       ) : null}
 
-      <section className="relative mx-auto max-w-7xl px-4 pb-16 pt-6 sm:px-6 sm:pb-20 lg:px-8">
-        <div className="border-b border-[#BF3131]/25 pb-4">
-          <h2 className="text-2xl font-extrabold tracking-[-0.035em] text-[#2A0A0A] sm:text-3xl">
-            Empat langkah, satu photostrip.
-          </h2>
+      <section className="relative mx-auto max-w-6xl px-4 pb-16 pt-4 sm:px-6 sm:pb-20 lg:px-8">
+        <div className="flex flex-wrap items-end justify-between gap-3 border-b border-[#BF3131]/15 pb-4">
+          <div>
+            <h2 className="text-2xl font-extrabold tracking-[-0.03em] text-[#2A0A0A] sm:text-[1.75rem]">
+              Empat langkah, satu photostrip.
+            </h2>
+            <p className="mt-1 max-w-lg text-sm leading-relaxed text-[#5B3A32]">
+              Dari buat room sampai unduh hasil, semuanya berjalan di browser.
+            </p>
+          </div>
+          <span className="rounded-full border border-[#BF3131]/20 bg-[#FFFBF3] px-3 py-1.5 text-[10px] font-bold uppercase tracking-[0.1em] text-[#7A5A50]">
+            Tanpa instalasi
+          </span>
         </div>
-        <ol className="mt-6 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+
+        <ol className="mt-6 grid gap-5 sm:grid-cols-2 lg:grid-cols-4 lg:gap-6">
           {STEPS.map((step) => (
-            <li
-              key={step.number}
-              className="rounded-2xl border border-[#BF3131]/15 bg-[#FFFBF3] p-4 shadow-[0_16px_36px_-32px_rgba(42,10,10,0.6)]"
-            >
-              <span className="text-[10px] font-bold uppercase tracking-[0.18em] text-[#BF3131]">
-                Langkah {step.number}
-              </span>
-              <h3 className="mt-2 text-base font-extrabold tracking-[-0.02em] text-[#2A0A0A]">
-                {step.title}
-              </h3>
-              <p className="mt-1.5 text-xs leading-relaxed text-[#5B3A32]">
-                {step.body}
-              </p>
+            <li key={step.number} className="rounded-2xl border border-[#BF3131]/12 bg-[#FFFBF3]/75 p-4">
+              <div className="flex items-center gap-2.5">
+                <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[#BF3131] text-[10px] font-extrabold tabular-nums text-[#FEF3E2]">
+                  {step.number}
+                </span>
+                <h3 className="text-sm font-extrabold tracking-[-0.01em] text-[#2A0A0A]">
+                  {step.title}
+                </h3>
+              </div>
+              <p className="mt-2 text-xs leading-relaxed text-[#5B3A32]">{step.body}</p>
             </li>
           ))}
         </ol>
 
-        <div className="mt-8 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-dashed border-[#BF3131]/25 bg-[#FFFBF3]/60 px-4 py-4 text-xs text-[#5B3A32] sm:px-5">
-          <p>
-            Ingin photobooth biasa di perangkat yang sama?{" "}
-            <Link href="/frame" className="font-semibold text-[#BF3131] underline decoration-[#BF3131]/35 underline-offset-2 hover:decoration-[#BF3131]">
-              Pilih frame di katalog
-            </Link>
-            .
-          </p>
-          <p className="text-[11px] text-[#7A5A50]">
-            Hasil live berupa photostrip PNG. Link & QR hasil kedaluwarsa setelah 7 hari.
-          </p>
+        <div className="mt-8 flex flex-col gap-4 rounded-2xl border border-dashed border-[#BF3131]/25 bg-[#FFFBF3]/70 px-5 py-5 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <p className="text-sm font-bold text-[#2A0A0A]">
+              Mau photobooth biasa di perangkat yang sama?
+            </p>
+            <p className="mt-1 text-xs leading-relaxed text-[#5B3A32]">
+              Pakai frame favoritmu langsung dari katalog tanpa video call.
+            </p>
+          </div>
+          <Link
+            href="/frame"
+            className={`${LIVE_BTN_SECONDARY} shrink-0 self-start sm:self-auto`}
+          >
+            Buka katalog frame
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 24 24"
+              className="h-3.5 w-3.5"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            >
+              <path d="M5 12h14M13 6l6 6-6 6" />
+            </svg>
+          </Link>
         </div>
+        <p className="mt-4 text-center text-[11px] leading-relaxed text-[#7A5A50]">
+          Hasil live berupa photostrip PNG. Link &amp; QR hasil kedaluwarsa setelah 7 hari.
+        </p>
       </section>
     </div>
   );

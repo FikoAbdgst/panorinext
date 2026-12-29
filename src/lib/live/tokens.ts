@@ -29,6 +29,18 @@ export function verifyHostToken(token: string, expectedHash: string): boolean {
   return timingSafeEqual(actual, expected);
 }
 
+export function generateGuestToken(): string {
+  return randomBytes(32).toString("base64url");
+}
+
+export function hashGuestToken(token: string): string {
+  return hashHostToken(token);
+}
+
+export function verifyGuestToken(token: string, expectedHash: string): boolean {
+  return verifyHostToken(token, expectedHash);
+}
+
 export function generateResultToken(): string {
   return randomBytes(24).toString("base64url");
 }

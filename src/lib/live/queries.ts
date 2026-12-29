@@ -34,7 +34,8 @@ export function isLiveRoomCompleted(
 
 /**
  * Frame live = frame gratis dengan minimal 2 slot dan jumlah slot genap.
- * Tiap putaran mengisi 2 slot: slot host lalu slot tamu.
+ * Tiap putaran mengisi 1 slot berisi foto host + tamu, jadi jumlah putaran
+ * sama dengan jumlah slot (frame 4 slot = 4x jepret berdua).
  */
 export async function listLiveFrames(): Promise<LiveFrame[]> {
   if (!isSupabaseAdminConfigured()) {
@@ -65,7 +66,7 @@ export async function listLiveFrames(): Promise<LiveFrame[]> {
         width: row.width || FRAME_STANDARD_SIZE.width,
         height: row.height || FRAME_STANDARD_SIZE.height,
         slots,
-        pairCount: slots.length / 2,
+        roundCount: slots.length,
       } satisfies LiveFrame;
     })
     .filter((frame): frame is LiveFrame => frame !== null);
@@ -157,6 +158,32 @@ export async function markLiveRoomCompleted(
     .maybeSingle();
   if (error) {
     throw new Error(`Gagal menandai room live selesai: ${error.message}`);
+  }
+  return Boolean(data);
+}
+
+/**
+ * Klaim kursi tamu secara atomik. Hanya berhasil bila belum ada tamu lain
+ * yang mengklaim dan room belum selesai.
+ */
+export async function claimLiveRoomGuest(
+  code: string,
+  guestTokenHash: string,
+): Promise<boolean> {
+  const supabase = createAdminClient();
+  const { data, error } = await supabase
+    .from("live_rooms")
+    .update({
+      guest_token_hash: guestTokenHash,
+      guest_claimed_at: new Date().toISOString(),
+    })
+    .eq("code", normalizeRoomCode(code))
+    .is("guest_token_hash", null)
+    .is("completed_at", null)
+    .select("id")
+    .maybeSingle();
+  if (error) {
+    throw new Error(`Gagal mengklaim kursi tamu live: ${error.message}`);
   }
   return Boolean(data);
 }
