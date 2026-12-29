@@ -92,7 +92,7 @@ export async function POST(
         code,
         hashGuestToken(newGuestToken),
       );
-      if (!claimed) {
+      if (claimed === false) {
         const latest = await getLiveRoomByCode(code);
         if (latest && isLiveRoomCompleted(latest)) {
           return liveError(
@@ -107,7 +107,9 @@ export async function POST(
           "guest_taken",
         );
       }
-      issuedGuestToken = newGuestToken;
+      if (claimed === true) {
+        issuedGuestToken = newGuestToken;
+      }
     }
 
     return NextResponse.json({

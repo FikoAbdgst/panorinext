@@ -169,7 +169,7 @@ export async function markLiveRoomCompleted(
 export async function claimLiveRoomGuest(
   code: string,
   guestTokenHash: string,
-): Promise<boolean> {
+): Promise<boolean | "unavailable"> {
   const supabase = createAdminClient();
   const { data, error } = await supabase
     .from("live_rooms")
@@ -183,6 +183,20 @@ export async function claimLiveRoomGuest(
     .select("id")
     .maybeSingle();
   if (error) {
+    // Kolom kursi tamu belum ada (migrasi live_guest_single_seat belum
+    // diterapkan). Jangan blokir tamu; pemanggil tetap boleh menerbitkan
+    // token tanpa mengunci kursi.
+    const missingColumn =
+      error.code === "42703" ||
+      error.code === "PGRST204" ||
+      /guest_token_hash|guest_claimed_at/.test(error.message);
+    if (missingColumn) {
+      console.warn(
+        "[live] kolom kursi tamu belum ada; jalankan migrasi 20261229000003_live_guest_single_seat.sql:",
+        error.message,
+      );
+      return "unavailable";
+    }
     throw new Error(`Gagal mengklaim kursi tamu live: ${error.message}`);
   }
   return Boolean(data);
