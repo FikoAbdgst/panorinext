@@ -39,30 +39,45 @@ function sourceSize(
   return null;
 }
 
-function drawCover(
+/**
+ * Gambar satu orang ke dalam kotak dengan bingkai kamera 4:3 yang utuh.
+ * Foto mentah dipotong dulu ke rasio pratinjau kamera (sama seperti
+ * object-cover di panel video), lalu diskalakan agar seluruh bingkai 4:3
+ * muat di kotak (contain) — tidak ada potongan tambahan di sisi luar.
+ */
+function drawContainedCameraFrame(
   ctx: CanvasRenderingContext2D,
   source: CanvasImageSource,
   dx: number,
   dy: number,
-  dw: number,
-  dh: number,
+  boxWidth: number,
+  boxHeight: number,
 ): void {
   const size = sourceSize(source);
   if (!size || size.width <= 0 || size.height <= 0) return;
+  const frameWidth = Math.min(
+    boxWidth,
+    boxHeight * LIVE_PREVIEW_ASPECT,
+  );
+  const frameHeight = frameWidth / LIVE_PREVIEW_ASPECT;
+  const x = dx + (boxWidth - frameWidth) / 2;
+  const y = dy + (boxHeight - frameHeight) / 2;
   const { sx, sy, sw, sh } = getCoverSourceRect(
     size.width,
     size.height,
-    dw,
-    dh,
+    frameWidth,
+    frameHeight,
   );
-  ctx.drawImage(source, sx, sy, sw, sh, dx, dy, dw, dh);
+  ctx.drawImage(source, sx, sy, sw, sh, x, y, frameWidth, frameHeight);
 }
 
 /**
  * Gabungkan foto host + tamu menjadi SATU foto untuk satu slot frame.
- * Slot lebar dipecah kiri/kanan, slot tinggi dipecah atas/bawah, masing-masing
- * dengan crop cover agar tidak ada wajah yang tertarik/gepeng. Ada garis tipis
- * pemisah krem di tengah supaya hasilnya terbaca sebagai kolase berdua.
+ * Kanvas mengikuti rasio slot supaya saat ditempel ke frame tidak ada crop
+ * cover tambahan. Di dalam slot, tiap orang tetap memakai bingkai kamera 4:3
+ * (contain, dengan latar krem di sisa ruang) agar objek tidak terpotong.
+ * Slot lebar dipecah kiri/kanan, slot tinggi dipecah atas/bawah, dengan garis
+ * tipis pemisah krem di tengah supaya hasilnya terbaca sebagai kolase berdua.
  */
 export async function composeLiveSlotPhoto(
   host: CanvasImageSource,
@@ -72,21 +87,14 @@ export async function composeLiveSlotPhoto(
 ): Promise<{ blob: Blob; width: number; height: number }> {
   const slotAspect =
     slot.w > 0 && slot.h > 0 ? slot.w / slot.h : LIVE_PREVIEW_ASPECT;
-  // Tiap orang dijepret dengan rasio kamera (LIVE_PREVIEW_ASPECT), jadi ukuran
-  // foto per orang di hasil gabungan harus sama dengan kamera. Potongan yang
-  // terjadi hanya mengikuti bingkai slot (terlihat di pratinjau frame), bukan
-  // potongan tambahan di dalam foto per orang.
-  const personAspect = LIVE_PREVIEW_ASPECT;
-  const horizontal = slotAspect >= 4 / 3;
-  const combinedAspect = horizontal ? personAspect * 2 : personAspect / 2;
   const maxDimension = options?.maxDimension ?? LIVE_SLOT_PHOTO_MAX_DIMENSION;
   const width =
-    combinedAspect >= 1
+    slotAspect >= 1
       ? maxDimension
-      : Math.max(1, Math.round(maxDimension * combinedAspect));
+      : Math.max(1, Math.round(maxDimension * slotAspect));
   const height =
-    combinedAspect >= 1
-      ? Math.max(1, Math.round(maxDimension / combinedAspect))
+    slotAspect >= 1
+      ? Math.max(1, Math.round(maxDimension / slotAspect))
       : maxDimension;
 
   const canvas = document.createElement("canvas");
@@ -103,16 +111,31 @@ export async function composeLiveSlotPhoto(
 
   const divider = Math.max(2, Math.round(Math.min(width, height) * 0.008));
   // Slot lebar (>= 4:3) -> host di kiri, tamu di kanan. Slot potret -> atas/bawah.
+  const horizontal = slotAspect >= 4 / 3;
   if (horizontal) {
     const halfWidth = Math.max(1, (width - divider) / 2);
-    drawCover(ctx, host, 0, 0, halfWidth, height);
-    drawCover(ctx, guest, halfWidth + divider, 0, halfWidth, height);
+    drawContainedCameraFrame(ctx, host, 0, 0, halfWidth, height);
+    drawContainedCameraFrame(
+      ctx,
+      guest,
+      halfWidth + divider,
+      0,
+      halfWidth,
+      height,
+    );
     ctx.fillStyle = "#FFFBF3";
     ctx.fillRect(halfWidth, 0, divider, height);
   } else {
     const halfHeight = Math.max(1, (height - divider) / 2);
-    drawCover(ctx, host, 0, 0, width, halfHeight);
-    drawCover(ctx, guest, 0, halfHeight + divider, width, halfHeight);
+    drawContainedCameraFrame(ctx, host, 0, 0, width, halfHeight);
+    drawContainedCameraFrame(
+      ctx,
+      guest,
+      0,
+      halfHeight + divider,
+      width,
+      halfHeight,
+    );
     ctx.fillStyle = "#FFFBF3";
     ctx.fillRect(0, halfHeight, width, divider);
   }
