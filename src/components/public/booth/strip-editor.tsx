@@ -30,6 +30,7 @@ import {
   type StripFilterValue,
   type StripOverlay,
 } from "@/lib/booth/decorate"
+import { StripFilterOverlay } from "@/components/public/booth/strip-filter-overlay"
 import {
   STRIP_FONTS,
   STRIP_FONT_GROUPS,
@@ -1066,6 +1067,7 @@ export function StripEditor({
                                 style={{ filter: option.css }}
                                 draggable={false}
                               />
+                              <StripFilterOverlay filter={option.value} />
                               {active ? (
                                 <span className="absolute inset-0 flex items-center justify-center bg-[#BF3131]/30">
                                   <svg
@@ -1220,6 +1222,7 @@ export function StripEditor({
                         className="pointer-events-none absolute inset-0 h-full w-full object-cover"
                         style={{ filter: stripFilterCss(filter) }}
                       />
+                      <StripFilterOverlay filter={filter} />
                       {stageOverlay ? (
                         <div className="pointer-events-none absolute inset-0 z-10">
                           {stageOverlay}

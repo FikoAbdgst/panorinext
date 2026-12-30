@@ -1,7 +1,13 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Room, RoomEvent, Track } from "livekit-client";
+import {
+  LocalVideoTrack,
+  Room,
+  RoomEvent,
+  Track,
+  createLocalVideoTrack,
+} from "livekit-client";
 
 import {
   CAMERA_OPTIONS,
@@ -71,7 +77,12 @@ export function useLiveConnection(
   const localVideoRef = useRef<HTMLVideoElement | null>(null);
   const remoteVideoRef = useRef<HTMLVideoElement | null>(null);
   const remoteAudioRef = useRef<HTMLAudioElement | null>(null);
-  const localAttachedRef = useRef<Track | null>(null);
+  const localPreviewTrackRef = useRef<MediaStreamTrack | null>(null);
+  /** Kamera mentah (pratinjau lokal + sumber olahan kanvas). */
+  const rawVideoTrackRef = useRef<LocalVideoTrack | null>(null);
+  /** Track kamera hasil olahan kanvas yang sedang dipublikasikan. */
+  const publishedVideoTrackRef = useRef<LocalVideoTrack | null>(null);
+  const outgoingSeqRef = useRef(0);
   const remoteVideoAttachedRef = useRef<Track | null>(null);
   const remoteAudioAttachedRef = useRef<Track | null>(null);
 
@@ -81,6 +92,9 @@ export function useLiveConnection(
   const [partnerPresent, setPartnerPresent] = useState(false);
   const [partnerName, setPartnerName] = useState("Tamu");
   const [remoteHasVideo, setRemoteHasVideo] = useState(false);
+  const [remoteMicOn, setRemoteMicOn] = useState(false);
+  const [localSpeaking, setLocalSpeaking] = useState(false);
+  const [remoteSpeaking, setRemoteSpeaking] = useState(false);
   const [camOn, setCamOn] = useState(false);
   const [micOn, setMicOn] = useState(false);
   const [cameraError, setCameraError] = useState<string | null>(null);
@@ -99,6 +113,26 @@ export function useLiveConnection(
     setMicOn(value);
   }, []);
 
+  const syncSpeaking = useCallback(() => {
+    const room = roomRef.current;
+    if (!room) return;
+    const localNow = Boolean(
+      room.localParticipant.isSpeaking &&
+        room.localParticipant.isMicrophoneEnabled,
+    );
+    let remoteNow = false;
+    for (const participant of room.remoteParticipants.values()) {
+      if (participant.isSpeaking && participant.isMicrophoneEnabled) {
+        remoteNow = true;
+        break;
+      }
+    }
+    setLocalSpeaking((previous) => (previous === localNow ? previous : localNow));
+    setRemoteSpeaking((previous) =>
+      previous === remoteNow ? previous : remoteNow,
+    );
+  }, []);
+
   /**
    * Pasang/lepas track lokal & remote ke elemen video/audio di halaman.
    * Dipanggil setiap event track/peserta berubah, aman diulang.
@@ -107,20 +141,13 @@ export function useLiveConnection(
     const room = roomRef.current;
     if (!room) return;
 
-    // --- Kamera lokal ---
+    // --- Kamera lokal: pratinjau selalu memakai kamera mentah ---
     const localVideo = localVideoRef.current;
-    const localPub = room.localParticipant.getTrackPublication(
-      Track.Source.Camera,
-    );
-    const localTrack = localPub?.track ?? null;
-    if (localAttachedRef.current !== localTrack) {
-      if (localAttachedRef.current) {
-        localAttachedRef.current.detach();
-        localAttachedRef.current = null;
-      }
-      if (localTrack && localVideo) {
-        localTrack.attach(localVideo);
-        localAttachedRef.current = localTrack;
+    const rawTrack = rawVideoTrackRef.current?.mediaStreamTrack ?? null;
+    if (localPreviewTrackRef.current !== rawTrack) {
+      localPreviewTrackRef.current = rawTrack;
+      if (localVideo) {
+        localVideo.srcObject = rawTrack ? new MediaStream([rawTrack]) : null;
       }
     }
 
@@ -164,6 +191,19 @@ export function useLiveConnection(
 
     setRemoteHasVideo(Boolean(remoteVideo && !remoteVideo.isMuted));
 
+    let remoteMicLive = false;
+    for (const participant of room.remoteParticipants.values()) {
+      const audioPub = participant.getTrackPublication(Track.Source.Microphone);
+      if (audioPub && !audioPub.isMuted) {
+        remoteMicLive = true;
+        break;
+      }
+    }
+    setRemoteMicOn((previous) =>
+      previous === remoteMicLive ? previous : remoteMicLive,
+    );
+    syncSpeaking();
+
     const present = room.remoteParticipants.size > 0;
     if (partnerPresentRef.current !== present) {
       partnerPresentRef.current = present;
@@ -174,7 +214,7 @@ export function useLiveConnection(
       const fallback = roleRef.current === "host" ? "Tamu" : "Host";
       setPartnerName(firstRemote.name || fallback);
     }
-  }, []);
+  }, [syncSpeaking]);
 
   // Elemen video baru terpasang setelah role diketahui; sinkronkan lagi.
   useEffect(() => {
@@ -256,6 +296,9 @@ export function useLiveConnection(
     room.on(RoomEvent.TrackUnmuted, onSync);
     room.on(RoomEvent.LocalTrackPublished, onSync);
     room.on(RoomEvent.LocalTrackUnpublished, onSync);
+    room.on(RoomEvent.ActiveSpeakersChanged, () => {
+      if (!cancelled) syncSpeaking();
+    });
     room.on(RoomEvent.AudioPlaybackStatusChanged, (playing) => {
       if (!cancelled) setAudioBlocked(!playing);
     });
@@ -278,6 +321,9 @@ export function useLiveConnection(
       partnerPresentRef.current = false;
       setPartnerPresent(false);
       setRemoteHasVideo(false);
+      setRemoteMicOn(false);
+      setLocalSpeaking(false);
+      setRemoteSpeaking(false);
       detachRemoteTracks();
     });
 
@@ -341,14 +387,15 @@ export function useLiveConnection(
         setStatusDetail("");
 
         try {
-          await room.localParticipant.setCameraEnabled(
-            true,
-            CAMERA_OPTIONS,
-          );
-          if (!cancelled) {
-            applyCamOn(true);
-            setCameraError(null);
+          const rawCamera = await createLocalVideoTrack(CAMERA_OPTIONS);
+          if (cancelled) {
+            rawCamera.stop();
+            return;
           }
+          rawVideoTrackRef.current = rawCamera;
+          applyCamOn(true);
+          setCameraError(null);
+          syncMedia();
         } catch {
           if (!cancelled) {
             applyCamOn(false);
@@ -396,10 +443,26 @@ export function useLiveConnection(
 
     return () => {
       cancelled = true;
-      if (localAttachedRef.current) {
-        localAttachedRef.current.detach();
-        localAttachedRef.current = null;
+      outgoingSeqRef.current += 1;
+      const published = publishedVideoTrackRef.current;
+      publishedVideoTrackRef.current = null;
+      if (published) {
+        try {
+          void room.localParticipant.unpublishTrack(published, true);
+        } catch {
+          // Room mungkin sudah terputus; abaikan.
+        }
       }
+      const rawCamera = rawVideoTrackRef.current;
+      rawVideoTrackRef.current = null;
+      if (rawCamera) {
+        try {
+          rawCamera.stop();
+        } catch {
+          // abaikan.
+        }
+      }
+      localPreviewTrackRef.current = null;
       detachRemoteTracks();
       room.removeAllListeners();
       try {
@@ -414,7 +477,56 @@ export function useLiveConnection(
       partnerPresentRef.current = false;
       void room.disconnect();
     };
-  }, [applyCamOn, applyMicOn, code, attempt, syncMedia]);
+  }, [applyCamOn, applyMicOn, code, attempt, syncMedia, syncSpeaking]);
+
+  /**
+   * Publikasikan track kamera hasil olahan kanvas (filter/AR/latar) sebagai
+   * sumber kamera. `null` melepas publikasi track olahan.
+   */
+  const setOutgoingCameraTrack = useCallback(
+    async (track: MediaStreamTrack | null) => {
+      outgoingSeqRef.current += 1;
+      const seq = outgoingSeqRef.current;
+      const room = roomRef.current;
+      const previous = publishedVideoTrackRef.current;
+      publishedVideoTrackRef.current = null;
+      if (previous && room) {
+        try {
+          await room.localParticipant.unpublishTrack(previous, true);
+        } catch {
+          // abaikan
+        }
+      }
+      if (!track || !room || !rawVideoTrackRef.current) return;
+      const processed = new LocalVideoTrack(track, undefined, true);
+      try {
+        await room.localParticipant.publishTrack(processed, {
+          source: Track.Source.Camera,
+        });
+      } catch {
+        try {
+          processed.stop();
+        } catch {
+          // abaikan
+        }
+        return;
+      }
+      if (
+        seq !== outgoingSeqRef.current ||
+        roomRef.current !== room ||
+        !rawVideoTrackRef.current
+      ) {
+        try {
+          await room.localParticipant.unpublishTrack(processed, true);
+        } catch {
+          // abaikan
+        }
+        return;
+      }
+      publishedVideoTrackRef.current = processed;
+    },
+    [],
+  );
 
   const toggleCamera = useCallback(async () => {
     const room = roomRef.current;
@@ -423,9 +535,34 @@ export function useLiveConnection(
     mediaBusyRef.current = true;
     setBusyMedia("cam");
     try {
-      await room.localParticipant.setCameraEnabled(next, CAMERA_OPTIONS);
-      applyCamOn(next);
-      if (next) setCameraError(null);
+      if (next) {
+        const rawCamera = await createLocalVideoTrack(CAMERA_OPTIONS);
+        rawVideoTrackRef.current = rawCamera;
+        applyCamOn(true);
+        setCameraError(null);
+        syncMedia();
+      } else {
+        applyCamOn(false);
+        outgoingSeqRef.current += 1;
+        const published = publishedVideoTrackRef.current;
+        publishedVideoTrackRef.current = null;
+        if (published) {
+          try {
+            await room.localParticipant.unpublishTrack(published, true);
+          } catch {
+            // abaikan
+          }
+        }
+        const rawCamera = rawVideoTrackRef.current;
+        rawVideoTrackRef.current = null;
+        if (rawCamera) {
+          try {
+            rawCamera.stop();
+          } catch {
+            // abaikan
+          }
+        }
+      }
     } catch {
       applyCamOn(false);
       setCameraError(
@@ -456,8 +593,9 @@ export function useLiveConnection(
     } finally {
       mediaBusyRef.current = false;
       setBusyMedia(null);
+      syncSpeaking();
     }
-  }, [applyMicOn]);
+  }, [applyMicOn, syncSpeaking]);
 
   const enableAudio = useCallback(async () => {
     const room = roomRef.current;
@@ -488,6 +626,9 @@ export function useLiveConnection(
     setRole(null);
     setPartnerPresent(false);
     setRemoteHasVideo(false);
+    setRemoteMicOn(false);
+    setLocalSpeaking(false);
+    setRemoteSpeaking(false);
     setAudioBlocked(false);
     setCameraError(null);
     setMicError(null);
@@ -506,6 +647,9 @@ export function useLiveConnection(
     partnerPresent,
     partnerName,
     remoteHasVideo,
+    remoteMicOn,
+    localSpeaking,
+    remoteSpeaking,
     camOn,
     micOn,
     cameraError,
@@ -521,5 +665,6 @@ export function useLiveConnection(
     disconnect,
     retry,
     syncMedia,
+    setOutgoingCameraTrack,
   };
 }

@@ -9,68 +9,151 @@ import {
 
 export type { StripFont } from "./strip-fonts";
 
+export type StripFilterBlendMode =
+  | "soft-light"
+  | "overlay"
+  | "multiply"
+  | "screen"
+  | "color"
+  | "hue"
+  | "luminosity";
+
+export type StripFilterTint = {
+  color: string;
+  opacity: number;
+  blend: StripFilterBlendMode;
+};
+
+export type StripFilterPreset = {
+  value: string;
+  label: string;
+  /** CSS filter untuk pratinjau video/gambar dan `ctx.filter` saat capture. */
+  css: string;
+  /** Gradien kecil untuk swatch pemilih filter. */
+  swatch: string;
+  /** Kekuatan grain 0–1 (overlay noise halus di atas foto). */
+  grain: number;
+  /** Kekuatan vignette 0–1 (gelap di sudut foto). */
+  vignette: number;
+  /** Wash warna opsional untuk nuansa ala LUT. */
+  tint?: StripFilterTint;
+};
+
 export const STRIP_FILTERS = [
   {
     value: "none",
     label: "Asli",
     css: "none",
     swatch: "linear-gradient(135deg, #FEF3E2 0%, #E8B9A5 55%, #BF3131 100%)",
+    grain: 0,
+    vignette: 0,
   },
   {
     value: "warm",
     label: "Hangat",
     css: "sepia(28%) saturate(135%) contrast(104%) brightness(103%)",
     swatch: "linear-gradient(135deg, #FFE8CC 0%, #F27059 60%, #9B3B2C 100%)",
+    grain: 0.07,
+    vignette: 0.16,
+    tint: { color: "#FFB37A", opacity: 0.1, blend: "soft-light" },
   },
   {
     value: "film",
     label: "Film",
     css: "sepia(16%) saturate(112%) contrast(109%) brightness(102%) hue-rotate(-4deg)",
     swatch: "linear-gradient(135deg, #E8D5B7 0%, #C89B6A 55%, #7A5A3A 100%)",
+    grain: 0.22,
+    vignette: 0.28,
+    tint: { color: "#E6B77E", opacity: 0.12, blend: "soft-light" },
   },
   {
     value: "pastel",
     label: "Pastel",
     css: "brightness(111%) contrast(84%) saturate(120%) sepia(6%) hue-rotate(-3deg)",
     swatch: "linear-gradient(135deg, #FBE3EF 0%, #D8E8FB 55%, #F7E7C6 100%)",
+    grain: 0.06,
+    vignette: 0.1,
+    tint: { color: "#FFD9EA", opacity: 0.12, blend: "soft-light" },
   },
   {
     value: "sunset",
     label: "Senja",
     css: "sepia(24%) saturate(148%) hue-rotate(-12deg) contrast(103%) brightness(104%)",
     swatch: "linear-gradient(135deg, #FFD08A 0%, #F27059 55%, #7A3E6E 100%)",
+    grain: 0.1,
+    vignette: 0.2,
+    tint: { color: "#FF9A62", opacity: 0.12, blend: "soft-light" },
   },
   {
     value: "retro",
     label: "Retro",
     css: "sepia(46%) saturate(132%) contrast(93%) brightness(103%) hue-rotate(-10deg)",
     swatch: "linear-gradient(135deg, #E7C98F 0%, #C07A4B 60%, #5E3A2A 100%)",
+    grain: 0.26,
+    vignette: 0.34,
+    tint: { color: "#D99A5B", opacity: 0.14, blend: "soft-light" },
   },
   {
     value: "cool",
     label: "Dingin",
     css: "brightness(104%) contrast(106%) saturate(92%) hue-rotate(9deg)",
     swatch: "linear-gradient(135deg, #DCEFF7 0%, #9CC6E8 60%, #5C85B8 100%)",
+    grain: 0.06,
+    vignette: 0.18,
+    tint: { color: "#8CC3E8", opacity: 0.1, blend: "soft-light" },
   },
   {
     value: "vivid",
     label: "Vivid",
     css: "saturate(145%) contrast(112%) brightness(102%)",
     swatch: "linear-gradient(135deg, #FFD166 0%, #F27059 55%, #5BC0EB 100%)",
+    grain: 0.05,
+    vignette: 0.12,
   },
   {
     value: "faded",
     label: "Faded",
     css: "saturate(78%) contrast(88%) brightness(110%)",
     swatch: "linear-gradient(135deg, #F6EFE6 0%, #D9C9BC 60%, #B7A99A 100%)",
+    grain: 0.2,
+    vignette: 0.24,
+    tint: { color: "#E9D6C4", opacity: 0.12, blend: "soft-light" },
   },
   {
     value: "mono",
     label: "Mono",
     css: "grayscale(100%) contrast(112%)",
     swatch: "linear-gradient(135deg, #F5F5F5 0%, #9A9A9A 55%, #2A2A2A 100%)",
+    grain: 0.14,
+    vignette: 0.24,
   },
-] as const;
+  {
+    value: "cinema",
+    label: "Sinema",
+    css: "contrast(108%) saturate(118%) brightness(101%) sepia(8%) hue-rotate(-6deg)",
+    swatch: "linear-gradient(135deg, #1D4E5F 0%, #D98E5F 55%, #F4C27A 100%)",
+    grain: 0.18,
+    vignette: 0.34,
+    tint: { color: "#2E6C78", opacity: 0.16, blend: "soft-light" },
+  },
+  {
+    value: "dream",
+    label: "Mimpi",
+    css: "brightness(109%) contrast(90%) saturate(112%) sepia(8%) hue-rotate(340deg)",
+    swatch: "linear-gradient(135deg, #FFE3F1 0%, #E7D6FF 55%, #D6EEFF 100%)",
+    grain: 0.08,
+    vignette: 0.14,
+    tint: { color: "#FFD6E8", opacity: 0.16, blend: "soft-light" },
+  },
+  {
+    value: "noir",
+    label: "Noir",
+    css: "grayscale(100%) contrast(124%) brightness(96%)",
+    swatch: "linear-gradient(135deg, #3A3A3A 0%, #8C8C8C 55%, #0E0E0E 100%)",
+    grain: 0.2,
+    vignette: 0.42,
+  },
+] as const satisfies readonly StripFilterPreset[];
 
 export type StripFilterValue = (typeof STRIP_FILTERS)[number]["value"];
 
@@ -132,12 +215,118 @@ export function isLightColor(hex: string): boolean {
   return 0.299 * red + 0.587 * green + 0.114 * blue > 160;
 }
 
+const STRIP_FILTER_PRESETS: readonly StripFilterPreset[] = STRIP_FILTERS;
+
+export function stripFilterPreset(value: StripFilterValue): StripFilterPreset {
+  return (
+    STRIP_FILTER_PRESETS.find((item) => item.value === value) ??
+    STRIP_FILTER_PRESETS[0]
+  );
+}
+
 export function stripFilterCss(value: StripFilterValue): string {
-  return STRIP_FILTERS.find((item) => item.value === value)?.css ?? "none";
+  return stripFilterPreset(value).css;
 }
 
 export function stripFilterLabel(value: StripFilterValue): string {
-  return STRIP_FILTERS.find((item) => item.value === value)?.label ?? "Asli";
+  return stripFilterPreset(value).label;
+}
+
+/** Seed tetap agar tekstur grain konsisten setiap ekspor. */
+function createSeededRandom(seed: number): () => number {
+  let state = seed >>> 0;
+  return () => {
+    state = (state + 0x6d2b79f5) >>> 0;
+    let value = state;
+    value = Math.imul(value ^ (value >>> 15), value | 1);
+    value ^= value + Math.imul(value ^ (value >>> 7), value | 61);
+    return ((value ^ (value >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+let grainTileCache: HTMLCanvasElement | null = null;
+
+function getGrainTile(): HTMLCanvasElement | null {
+  if (grainTileCache) return grainTileCache;
+  if (typeof document === "undefined") return null;
+  const size = 128;
+  const tile = document.createElement("canvas");
+  tile.width = size;
+  tile.height = size;
+  const ctx = tile.getContext("2d");
+  if (!ctx) return null;
+  const image = ctx.createImageData(size, size);
+  const random = createSeededRandom(0x9e3779b9);
+  for (let index = 0; index < image.data.length; index += 4) {
+    const value = Math.round(128 + (random() - 0.5) * 190);
+    image.data[index] = value;
+    image.data[index + 1] = value;
+    image.data[index + 2] = value;
+    image.data[index + 3] = 255;
+  }
+  ctx.putImageData(image, 0, 0);
+  grainTileCache = tile;
+  return tile;
+}
+
+/**
+ * Terapkan lapisan efek filter (tint, vignette, grain) di atas kanvas yang
+ * sudah digambar dengan `ctx.filter`. Dipakai oleh semua jalur capture/ekspor
+ * supaya hasil foto sama dengan pratinjau CSS (`StripFilterOverlay`).
+ */
+export function applyStripFilterEffects(
+  ctx: CanvasRenderingContext2D,
+  filter: StripFilterValue,
+  width: number,
+  height: number,
+): void {
+  if (width <= 0 || height <= 0) return;
+  const preset = stripFilterPreset(filter);
+  if (preset.value === "none") return;
+
+  ctx.save();
+  ctx.filter = "none";
+
+  if (preset.tint && preset.tint.opacity > 0) {
+    ctx.globalCompositeOperation = preset.tint.blend;
+    ctx.globalAlpha = preset.tint.opacity;
+    ctx.fillStyle = preset.tint.color;
+    ctx.fillRect(0, 0, width, height);
+  }
+
+  if (preset.vignette > 0) {
+    const centerX = width / 2;
+    const centerY = height / 2;
+    const radius = Math.hypot(width, height) / 2;
+    const gradient = ctx.createRadialGradient(
+      centerX,
+      centerY,
+      radius * 0.42,
+      centerX,
+      centerY,
+      radius,
+    );
+    gradient.addColorStop(0, "rgba(0, 0, 0, 0)");
+    gradient.addColorStop(0.55, "rgba(0, 0, 0, 0)");
+    gradient.addColorStop(1, `rgba(0, 0, 0, ${preset.vignette})`);
+    ctx.globalCompositeOperation = "source-over";
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = gradient;
+    ctx.fillRect(0, 0, width, height);
+  }
+
+  if (preset.grain > 0) {
+    const tile = getGrainTile();
+    const pattern = tile ? ctx.createPattern(tile, "repeat") : null;
+    if (pattern) {
+      ctx.globalCompositeOperation = "overlay";
+      ctx.globalAlpha = Math.min(0.62, preset.grain * 0.85);
+      ctx.fillStyle = pattern;
+      ctx.fillRect(0, 0, width, height);
+    }
+  }
+
+  ctx.restore();
 }
 
 function canvasFontFamily(font: StripFont | undefined): string {
@@ -226,6 +415,7 @@ export async function composeDecoratedStrip(
   }
   ctx.drawImage(base, 0, 0, width, height);
   ctx.filter = "none";
+  applyStripFilterEffects(ctx, filter, width, height);
 
   /* Urutan gambar: pose dulu (di atas foto), lalu frame di atas pose supaya
    * pose selalu berada di belakang frame, terakhir teks dan sticker. */

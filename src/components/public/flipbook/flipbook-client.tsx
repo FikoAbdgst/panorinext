@@ -5,7 +5,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useSearchParams } from "next/navigation"
 
+import { FaceArPicker } from "@/components/public/booth/face-ar-picker"
 import { StripEditor } from "@/components/public/booth/strip-editor"
+import { StripFilterOverlay } from "@/components/public/booth/strip-filter-overlay"
+import { useFaceAr } from "@/components/public/booth/use-face-ar"
 import { AspectFit } from "@/components/public/flipbook/aspect-fit"
 import { FlipbookCutouts } from "@/components/public/flipbook/flipbook-cutouts"
 import {
@@ -25,11 +28,18 @@ import { FramedPhoto } from "@/components/public/flipbook/framed-photo"
 import { useFramedPhotos } from "@/components/public/flipbook/use-framed-photos"
 import {
   STRIP_FILTERS,
+  applyStripFilterEffects,
   stripFilterCss,
   stripFilterLabel,
   type StripFilterValue,
   type StripOverlay,
 } from "@/lib/booth/decorate"
+import {
+  createFacePointMapper,
+  drawFaceArEffect,
+  faceArLabel,
+  type FaceArEffectValue,
+} from "@/lib/booth/face-ar"
 import {
   FLIPBOOK_CLIP_MS,
   FLIPBOOK_CLIP_SECONDS,
@@ -320,6 +330,7 @@ export function FlipbookClient({
   const [countdownSetting, setCountdownSetting] = useState<number>(3)
   const [filter, setFilter] = useState<StripFilterValue>("none")
   const filterCss = stripFilterCss(filter)
+  const [faceEffect, setFaceEffect] = useState<FaceArEffectValue>("none")
   const [isMirrored, setIsMirrored] = useState(true)
   const [facingMode, setFacingMode] = useState<FacingMode>("user")
   const [selectedFrameId, setSelectedFrameId] = useState<number | null>(() =>
@@ -358,6 +369,7 @@ export function FlipbookClient({
   const [toast, setToast] = useState<ToastState | null>(null)
 
   const videoRef = useRef<HTMLVideoElement | null>(null)
+  const faceArCanvasRef = useRef<HTMLCanvasElement | null>(null)
   const handsFreeCanvasRef = useRef<HTMLCanvasElement | null>(null)
   const streamRef = useRef<MediaStream | null>(null)
   const photosRef = useRef<Array<string | null>>(photos)
@@ -668,6 +680,18 @@ export function FlipbookClient({
     [countdownSetting],
   )
 
+  const {
+    status: faceArStatus,
+    landmarksRef: faceArLandmarksRef,
+    retry: retryFaceAr,
+  } = useFaceAr({
+    enabled: stage === "capture" && !cameraError,
+    effect: faceEffect,
+    videoRef,
+    overlayRef: faceArCanvasRef,
+    mirrored: isMirrored,
+  })
+
   /**
    * Mengambil satu frame dari video yang sedang berjalan. Hasil selalu
    * di-crop tengah ke 16:9 dan berukuran tetap, supaya cocok dengan overlay
@@ -716,6 +740,22 @@ export function FlipbookClient({
       ctx.filter = filterCss
       ctx.drawImage(video, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height)
       ctx.restore()
+      applyStripFilterEffects(ctx, filter, canvas.width, canvas.height)
+      if (faceEffect !== "none") {
+        const landmarks = faceArLandmarksRef.current
+        if (landmarks && landmarks.length > 0) {
+          const mapPoint = createFacePointMapper({
+            width: canvas.width,
+            height: canvas.height,
+            mirror: isMirrored,
+            cropX: sx / vw,
+            cropY: sy / vh,
+            cropWidth: sw / vw,
+            cropHeight: sh / vh,
+          })
+          drawFaceArEffect(ctx, faceEffect, landmarks, mapPoint)
+        }
+      }
 
       const dataUrl = canvas.toDataURL("image/jpeg", 0.92)
       const next = [...photosRef.current]
@@ -724,7 +764,7 @@ export function FlipbookClient({
       setPhotos(next)
       return true
     },
-    [filterCss, isMirrored],
+    [faceArLandmarksRef, faceEffect, filter, filterCss, isMirrored],
   )
 
   const stopRecording = () => {
@@ -838,7 +878,13 @@ export function FlipbookClient({
     onError: handleHandsFreeError,
   })
 
-  const activeFilterLabel = stripFilterLabel(filter)
+  const activeFilterLabel =
+    filter !== "none" && faceEffect !== "none"
+      ? `${stripFilterLabel(filter)} · ${faceArLabel(faceEffect)}`
+      : faceEffect !== "none"
+        ? faceArLabel(faceEffect)
+        : stripFilterLabel(filter)
+  const hasCameraEffect = filter !== "none" || faceEffect !== "none"
   const activeToolSummary = isHandsFreeEnabled
     ? "Hands Free"
     : `Timer ${countdownSetting}s`
@@ -1116,6 +1162,13 @@ export function FlipbookClient({
                     filter: filterCss,
                   }}
                 />
+                <StripFilterOverlay filter={filter} className="z-[5]" />
+
+                <canvas
+                  ref={faceArCanvasRef}
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-0 z-[6] h-full w-full"
+                />
 
                 <canvas
                   ref={handsFreeCanvasRef}
@@ -1364,7 +1417,7 @@ export function FlipbookClient({
                   className={`flex min-h-14 items-center gap-2.5 px-3 py-2 text-left transition ${
                     isFilterPanelOpen
                       ? "bg-[#BF3131] text-[#FEF3E2]"
-                      : filter !== "none"
+                      : hasCameraEffect
                         ? "bg-[#BF3131]/[0.08] text-[#BF3131] hover:bg-[#BF3131]/[0.14]"
                         : "bg-[#FEF3E2]/50 text-[#7A3E32] hover:bg-[#FEF3E2]"
                   } ${FOCUS_RING}`}
@@ -1437,34 +1490,58 @@ export function FlipbookClient({
               {isFilterPanelOpen ? (
                 <div
                   id="flipbookFilterPanel"
-                  role="group"
-                  aria-label="Filter kamera"
-                  className="mt-1.5 flex flex-wrap items-center gap-1.5 border-t border-dashed border-[#BF3131]/20 pt-1.5"
+                  className="mt-1.5 border-t border-dashed border-[#BF3131]/20 pt-1.5"
                 >
-                {STRIP_FILTERS.map((option) => {
-                  const active = filter === option.value
-                  return (
-                    <button
-                      key={option.value}
-                      type="button"
-                      aria-pressed={active}
+                  <div
+                    role="group"
+                    aria-label="Filter kamera"
+                    className="flex flex-wrap items-center gap-1.5"
+                  >
+                    {STRIP_FILTERS.map((option) => {
+                      const active = filter === option.value
+                      return (
+                        <button
+                          key={option.value}
+                          type="button"
+                          aria-pressed={active}
+                          disabled={isCapturing}
+                          onClick={() => setFilter(option.value)}
+                          className={`inline-flex min-h-9 items-center justify-center gap-1.5 rounded-full border px-2.5 text-[10px] font-semibold transition disabled:pointer-events-none disabled:opacity-50 sm:px-3 ${
+                            active
+                              ? "border-[#BF3131] bg-[#BF3131] text-[#FEF3E2] shadow-[0_4px_12px_-6px_rgba(191,49,49,0.85)]"
+                              : "border-[#BF3131]/25 bg-[#FFFBF3] text-[#7A3E32] hover:border-[#BF3131]/60"
+                          } ${FOCUS_RING}`}
+                        >
+                          <span
+                            aria-hidden="true"
+                            className="h-2.5 w-2.5 shrink-0 rounded-full border border-[#2A0A0A]/10"
+                            style={{ backgroundImage: option.swatch }}
+                          />
+                          {option.label}
+                        </button>
+                      )
+                    })}
+                  </div>
+
+                  <div className="mt-2 border-t border-dashed border-[#BF3131]/15 pt-2">
+                    <div className="mb-1 flex items-center justify-between gap-2">
+                      <span className="text-[10px] font-bold uppercase tracking-[0.16em] text-[#7A5A50]">
+                        AR Wajah
+                      </span>
+                      {faceEffect !== "none" ? (
+                        <span className="text-[10px] font-semibold text-[#BF3131]">
+                          {faceArLabel(faceEffect)}
+                        </span>
+                      ) : null}
+                    </div>
+                    <FaceArPicker
+                      value={faceEffect}
+                      onChange={setFaceEffect}
                       disabled={isCapturing}
-                      onClick={() => setFilter(option.value)}
-                      className={`inline-flex min-h-9 items-center justify-center gap-1.5 rounded-full border px-2.5 text-[10px] font-semibold transition disabled:pointer-events-none disabled:opacity-50 sm:px-3 ${
-                        active
-                          ? "border-[#BF3131] bg-[#BF3131] text-[#FEF3E2] shadow-[0_4px_12px_-6px_rgba(191,49,49,0.85)]"
-                          : "border-[#BF3131]/25 bg-[#FFFBF3] text-[#7A3E32] hover:border-[#BF3131]/60"
-                      } ${FOCUS_RING}`}
-                    >
-                      <span
-                        aria-hidden="true"
-                        className="h-2.5 w-2.5 shrink-0 rounded-full border border-[#2A0A0A]/10"
-                        style={{ backgroundImage: option.swatch }}
-                      />
-                      {option.label}
-                    </button>
-                  )
-                })}
+                      status={faceArStatus}
+                      onRetry={retryFaceAr}
+                    />
+                  </div>
                 </div>
               ) : null}
 

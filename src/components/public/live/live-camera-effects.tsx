@@ -10,6 +10,9 @@ import {
   isBackgroundActive,
   uploadedBackgroundId,
 } from "@/lib/booth/backgrounds";
+import { FaceArPicker } from "@/components/public/booth/face-ar-picker";
+import type { FaceArStatus } from "@/components/public/booth/use-face-ar";
+import type { FaceArEffectValue } from "@/lib/booth/face-ar";
 import {
   STRIP_FILTERS,
   type StripFilterValue,
@@ -31,7 +34,15 @@ export type LiveCameraBackgroundControls = {
   onSelect: (backgroundId: string) => void;
 };
 
-type CameraToolTab = "filter" | "background";
+type CameraToolTab = "filter" | "face" | "background";
+
+export type LiveCameraFaceControls = {
+  effect: FaceArEffectValue;
+  status: FaceArStatus;
+  disabled?: boolean;
+  onChange: (effect: FaceArEffectValue) => void;
+  onRetry?: () => void;
+};
 
 function CheckIcon() {
   return (
@@ -54,24 +65,31 @@ function CheckIcon() {
 export function LiveCameraEffectsPanel({
   filter,
   onFilterChange,
+  faceAr,
   background,
 }: {
   filter: StripFilterValue;
   onFilterChange: (filter: StripFilterValue) => void;
+  faceAr?: LiveCameraFaceControls;
   background?: LiveCameraBackgroundControls;
 }) {
   const tabIdPrefix = useId();
   const [tab, setTab] = useState<CameraToolTab>("filter");
   const backgroundTabActive = tab === "background" && Boolean(background);
-  const activeTab: CameraToolTab = background
-    ? tab
-    : tab === "background"
+  const faceTabActive = tab === "face" && Boolean(faceAr);
+  const activeTab: CameraToolTab =
+    tab === "face" && !faceAr
       ? "filter"
-      : tab;
+      : tab === "background" && !background
+        ? "filter"
+        : tab;
 
   const tabs: Array<{ id: CameraToolTab; label: string }> = [
     { id: "filter", label: "Filter" },
   ];
+  if (faceAr) {
+    tabs.push({ id: "face", label: "Wajah" });
+  }
   if (background) {
     tabs.push({ id: "background", label: "Latar" });
   }
@@ -86,7 +104,7 @@ export function LiveCameraEffectsPanel({
           Efek &amp; latar
         </h2>
         <p className="hidden text-[11px] leading-snug text-[#7A5A50] sm:block">
-          Tampil langsung di kamera dan ikut ke foto.
+          Tampil di kamera kamu, terlihat pasangan, dan ikut ke foto.
         </p>
       </div>
 
@@ -186,6 +204,23 @@ export function LiveCameraEffectsPanel({
               </button>
             );
           })}
+        </div>
+      ) : null}
+
+      {faceTabActive && faceAr ? (
+        <div
+          id={`${tabIdPrefix}-panel-face`}
+          role="tabpanel"
+          aria-labelledby={`${tabIdPrefix}-tab-face`}
+          className="mt-2.5"
+        >
+          <FaceArPicker
+            value={faceAr.effect}
+            onChange={faceAr.onChange}
+            disabled={faceAr.disabled}
+            status={faceAr.status}
+            onRetry={faceAr.onRetry}
+          />
         </div>
       ) : null}
 

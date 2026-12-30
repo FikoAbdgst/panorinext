@@ -22,16 +22,20 @@ import {
   type CropRequest,
 } from "@/components/public/booth/crop-modal"
 import { BoothDevelopOverlay } from "@/components/public/booth/develop-overlay"
+import { FaceArPicker } from "@/components/public/booth/face-ar-picker"
 import { FramePickerModal } from "@/components/public/booth/frame-picker-modal"
 import { BusyOverlay } from "@/components/public/loading-overlay"
 import { incrementFrameUsedAction } from "@/app/booth/actions"
 import { StripEditor } from "@/components/public/booth/strip-editor"
+import { StripFilterOverlay } from "@/components/public/booth/strip-filter-overlay"
+import { useFaceAr } from "@/components/public/booth/use-face-ar"
 import { useHandsFreeCapture } from "@/components/public/booth/use-hands-free-capture"
 import { WelcomeModal } from "@/components/public/booth/welcome-modal"
 import { PrintOrderModal } from "@/components/public/print/print-order-modal"
 import { PoseReferenceButton } from "@/components/public/pose-references/pose-reference-button"
 import {
   STRIP_FILTERS,
+  applyStripFilterEffects,
   composeDecoratedStrip,
   stripFilterCss,
   stripFilterLabel,
@@ -45,6 +49,12 @@ import {
   replacePhotoBackground,
   uploadedBackgroundImageUrl,
 } from "@/lib/booth/backgrounds"
+import {
+  createFacePointMapper,
+  drawFaceArEffect,
+  faceArLabel,
+  type FaceArEffectValue,
+} from "@/lib/booth/face-ar"
 import type { BoothBackground } from "@/lib/backgrounds/types"
 import {
   LIVE_CLIP_SECONDS,
@@ -576,6 +586,7 @@ function BoothSession({
   const [isMirrored, setIsMirrored] = useState(true)
   const [filter, setFilter] = useState<StripFilterValue>("none")
   const filterCss = stripFilterCss(filter)
+  const [faceEffect, setFaceEffect] = useState<FaceArEffectValue>("none")
   const [countdownSetting, setCountdownSetting] = useState(3)
   const [countdownDisplay, setCountdownDisplay] = useState<string | null>(null)
   const [isFlashEnabled, setIsFlashEnabled] = useState(false)
@@ -667,9 +678,13 @@ function BoothSession({
   const [sessionAlert, setSessionAlert] = useState<null | "takeover">(null)
 
   const videoRef = useRef<HTMLVideoElement | null>(null)
+  const faceArCanvasRef = useRef<HTMLCanvasElement | null>(null)
   const handsFreeCanvasRef = useRef<HTMLCanvasElement | null>(null)
   const liveClipRef = useRef<LiveClipRecorder | null>(null)
-  const liveStyleRef = useRef({ filter: "none", mirrored: false })
+  const liveStyleRef = useRef<{
+    filter: StripFilterValue
+    mirrored: boolean
+  }>({ filter: "none", mirrored: false })
   const frameRef = useRef<HTMLDivElement | null>(null)
   const stripRowRef = useRef<HTMLDivElement | null>(null)
   const streamRef = useRef<MediaStream | null>(null)
@@ -1237,9 +1252,9 @@ function BoothSession({
   }, [])
 
   useEffect(() => {
-    liveStyleRef.current = { filter: filterCss, mirrored: isMirrored }
-    liveClipRef.current?.setStyle(filterCss, isMirrored)
-  }, [filterCss, isMirrored])
+    liveStyleRef.current = { filter, mirrored: isMirrored }
+    liveClipRef.current?.setStyle(filter, isMirrored)
+  }, [filter, isMirrored])
 
   /** Mulai merekam klip untuk slot yang sedang dihitung mundur. */
   const startSlotClip = useCallback(() => {
@@ -1372,6 +1387,18 @@ function BoothSession({
     }
   }, [])
 
+  const {
+    status: faceArStatus,
+    landmarksRef: faceArLandmarksRef,
+    retry: retryFaceAr,
+  } = useFaceAr({
+    enabled: !cameraError,
+    effect: faceEffect,
+    videoRef,
+    overlayRef: faceArCanvasRef,
+    mirrored: isMirrored,
+  })
+
   const captureImage = useCallback(
     async (target: number) => {
       const video = videoRef.current
@@ -1423,8 +1450,14 @@ function BoothSession({
         ctx.translate(canvas.width, 0)
         ctx.scale(-1, 1)
       }
-      const videoFilter = window.getComputedStyle(video).filter
-      ctx.filter = flashEnabled ? `${videoFilter} brightness(1.2)` : videoFilter
+      const videoFilterCss = stripFilterCss(filter)
+      const captureFilters = [
+        videoFilterCss !== "none" ? videoFilterCss : "",
+        flashEnabled ? "brightness(1.2)" : "",
+      ]
+        .filter(Boolean)
+        .join(" ")
+      ctx.filter = captureFilters || "none"
       ctx.drawImage(
         video,
         0,
@@ -1437,6 +1470,22 @@ function BoothSession({
         canvas.height,
       )
       ctx.restore()
+      applyStripFilterEffects(ctx, filter, canvas.width, canvas.height)
+      if (faceEffect !== "none") {
+        const landmarks = faceArLandmarksRef.current
+        if (landmarks && landmarks.length > 0) {
+          const mapPoint = createFacePointMapper({
+            width: canvas.width,
+            height: canvas.height,
+            mirror: isMirrored,
+            cropX: 0,
+            cropY: 0,
+            cropWidth: 1,
+            cropHeight: 1,
+          })
+          drawFaceArEffect(ctx, faceEffect, landmarks, mapPoint)
+        }
+      }
 
       const dataUrl = canvas.toDataURL("image/png", 1.0)
       updateOriginalPhotoAt(target, dataUrl)
@@ -1508,6 +1557,9 @@ function BoothSession({
     },
     [
       backgrounds,
+      faceArLandmarksRef,
+      faceEffect,
+      filter,
       flashEnabled,
       frameBackground,
       isMirrored,
@@ -2718,7 +2770,13 @@ function BoothSession({
 
   /* --- Render ------------------------------------------------------------ */
 
-  const activeFilterLabel = stripFilterLabel(filter)
+  const activeFilterLabel =
+    filter !== "none" && faceEffect !== "none"
+      ? `${stripFilterLabel(filter)} · ${faceArLabel(faceEffect)}`
+      : faceEffect !== "none"
+        ? faceArLabel(faceEffect)
+        : stripFilterLabel(filter)
+  const hasCameraEffect = filter !== "none" || faceEffect !== "none"
   const activeToolSummary = isHandsFreeEnabled
     ? "Hands Free"
     : isAutoCaptureEnabled
@@ -2855,11 +2913,18 @@ function BoothSession({
                     filter: filterCss,
                   }}
                 />
+                <StripFilterOverlay filter={filter} className="z-[4]" />
+
+                <canvas
+                  ref={faceArCanvasRef}
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-0 z-[5] h-full w-full"
+                />
 
                 <canvas
                   ref={handsFreeCanvasRef}
                   aria-hidden="true"
-                  className={`pointer-events-none absolute inset-0 z-[5] h-full w-full transition-opacity duration-200 ${
+                  className={`pointer-events-none absolute inset-0 z-[6] h-full w-full transition-opacity duration-200 ${
                     isHandsFreeEnabled ? "opacity-100" : "opacity-0"
                   }`}
                 />
@@ -3038,7 +3103,7 @@ function BoothSession({
                   className={`flex min-h-14 items-center gap-2.5 px-3 py-2 text-left transition ${
                     isFilterPanelOpen
                       ? "bg-[#BF3131] text-[#FEF3E2]"
-                      : filter !== "none"
+                      : hasCameraEffect
                         ? "bg-[#BF3131]/[0.08] text-[#BF3131] hover:bg-[#BF3131]/[0.14]"
                         : "bg-[#FEF3E2]/50 text-[#7A3E32] hover:bg-[#FEF3E2]"
                   } ${FOCUS_RING}`}
@@ -3125,33 +3190,57 @@ function BoothSession({
               {isFilterPanelOpen ? (
                 <div
                   id="boothFilterPanel"
-                  role="group"
-                  aria-label="Filter kamera"
-                  className="mt-1.5 flex min-w-0 gap-1.5 overflow-x-auto border-t border-dashed border-[#BF3131]/20 pt-1.5 [scrollbar-width:none] sm:flex-wrap sm:overflow-visible"
+                  className="mt-1.5 border-t border-dashed border-[#BF3131]/20 pt-1.5"
                 >
-                  {FILTER_OPTIONS.map((option) => {
-                    const active = filter === option.value
-                    return (
-                      <button
-                        key={option.value}
-                        type="button"
-                        aria-pressed={active}
-                        onClick={() => setFilter(option.value)}
-                        className={`inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-full border px-3 text-[11px] font-semibold transition ${
-                          active
-                            ? "border-[#BF3131] bg-[#BF3131] text-[#FEF3E2] shadow-[0_4px_12px_-6px_rgba(191,49,49,0.85)]"
-                            : "border-[#BF3131]/20 bg-[#FFFBF3] text-[#7A3E32] hover:border-[#BF3131]/45 hover:bg-[#FEF3E2]"
-                        } ${FOCUS_RING}`}
-                      >
-                        <span
-                          aria-hidden="true"
-                          className="h-2.5 w-2.5 shrink-0 rounded-full border border-[#2A0A0A]/10"
-                          style={{ backgroundImage: option.swatch }}
-                        />
-                        {option.label}
-                      </button>
-                    )
-                  })}
+                  <div
+                    role="group"
+                    aria-label="Filter kamera"
+                    className="flex min-w-0 gap-1.5 overflow-x-auto [scrollbar-width:none] sm:flex-wrap sm:overflow-visible"
+                  >
+                    {FILTER_OPTIONS.map((option) => {
+                      const active = filter === option.value
+                      return (
+                        <button
+                          key={option.value}
+                          type="button"
+                          aria-pressed={active}
+                          onClick={() => setFilter(option.value)}
+                          className={`inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-full border px-3 text-[11px] font-semibold transition ${
+                            active
+                              ? "border-[#BF3131] bg-[#BF3131] text-[#FEF3E2] shadow-[0_4px_12px_-6px_rgba(191,49,49,0.85)]"
+                              : "border-[#BF3131]/20 bg-[#FFFBF3] text-[#7A3E32] hover:border-[#BF3131]/45 hover:bg-[#FEF3E2]"
+                          } ${FOCUS_RING}`}
+                        >
+                          <span
+                            aria-hidden="true"
+                            className="h-2.5 w-2.5 shrink-0 rounded-full border border-[#2A0A0A]/10"
+                            style={{ backgroundImage: option.swatch }}
+                          />
+                          {option.label}
+                        </button>
+                      )
+                    })}
+                  </div>
+
+                  <div className="mt-2 border-t border-dashed border-[#BF3131]/15 pt-2">
+                    <div className="mb-1 flex items-center justify-between gap-2">
+                      <span className="text-[10px] font-bold uppercase tracking-[0.16em] text-[#7A5A50]">
+                        AR Wajah
+                      </span>
+                      {faceEffect !== "none" ? (
+                        <span className="text-[10px] font-semibold text-[#BF3131]">
+                          {faceArLabel(faceEffect)}
+                        </span>
+                      ) : null}
+                    </div>
+                    <FaceArPicker
+                      value={faceEffect}
+                      onChange={setFaceEffect}
+                      disabled={isCapturing}
+                      status={faceArStatus}
+                      onRetry={retryFaceAr}
+                    />
+                  </div>
                 </div>
               ) : null}
 

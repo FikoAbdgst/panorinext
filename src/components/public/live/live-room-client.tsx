@@ -6,6 +6,8 @@ import { useEffect, useRef, useState } from "react";
 
 import { BoothToast, type ToastType } from "@/components/public/booth/booth-toast";
 import { StripEditor } from "@/components/public/booth/strip-editor";
+import { StripFilterOverlay } from "@/components/public/booth/strip-filter-overlay";
+import { useFaceAr } from "@/components/public/booth/use-face-ar";
 import { BusyOverlay } from "@/components/public/loading-overlay";
 import type { BoothBackground } from "@/lib/backgrounds/types";
 import {
@@ -18,6 +20,7 @@ import {
   type StripFilterValue,
   type StripOverlay,
 } from "@/lib/booth/decorate";
+import type { FaceArEffectValue } from "@/lib/booth/face-ar";
 import { loadImage } from "@/lib/frames/image";
 import {
   COUNTDOWN_MS,
@@ -69,6 +72,7 @@ import {
   useLiveConnection,
   type PhotoStreamReader,
 } from "./use-live-connection";
+import { useLiveOutgoingVideo } from "./use-live-outgoing-video";
 import { useLiveOrigin, useLiveQr } from "./use-live-qr";
 import { useLiveRealtimeBackground } from "./use-live-realtime-background";
 
@@ -149,6 +153,7 @@ export function LiveRoomClient({
   const [editorOpen, setEditorOpen] = useState(false);
   const [hasPendingResult, setHasPendingResult] = useState(false);
   const [cameraFilter, setCameraFilter] = useState<StripFilterValue>("none");
+  const [faceEffect, setFaceEffect] = useState<FaceArEffectValue>("none");
   const [slotLayout, setSlotLayout] = useState<LiveSlotLayoutMode>(() => {
     const initialFrame = frames.find((frame) => frame.id === initialFrameId);
     return getDefaultLiveSlotLayout(initialFrame?.slots[0]);
@@ -173,6 +178,7 @@ export function LiveRoomClient({
 
   const frameIdRef = useRef<number | null>(initialFrameId);
   const localCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const localArCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const remoteCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const backgroundIdRef = useRef<string>(ORIGINAL_BACKGROUND_ID);
   const backgroundVersionRef = useRef(0);
@@ -190,6 +196,7 @@ export function LiveRoomClient({
     frame: LiveFrame;
   } | null>(null);
   const cameraFilterRef = useRef<StripFilterValue>("none");
+  const faceEffectRef = useRef<FaceArEffectValue>("none");
   const slotLayoutRef = useRef<LiveSlotLayoutMode>(slotLayout);
   const hostTokenRef = useRef<string | null>(null);
   const activeRoundRef = useRef<ActiveHostRound | null>(null);
@@ -239,6 +246,9 @@ export function LiveRoomClient({
     partnerPresent,
     partnerName,
     remoteHasVideo,
+    remoteMicOn,
+    localSpeaking,
+    remoteSpeaking,
     camOn,
     micOn,
     cameraError,
@@ -253,6 +263,7 @@ export function LiveRoomClient({
     enableAudio,
     disconnect,
     retry,
+    setOutgoingCameraTrack,
   } = connection;
 
   const origin = useLiveOrigin();
@@ -288,6 +299,13 @@ export function LiveRoomClient({
     enabled: remoteHasVideo,
     aspect: previewAspect,
   });
+  const faceTracking = useFaceAr({
+    enabled: camOn,
+    effect: faceEffect,
+    videoRef: localVideoRef,
+    overlayRef: localArCanvasRef,
+    mirrored: true,
+  });
   const filterCss =
     cameraFilter === "none" ? undefined : stripFilterCss(cameraFilter);
   const showRealtimeBackground =
@@ -296,6 +314,24 @@ export function LiveRoomClient({
     remoteHasVideo &&
     remoteRealtimeBackground.active &&
     remoteRealtimeBackground.status === "ready";
+
+  // Video yang dikirim ke pasangan diolah di kanvas: filter dan efek wajah
+  // AR ikut terlihat di sisi pasangan.
+  useLiveOutgoingVideo({
+    enabled:
+      camOn &&
+      role !== null &&
+      (status === "connected" || status === "reconnecting"),
+    previewAspect,
+    filter: cameraFilter,
+    faceEffect,
+    videoRef: localVideoRef,
+    landmarksRef: faceTracking.landmarksRef,
+    videoAspectRef: faceTracking.videoAspectRef,
+    onTrack: (track) => {
+      void setOutgoingCameraTrack(track);
+    },
+  });
 
   // ---------------------------------------------------------------------------
   // Helper sinkronisasi state <-> ref
@@ -418,8 +454,14 @@ export function LiveRoomClient({
     setCameraFilter(next);
   }
 
+  function updateFaceEffect(next: FaceArEffectValue) {
+    faceEffectRef.current = next;
+    setFaceEffect(next);
+  }
+
   function clearCameraEffects() {
     updateCameraFilter("none");
+    updateFaceEffect("none");
   }
 
   function updateSlotLayout(next: LiveSlotLayoutMode) {
@@ -904,6 +946,12 @@ export function LiveRoomClient({
             : video;
         blob = await captureVideoFrame(source, {
           filter: cameraFilterRef.current,
+          faceEffect: faceEffectRef.current,
+          faceLandmarks: faceTracking.landmarksRef.current,
+          videoAspect:
+            video.videoWidth > 0 && video.videoHeight > 0
+              ? video.videoWidth / video.videoHeight
+              : faceTracking.videoAspectRef.current,
           previewAspect: getLiveSlotPersonAspect(
             frame.slots[round - 1],
             slotLayoutRef.current,
@@ -1062,6 +1110,12 @@ export function LiveRoomClient({
       );
       blob = await captureVideoFrame(source, {
         filter: cameraFilterRef.current,
+        faceEffect: faceEffectRef.current,
+        faceLandmarks: faceTracking.landmarksRef.current,
+        videoAspect:
+          video.videoWidth > 0 && video.videoHeight > 0
+            ? video.videoWidth / video.videoHeight
+            : faceTracking.videoAspectRef.current,
         previewAspect: getLiveSlotPersonAspect(
           frame.slots[slotIndex],
           slotLayoutRef.current,
@@ -1877,7 +1931,11 @@ export function LiveRoomClient({
             >
               {/* Video lokal */}
               <div
-                className="relative overflow-hidden rounded-xl bg-[#0F0706]"
+                className={`relative overflow-hidden rounded-xl bg-[#0F0706] transition-shadow duration-150 ${
+                  micOn && localSpeaking
+                    ? "ring-2 ring-[#3E8E63] shadow-[0_0_18px_rgba(62,142,99,0.6)]"
+                    : ""
+                }`}
                 style={{ aspectRatio: `${previewAspect}` }}
               >
                 <video
@@ -1904,6 +1962,19 @@ export function LiveRoomClient({
                     style={{ filter: filterCss }}
                   />
                 ) : null}
+                {camOn ? (
+                  <StripFilterOverlay
+                    filter={cameraFilter}
+                    className="z-[2]"
+                  />
+                ) : null}
+                {camOn ? (
+                  <canvas
+                    ref={localArCanvasRef}
+                    aria-hidden="true"
+                    className="pointer-events-none absolute inset-0 z-[3] h-full w-full"
+                  />
+                ) : null}
                 {camOn &&
                 realtimeBackground.active &&
                 realtimeBackground.status === "loading" ? (
@@ -1928,11 +1999,42 @@ export function LiveRoomClient({
                 <span className="absolute left-1.5 top-1.5 z-20 max-w-[calc(100%-0.75rem)] truncate rounded-full bg-[#2A0A0A]/75 px-2 py-0.5 text-[9px] font-bold uppercase tracking-[0.1em] text-[#FEF3E2] backdrop-blur-sm sm:left-2.5 sm:top-2.5 sm:px-2.5 sm:py-1 sm:text-[10px] sm:tracking-[0.12em]">
                   {isHost ? "Kamu · Host" : "Kamu · Tamu"}
                 </span>
+                {micOn && localSpeaking ? (
+                  <span className="absolute bottom-1.5 right-1.5 z-20 inline-flex items-center gap-1 rounded-full bg-[#3E8E63] px-2 py-0.5 text-[9px] font-semibold text-white shadow-[0_0_14px_rgba(62,142,99,0.75)] backdrop-blur-sm sm:bottom-2.5 sm:right-2.5 sm:gap-1.5 sm:px-2.5 sm:text-[10px]">
+                    <span
+                      aria-hidden="true"
+                      className="h-1.5 w-1.5 animate-pulse rounded-full bg-white"
+                    />
+                    Sedang bicara
+                  </span>
+                ) : !micOn ? (
+                  <span className="absolute bottom-1.5 right-1.5 z-20 inline-flex items-center gap-1 rounded-full bg-[#BF3131]/85 px-2 py-0.5 text-[9px] font-semibold text-[#FEF3E2] backdrop-blur-sm sm:bottom-2.5 sm:right-2.5 sm:gap-1.5 sm:px-2.5 sm:text-[10px]">
+                    <svg
+                      aria-hidden="true"
+                      viewBox="0 0 24 24"
+                      className="h-3 w-3 sm:h-3.5 sm:w-3.5"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    >
+                      <rect x="9" y="3" width="6" height="11" rx="3" />
+                      <path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M8.5 21h7" />
+                      <path d="M4 4l16 16" />
+                    </svg>
+                    Mikrofon mati
+                  </span>
+                ) : null}
               </div>
 
               {/* Video partner */}
               <div
-                className="relative overflow-hidden rounded-xl bg-[#0F0706]"
+                className={`relative overflow-hidden rounded-xl bg-[#0F0706] transition-shadow duration-150 ${
+                  remoteMicOn && remoteSpeaking
+                    ? "ring-2 ring-[#3E8E63] shadow-[0_0_18px_rgba(62,142,99,0.6)]"
+                    : ""
+                }`}
                 style={{ aspectRatio: `${previewAspect}` }}
               >
                 <video
@@ -1974,6 +2076,33 @@ export function LiveRoomClient({
                 <span className="absolute left-1.5 top-1.5 z-20 max-w-[calc(100%-0.75rem)] truncate rounded-full bg-[#2A0A0A]/75 px-2 py-0.5 text-[9px] font-bold uppercase tracking-[0.1em] text-[#FEF3E2] backdrop-blur-sm sm:left-2.5 sm:top-2.5 sm:px-2.5 sm:py-1 sm:text-[10px] sm:tracking-[0.12em]">
                   {partnerName}
                 </span>
+                {partnerPresent && remoteMicOn && remoteSpeaking ? (
+                  <span className="absolute bottom-1.5 right-1.5 z-20 inline-flex items-center gap-1 rounded-full bg-[#3E8E63] px-2 py-0.5 text-[9px] font-semibold text-white shadow-[0_0_14px_rgba(62,142,99,0.75)] backdrop-blur-sm sm:bottom-2.5 sm:right-2.5 sm:gap-1.5 sm:px-2.5 sm:text-[10px]">
+                    <span
+                      aria-hidden="true"
+                      className="h-1.5 w-1.5 animate-pulse rounded-full bg-white"
+                    />
+                    Sedang bicara
+                  </span>
+                ) : partnerPresent && !remoteMicOn ? (
+                  <span className="absolute bottom-1.5 right-1.5 z-20 inline-flex items-center gap-1 rounded-full bg-[#BF3131]/85 px-2 py-0.5 text-[9px] font-semibold text-[#FEF3E2] backdrop-blur-sm sm:bottom-2.5 sm:right-2.5 sm:gap-1.5 sm:px-2.5 sm:text-[10px]">
+                    <svg
+                      aria-hidden="true"
+                      viewBox="0 0 24 24"
+                      className="h-3 w-3 sm:h-3.5 sm:w-3.5"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    >
+                      <rect x="9" y="3" width="6" height="11" rx="3" />
+                      <path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M8.5 21h7" />
+                      <path d="M4 4l16 16" />
+                    </svg>
+                    Mikrofon mati
+                  </span>
+                ) : null}
               </div>
             </div>
             <audio ref={remoteAudioRef} autoPlay className="hidden" />
@@ -2118,6 +2247,12 @@ export function LiveRoomClient({
             <LiveCameraEffectsPanel
               filter={cameraFilter}
               onFilterChange={updateCameraFilter}
+              faceAr={{
+                effect: faceEffect,
+                status: faceTracking.status,
+                onChange: updateFaceEffect,
+                onRetry: faceTracking.retry,
+              }}
               background={
                 isHost && currentFrame
                   ? {

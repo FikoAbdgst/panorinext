@@ -11,6 +11,12 @@
  * selalu lengkap dan bisa diputar.
  */
 
+import {
+  applyStripFilterEffects,
+  stripFilterCss,
+  type StripFilterValue,
+} from "./decorate"
+
 export const LIVE_CLIP_SECONDS = 3
 
 export type LiveClip = {
@@ -82,7 +88,7 @@ export function canRecordLiveClip(): boolean {
 
 export class LiveClipRecorder {
   private session: Session | null = null
-  private filter = "none"
+  private filter: StripFilterValue = "none"
   private mirrored = false
 
   /** Mulai sesi rekaman baru; sesi lama yang belum selesai dibatalkan. */
@@ -157,8 +163,8 @@ export class LiveClipRecorder {
     this.drawLoop(session)
   }
 
-  setStyle(filter: string, mirrored: boolean): void {
-    this.filter = filter?.trim() ? filter : "none"
+  setStyle(filter: StripFilterValue, mirrored: boolean): void {
+    this.filter = filter ?? "none"
     this.mirrored = mirrored
   }
 
@@ -268,12 +274,13 @@ export class LiveClipRecorder {
     }
 
     ctx.save()
-    ctx.filter = this.filter
+    ctx.filter = stripFilterCss(this.filter)
     if (this.mirrored) {
       ctx.translate(width, 0)
       ctx.scale(-1, 1)
     }
     ctx.drawImage(video, 0, 0, videoWidth, videoHeight, 0, 0, width, height)
     ctx.restore()
+    applyStripFilterEffects(ctx, this.filter, width, height)
   }
 }

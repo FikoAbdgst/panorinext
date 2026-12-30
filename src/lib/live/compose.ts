@@ -1,4 +1,15 @@
-import { stripFilterCss, type StripFilterValue } from "@/lib/booth/decorate";
+import {
+  applyStripFilterEffects,
+  stripFilterCss,
+  type StripFilterValue,
+} from "@/lib/booth/decorate";
+import {
+  createFacePointMapper,
+  drawFaceArEffect,
+  getFaceCropBounds,
+  type FaceArEffectValue,
+  type FaceLandmark,
+} from "@/lib/booth/face-ar";
 import { composeStrip } from "@/lib/frames/compose-strip";
 import { getCoverSourceRect } from "@/lib/frames/geometry";
 import { loadImageFromUrl } from "@/lib/frames/image";
@@ -207,6 +218,10 @@ function canvasToBlob(
 export type LiveCaptureOptions = {
   filter?: StripFilterValue;
   previewAspect?: number;
+  faceEffect?: FaceArEffectValue;
+  faceLandmarks?: readonly FaceLandmark[] | null;
+  /** Rasio video mentah (sebelum crop) untuk memetakan landmark wajah. */
+  videoAspect?: number;
 };
 
 /**
@@ -293,6 +308,31 @@ export async function captureVideoFrame(
     );
   }
   ctx.filter = "none";
+  applyStripFilterEffects(ctx, options?.filter ?? "none", width, height);
+  if (
+    options?.faceEffect &&
+    options.faceEffect !== "none" &&
+    options.faceLandmarks &&
+    options.faceLandmarks.length > 0
+  ) {
+    const rawVideoAspect =
+      options.videoAspect && options.videoAspect > 0
+        ? options.videoAspect
+        : sourceAspect;
+    const bounds = getFaceCropBounds(rawVideoAspect, width / height);
+    const mapPoint = createFacePointMapper({
+      width,
+      height,
+      mirror: false,
+      ...bounds,
+    });
+    drawFaceArEffect(
+      ctx,
+      options.faceEffect,
+      options.faceLandmarks,
+      mapPoint,
+    );
+  }
   return canvasToBlob(canvas, "image/jpeg", 0.9);
 }
 
