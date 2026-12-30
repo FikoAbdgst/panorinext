@@ -1266,12 +1266,16 @@ Tanpa kredensial LiveKit, `/live` menampilkan pesan bahwa fitur belum dikonfigur
 - Room maksimal 2 peserta: `host-{KODE}` dan `guest-{KODE}`. Link tamu langsung masuk panggilan video tanpa ruang tunggu; tamu yang punya kode bisa masuk lewat `/live/masuk`.
 - **Kode room sekali pakai**: setelah photostrip berhasil diunggah dan disimpan, room dikunci (`completed_at` + `result_token`). Token LiveKit baru tidak diterbitkan lagi untuk kode itu, halaman room mengarah ke hasil, dan sesi berikutnya wajib membuat room/kode baru.
 - **Kursi tamu terkunci pada tamu pertama**: saat tamu pertama masuk, server mengklaim kursi tamu secara atomik dan menyimpan token tamu di perangkatnya (localStorage). Tamu tersebut tetap bisa reload/reconnect; perangkat/tamu lain yang membuka kode yang sama ditolak (`409 guest_taken`). Untuk mengganti tamu, host harus membuat room baru.
-- Hanya **host** yang bisa memilih frame dan menekan tombol jepret. Tamu melihat briefing/status, hitung mundur, dan panel **Efek kamera** (filter + stiker) untuk fotonya sendiri.
-- **Efek kamera ala booth**: host dan tamu bisa memilih filter (`STRIP_FILTERS`) dan menempel/menggeser/mengatur stiker dari katalog admin sebelum dijepret. Efek dibakar ke JPEG saat capture (`captureVideoFrame`) sehingga foto yang dikirim tamu maupun disusun host sudah membawa filter/stiker masing-masing.
-- Setelah putaran terakhir, host menyusun photostrip dasar lalu membuka meja edit `StripEditor` (stiker, teks, filter, geser/putar) sebelum menekan **Simpan photostrip**. Host bisa memilih **Simpan tanpa dekorasi** atau menutup editor dulu untuk menyimpan nanti.
-- Frame yang bisa dipakai hanya **frame gratis** dengan jumlah slot **genap** (`> 0`).
-- Tiap putaran mengisi 2 slot: foto host di slot genap (`2r`) dan foto tamu di slot ganjil (`2r+1`). Frame 4 slot = 2 putaran, 6 slot = 3 putaran.
+- Hanya **host** yang bisa memilih frame dan menekan tombol jepret. Tamu melihat briefing/status, hitung mundur, dan panel **Efek kamera** (filter + latar) untuk fotonya sendiri.
+- **Efek kamera ala booth**: host dan tamu bisa memilih filter (`STRIP_FILTERS`) sebelum dijepret. Filter dibakar ke JPEG saat capture (`captureVideoFrame`). Fitur stiker kamera di live sudah dihilangkan.
+- **Susunan kamera fleksibel**: host bisa memilih **Sebelah** (kiri/kanan) atau **Atas bawah** sebelum jepretan, berapapun rasio slot frame-nya. Pilihan disinkronkan ke tamu lewat `layout` / `capture_start`, dan pratinjau kamera + hasil kolase mengikuti susunan yang sama.
+- Setelah putaran terakhir, host menyusun photostrip dasar lalu membuka meja edit `StripEditor` (teks, filter, atau ganti latar; tab stiker disembunyikan di live) sebelum menekan **Simpan photostrip**. Host bisa memilih **Simpan tanpa dekorasi** atau menutup editor dulu untuk menyimpan nanti.
+- Semua **frame photostrip** yang punya minimal 1 slot bisa dipakai (gratis maupun premium, jumlah slot genap maupun ganjil).
+- Tiap putaran mengisi 1 slot berisi foto host + tamu berdampingan. Frame 4 slot = 4 putaran, 6 slot = 6 putaran.
 - Foto tamu dikirim ke host lewat LiveKit byte stream (topik `panoricam-live-photo`), lalu host menyusun photostrip lokal memakai pipeline `composeStrip` dan mengunggah PNG ke bucket privat setelah dekorasi akhir disetujui.
+- Setiap foto gabungan slot dikirim balik dari host ke tamu lewat LiveKit byte stream (topik `panoricam-live-slot`) agar pratinjau slot di sisi tamu ikut terisi. Saat tamu reconnect, host mengirim ulang semua slot yang sudah jadi; saat reset, pratinjau tamu dikosongkan.
+- **Host keluar = room ditutup**: tombol **Keluar** host meminta konfirmasi, mengirim `room_closed`, menandai room selesai tanpa hasil, lalu menghapus room LiveKit sehingga tamu langsung keluar. Menutup tab/reload juga memicu peringatan sebelum keluar dan beacon penutupan room. Tamu menerima dialog "Room ditutup oleh host".
+- Kontrol kamera dan mikrofon berupa tombol ikon toggle (aktif/mati) dengan status aksesibel.
 - Room berlaku 24 jam; hasil dan link/QR berlaku 7 hari. Pembersihan data kedaluwarsa dilakukan lazy saat membuat room/hasil baru.
 
 ### Endpoint & halaman
@@ -1280,13 +1284,15 @@ Tanpa kredensial LiveKit, `/live` menampilkan pesan bahwa fitur belum dikonfigur
 | ----- | ------ |
 | `GET /live` | Landing + tombol buat room. |
 | `GET /live/masuk` | Halaman khusus tamu: masukkan kode room / tempel link undangan. |
-| `GET /live/[code]` | Room video call (host & tamu), termasuk panel filter & stiker kamera. |
+| `GET /live/[code]` | Room video call (host & tamu), termasuk panel filter & latar kamera. |
 | `GET /live/hasil/[token]` | Halaman hasil publik: unduh PNG, salin link, QR. |
 | `POST /api/live/rooms` | Buat room; mengembalikan kode + `hostToken` sekali saja. |
 | `POST /api/live/rooms/[code]/token` | Terbitkan token LiveKit (host jika `hostToken` valid, selain itu tamu). |
 | `PATCH /api/live/rooms/[code]` | Host mengganti frame sebelum jepretan pertama. |
 | `POST /api/live/rooms/[code]/result` | Host menyiapkan token hasil + signed upload URL PNG. |
 | `POST /api/live/rooms/[code]/complete` | Host mengunci room setelah PNG berhasil diunggah (sekali pakai). |
+| `POST /api/live/rooms/[code]/close` | Host menutup room (tanpa hasil) dan menghapus room LiveKit. |
+| `GET /api/live/rooms/[code]` | Cek status ringkas room (`open` / `closed` / `completed` / `expired`). |
 | `GET /api/live/results/[token]/image` | Redirect ke signed URL gambar; `?download=1` untuk unduhan. |
 
 ### Batasan MVP

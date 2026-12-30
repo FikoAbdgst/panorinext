@@ -4,7 +4,7 @@ import { getCoverSourceRect } from "@/lib/frames/geometry";
 import { loadImageFromUrl } from "@/lib/frames/image";
 import type { FrameSlot } from "@/lib/frames/types";
 
-import type { LiveFrame, LiveStickerPlacement } from "./types";
+import type { LiveFrame, LiveSlotLayoutMode } from "./types";
 
 export const LIVE_CAPTURE_MAX_DIMENSION = 1600;
 export const LIVE_SLOT_PHOTO_MAX_DIMENSION = 1600;
@@ -71,15 +71,24 @@ export type LiveSlotLayout = {
   personAspect: number;
 };
 
+/** Susunan default mengikuti rasio slot: slot lebar = sebelahan. */
+export function getDefaultLiveSlotLayout(
+  slot: Pick<FrameSlot, "w" | "h"> | null | undefined,
+): LiveSlotLayoutMode {
+  if (!slot || slot.w <= 0 || slot.h <= 0) return "side";
+  return slot.w / slot.h >= 4 / 3 ? "side" : "stack";
+}
+
 /**
  * Geometri satu slot live: kanvas mengikuti rasio slot, lalu slot dibagi dua
- * untuk host & tamu. Slot lebar (>= 4:3) dibagi kiri/kanan, slot lainnya
- * dibagi atas/bawah. Rasio sel inilah yang dipakai kamera (pratinjau +
- * jepretan) supaya hasil di slot persis sama dengan yang dilihat pengguna.
+ * untuk host & tamu. Host bisa memilih susunan `side` (kiri/kanan) atau
+ * `stack` (atas/bawah) tanpa terikat rasio slot. Rasio sel inilah yang dipakai
+ * kamera (pratinjau + jepretan) supaya hasil di slot persis sama dengan yang
+ * dilihat pengguna.
  */
 export function getLiveSlotLayout(
   slot: Pick<FrameSlot, "w" | "h">,
-  options?: { maxDimension?: number },
+  options?: { maxDimension?: number; layout?: LiveSlotLayoutMode },
 ): LiveSlotLayout {
   const slotAspect =
     slot.w > 0 && slot.h > 0 ? slot.w / slot.h : LIVE_PREVIEW_ASPECT;
@@ -93,7 +102,8 @@ export function getLiveSlotLayout(
       ? Math.max(1, Math.round(maxDimension / slotAspect))
       : maxDimension;
   const divider = Math.max(2, Math.round(Math.min(width, height) * 0.008));
-  const horizontal = slotAspect >= 4 / 3;
+  const layout = options?.layout ?? getDefaultLiveSlotLayout(slot);
+  const horizontal = layout === "side";
   if (horizontal) {
     const halfWidth = Math.max(1, (width - divider) / 2);
     return {
@@ -118,12 +128,13 @@ export function getLiveSlotLayout(
   };
 }
 
-/** Rasio bingkai kamera per orang untuk slot tertentu (fallback 4:3). */
+/** Rasio bingkai kamera per orang untuk slot & susunan tertentu (fallback 4:3). */
 export function getLiveSlotPersonAspect(
   slot: Pick<FrameSlot, "w" | "h"> | null | undefined,
+  layout?: LiveSlotLayoutMode,
 ): number {
   if (!slot || slot.w <= 0 || slot.h <= 0) return LIVE_PREVIEW_ASPECT;
-  return getLiveSlotLayout(slot).personAspect;
+  return getLiveSlotLayout(slot, { layout }).personAspect;
 }
 
 /**
@@ -136,7 +147,7 @@ export async function composeLiveSlotPhoto(
   host: CanvasImageSource,
   guest: CanvasImageSource,
   slot: FrameSlot,
-  options?: { maxDimension?: number },
+  options?: { maxDimension?: number; layout?: LiveSlotLayoutMode },
 ): Promise<{ blob: Blob; width: number; height: number }> {
   const layout = getLiveSlotLayout(slot, options);
   const { width, height, divider, host: hostBox, guest: guestBox } = layout;
@@ -193,44 +204,8 @@ function canvasToBlob(
   });
 }
 
-async function drawLiveStickers(
-  ctx: CanvasRenderingContext2D,
-  width: number,
-  height: number,
-  stickers: LiveStickerPlacement[],
-): Promise<void> {
-  if (stickers.length === 0) return;
-  // Kanvas hasil jepretan sudah dipotong ke bingkai kamera dan tidak
-  // ter-mirror, sedangkan pratinjau self-view dicermin. Koordinat X sticker
-  // dibalik agar posisinya sama dengan yang dilihat pengguna.
-  for (const sticker of stickers) {
-    try {
-      const { image, objectUrl } = await loadImageFromUrl(sticker.imageUrl);
-      try {
-        const imageWidth = image.naturalWidth || image.width;
-        const imageHeight = image.naturalHeight || image.height;
-        if (!imageWidth || !imageHeight) continue;
-        const centerX = width * (1 - clamp(sticker.x, 0, 1));
-        const centerY = height * clamp(sticker.y, 0, 1);
-        const drawWidth = Math.max(1, sticker.size * width);
-        const drawHeight = (drawWidth * imageHeight) / imageWidth;
-        ctx.save();
-        ctx.translate(centerX, centerY);
-        ctx.rotate((sticker.rotation * Math.PI) / 180);
-        ctx.drawImage(image, -drawWidth / 2, -drawHeight / 2, drawWidth, drawHeight);
-        ctx.restore();
-      } finally {
-        if (objectUrl) URL.revokeObjectURL(objectUrl);
-      }
-    } catch {
-      // Sticker gagal dimuat: foto tetap tersimpan tanpa sticker itu.
-    }
-  }
-}
-
 export type LiveCaptureOptions = {
   filter?: StripFilterValue;
-  stickers?: LiveStickerPlacement[];
   previewAspect?: number;
 };
 
@@ -241,7 +216,7 @@ export type LiveCaptureOptions = {
  * supaya hasilnya persis seperti pratinjau dan tidak ada crop tambahan saat
  * disatukan. Resolusi dibatasi 1600px sisi terpanjang. Kanvas pratinjau tampil
  * cermin, jadi dibalik lagi di sini agar hasil foto tidak ter-mirror. Filter
- * dan sticker kamera dibakar ke foto dengan posisi yang mengikuti pratinjau.
+ * kamera dibakar ke foto.
  */
 export async function captureVideoFrame(
   source: HTMLVideoElement | HTMLCanvasElement,
@@ -318,9 +293,6 @@ export async function captureVideoFrame(
     );
   }
   ctx.filter = "none";
-  if (options?.stickers?.length) {
-    await drawLiveStickers(ctx, width, height, options.stickers);
-  }
   return canvasToBlob(canvas, "image/jpeg", 0.9);
 }
 

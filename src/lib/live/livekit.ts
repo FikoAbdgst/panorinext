@@ -53,6 +53,28 @@ export async function ensureLiveKitRoom(code: string): Promise<void> {
   }
 }
 
+/**
+ * Hapus room LiveKit agar semua peserta langsung terputus. Best-effort:
+ * room yang memang belum/tidak ada tidak dianggap error.
+ */
+export async function deleteLiveKitRoom(code: string): Promise<void> {
+  const config = getLiveKitConfig();
+  if (!config) return;
+  const service = new RoomServiceClient(
+    config.url,
+    config.apiKey,
+    config.apiSecret,
+  );
+  try {
+    await service.deleteRoom(liveKitRoomName(code));
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    if (!/not found|does not exist|\b404\b/i.test(message)) {
+      console.warn("[live] gagal menghapus room LiveKit:", message);
+    }
+  }
+}
+
 export async function createLiveParticipantToken(input: {
   code: string;
   role: LiveRole;

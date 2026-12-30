@@ -15,7 +15,7 @@ import {
 
 /**
  * Buat room live baru. Mengembalikan kode room + host token (sekali saja).
- * Frame default dipilih dari frame genap pertama bila tidak ditentukan.
+ * Frame default dipilih dari frame photostrip pertama bila tidak ditentukan.
  */
 export async function POST(request: Request) {
   if (!isLiveFeatureConfigured()) {

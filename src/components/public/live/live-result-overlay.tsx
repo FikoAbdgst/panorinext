@@ -88,7 +88,7 @@ export function LiveResultOverlay({
             type="button"
             aria-label="Tutup hasil"
             onClick={onClose}
-            className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-[#7A5A50] transition hover:bg-[#BF3131]/8 hover:text-[#2A0A0A] ${FOCUS_RING}`}
+            className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-lg text-[#7A5A50] transition hover:bg-[#BF3131]/8 hover:text-[#2A0A0A] sm:h-10 sm:w-10 ${FOCUS_RING}`}
           >
             <svg
               aria-hidden="true"
@@ -109,7 +109,7 @@ export function LiveResultOverlay({
             <img
               src={imageSrc}
               alt="Hasil photostrip live"
-              className="max-h-[46vh] w-auto max-w-full rounded-md object-contain shadow-[0_18px_40px_-24px_rgba(42,10,10,0.55)] sm:max-h-[56vh] md:max-h-[62vh]"
+              className="max-h-[38vh] w-auto max-w-full rounded-md object-contain shadow-[0_18px_40px_-24px_rgba(42,10,10,0.55)] sm:max-h-[56vh] md:max-h-[62vh]"
             />
           </div>
 
@@ -183,12 +183,12 @@ export function LiveResultOverlay({
                     value={shareUrl}
                     onFocus={(event) => event.currentTarget.select()}
                     aria-label="Link hasil live"
-                    className="min-h-10 min-w-0 flex-1 rounded-lg border border-[#BF3131]/20 bg-[#FFFBF3] px-3 text-xs text-[#2A0A0A] outline-none focus:border-[#BF3131]"
+                    className="min-h-11 min-w-0 flex-1 rounded-lg border border-[#BF3131]/20 bg-[#FFFBF3] px-3 text-base text-[#2A0A0A] outline-none focus:border-[#BF3131] sm:min-h-10 sm:text-xs"
                   />
                   <button
                     type="button"
                     onClick={copyShareUrl}
-                    className={`inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-lg bg-[#2A0A0A] px-3 text-xs font-semibold text-[#FEF3E2] transition hover:bg-[#4A1A1A] ${FOCUS_RING}`}
+                    className={`inline-flex min-h-11 shrink-0 items-center gap-1.5 rounded-lg bg-[#2A0A0A] px-4 text-xs font-semibold text-[#FEF3E2] transition hover:bg-[#4A1A1A] sm:min-h-10 sm:px-3 ${FOCUS_RING}`}
                   >
                     {copied ? "Tersalin!" : "Salin"}
                   </button>

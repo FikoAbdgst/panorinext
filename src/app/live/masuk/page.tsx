@@ -7,7 +7,7 @@ import { LiveGuestJoinForm } from "@/components/public/live/live-guest-join-form
 export const metadata: Metadata = {
   title: "Masuk sebagai Tamu — Live Photobooth",
   description:
-    "Punya kode atau link undangan live photobooth? Masuk sebagai tamu, langsung video call, lalu berpose seru dengan filter dan stiker.",
+    "Punya kode atau link undangan live photobooth? Masuk sebagai tamu, langsung video call, lalu berpose seru dengan filter kamera.",
 };
 
 export const instant = false;
@@ -18,8 +18,8 @@ const GUEST_PERKS = [
     body: "Begitu masuk room, kamera dan suaramu tersambung otomatis dengan host. Tidak ada ruang tunggu.",
   },
   {
-    title: "Filter & stiker kamera",
-    body: "Pilih filter warna dan tempel stiker lucu sebelum host menekan jepret. Efeknya ikut tercetak di fotomu.",
+    title: "Filter kamera",
+    body: "Pilih filter warna sebelum host menekan jepret. Efeknya ikut tercetak di fotomu.",
   },
   {
     title: "Satu kursi tamu",
@@ -30,7 +30,7 @@ const GUEST_PERKS = [
 const ROOM_TIPS = [
   "Host yang memilih frame dan menekan tombol jepret.",
   "Ikuti hitung mundur — fotomu terkirim otomatis ke host.",
-  "Atur filter & stiker kapan saja sebelum jepretan.",
+  "Atur filter kamera kapan saja sebelum jepretan.",
   "Photostrip bisa diunduh dan dibagikan selama 7 hari.",
 ];
 

@@ -33,9 +33,9 @@ export function isLiveRoomCompleted(
 }
 
 /**
- * Frame live = frame gratis dengan minimal 2 slot dan jumlah slot genap.
- * Tiap putaran mengisi 1 slot berisi foto host + tamu, jadi jumlah putaran
- * sama dengan jumlah slot (frame 4 slot = 4x jepret berdua).
+ * Frame live = semua frame photostrip yang punya minimal 1 slot (gratis
+ * maupun premium, jumlah slot genap maupun ganjil). Tiap putaran mengisi 1
+ * slot berisi foto host + tamu, jadi jumlah putaran sama dengan jumlah slot.
  */
 export async function listLiveFrames(): Promise<LiveFrame[]> {
   if (!isSupabaseAdminConfigured()) {
@@ -46,7 +46,6 @@ export async function listLiveFrames(): Promise<LiveFrame[]> {
   const { data, error } = await supabase
     .from("frames")
     .select("id, name, image_path, width, height, slots, created_at")
-    .eq("access_type", "free")
     .order("created_at", { ascending: false });
 
   if (error) {
@@ -56,7 +55,7 @@ export async function listLiveFrames(): Promise<LiveFrame[]> {
   return (data ?? [])
     .map((row) => {
       const slots = (row.slots ?? []) as FrameSlot[];
-      if (!row.image_path || slots.length < 2 || slots.length % 2 !== 0) {
+      if (!row.image_path || slots.length === 0) {
         return null;
       }
       return {
@@ -135,6 +134,26 @@ export async function updateLiveRoomFrame(
   if (error) {
     throw new Error(`Gagal menyimpan frame live: ${error.message}`);
   }
+}
+
+/**
+ * Tutup room karena host keluar sebelum photostrip selesai. `completed_at`
+ * diisi tanpa `result_token`; kondisi ini membedakan room yang ditutup host
+ * dari room yang selesai dengan hasil. Hanya berhasil sekali.
+ */
+export async function closeLiveRoom(code: string): Promise<boolean> {
+  const supabase = createAdminClient();
+  const { data, error } = await supabase
+    .from("live_rooms")
+    .update({ completed_at: new Date().toISOString() })
+    .eq("code", normalizeRoomCode(code))
+    .is("completed_at", null)
+    .select("id")
+    .maybeSingle();
+  if (error) {
+    throw new Error(`Gagal menutup room live: ${error.message}`);
+  }
+  return Boolean(data);
 }
 
 /**

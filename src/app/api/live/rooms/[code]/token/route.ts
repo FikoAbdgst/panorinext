@@ -51,6 +51,13 @@ export async function POST(
       return liveError("Room tidak ditemukan.", 404);
     }
     if (isLiveRoomCompleted(room)) {
+      if (!room.result_token) {
+        return liveError(
+          "Room ini sudah ditutup oleh host. Minta host membuat room baru.",
+          410,
+          "room_closed",
+        );
+      }
       return liveError(
         "Kode room ini sudah dipakai untuk satu sesi. Minta host membuat room baru.",
         410,

@@ -23,6 +23,8 @@ export const CAMERA_OPTIONS = {
 export type StoredPhoto = {
   image: HTMLImageElement;
   objectUrl: string;
+  /** Blob sumber foto; dipakai host untuk mengirim ulang pratinjau slot ke tamu. */
+  blob: Blob;
 };
 
 /**
@@ -88,7 +90,7 @@ export function clearStoredGuestToken(code: string): void {
 
 export async function loadStoredPhoto(blob: Blob): Promise<StoredPhoto> {
   const { image, objectUrl } = await loadImageFromBlob(blob);
-  return { image, objectUrl };
+  return { image, objectUrl, blob };
 }
 
 /** Gabungkan potongan byte stream LiveKit menjadi satu Uint8Array. */

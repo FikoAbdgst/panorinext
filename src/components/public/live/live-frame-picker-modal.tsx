@@ -52,7 +52,7 @@ export function LiveFramePickerModal({
                 Pilih frame live
               </h2>
               <p className="mt-1 text-xs leading-relaxed text-[#7A5A50]">
-                Tiap slot berisi foto host dan tamu berdampingan.
+                Tiap slot berisi foto host dan tamu.
               </p>
             </div>
             <button
@@ -79,16 +79,15 @@ export function LiveFramePickerModal({
           </p>
         </div>
 
-        <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:px-6 sm:py-5">
+        <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-4 sm:px-6 sm:py-5">
           {frames.length === 0 ? (
             <div className="rounded-xl border border-dashed border-[#BF3131]/25 bg-[#FEF3E2]/60 px-5 py-10 text-center">
               <p className="text-sm font-semibold text-[#2A0A0A]">
                 Belum ada frame yang cocok untuk live.
               </p>
               <p className="mt-1 text-xs leading-relaxed text-[#7A5A50]">
-                Tambahkan frame gratis dengan jumlah slot genap (2, 4, 6, …)
-                dari panel admin. Tiap slot akan diisi foto host dan tamu
-                berdampingan.
+                Tambahkan frame photostrip yang punya slot foto dari panel
+                admin. Tiap slot akan diisi foto host dan tamu.
               </p>
             </div>
           ) : (

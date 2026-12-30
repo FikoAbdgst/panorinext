@@ -12,6 +12,7 @@ import {
 import {
   LIVE_CONTROL_TOPIC,
   LIVE_PHOTO_TOPIC,
+  LIVE_SLOT_TOPIC,
   type LiveControlMessage,
   type LiveRole,
   type LiveTokenResponse,
@@ -39,6 +40,8 @@ export type LiveConnectionCallbacks = {
     senderIdentity: string,
   ) => void;
   onGuestPhoto?: (reader: PhotoStreamReader, senderIdentity: string) => void;
+  /** Foto gabungan slot dari host (diterima tamu untuk pratinjau hasil). */
+  onSlotPhoto?: (reader: PhotoStreamReader, senderIdentity: string) => void;
   onPartnerLeft?: () => void;
   onPartnerActive?: () => void;
   onConnected?: () => void;
@@ -63,6 +66,7 @@ export function useLiveConnection(
   const camOnRef = useRef(false);
   const micOnRef = useRef(false);
   const mediaBusyRef = useRef(false);
+  const manualDisconnectRef = useRef(false);
 
   const localVideoRef = useRef<HTMLVideoElement | null>(null);
   const remoteVideoRef = useRef<HTMLVideoElement | null>(null);
@@ -222,6 +226,14 @@ export function useLiveConnection(
       },
     );
 
+    room.registerByteStreamHandler(
+      LIVE_SLOT_TOPIC,
+      (reader, participantInfo) => {
+        if (cancelled || roleRef.current !== "guest") return;
+        callbacksRef.current.onSlotPhoto?.(reader, participantInfo.identity);
+      },
+    );
+
     const onSync = () => {
       if (!cancelled) syncMedia();
     };
@@ -258,7 +270,7 @@ export function useLiveConnection(
       }
     });
     room.on(RoomEvent.Disconnected, () => {
-      if (cancelled) return;
+      if (cancelled || manualDisconnectRef.current) return;
       setStatus("disconnected");
       setStatusDetail(
         "Koneksi terputus. Tekan sambungkan ulang untuk melanjutkan sesi.",
@@ -271,6 +283,7 @@ export function useLiveConnection(
 
     const start = async () => {
       try {
+        manualDisconnectRef.current = false;
         const hostToken = resolveHostTokenFromUrl(code);
         const guestToken = loadStoredGuestToken(code);
         const response = await fetch(
@@ -340,7 +353,7 @@ export function useLiveConnection(
           if (!cancelled) {
             applyCamOn(false);
             setCameraError(
-              "Kamera tidak bisa diakses. Izinkan kamera di browser, lalu nyalakan lewat tombol Kamera.",
+              "Kamera tidak bisa diakses. Izinkan kamera di browser, lalu nyalakan lewat ikon kamera.",
             );
           }
         }
@@ -356,7 +369,7 @@ export function useLiveConnection(
           if (!cancelled) {
             applyMicOn(false);
             setMicError(
-              "Mikrofon tidak bisa diakses. Izinkan mikrofon lalu nyalakan lewat tombol Mikrofon.",
+              "Mikrofon tidak bisa diakses. Izinkan mikrofon lalu nyalakan lewat ikon mikrofon.",
             );
           }
         }
@@ -391,6 +404,7 @@ export function useLiveConnection(
       room.removeAllListeners();
       try {
         room.unregisterByteStreamHandler(LIVE_PHOTO_TOPIC);
+        room.unregisterByteStreamHandler(LIVE_SLOT_TOPIC);
       } catch {
         // Handler mungkin belum terdaftar; abaikan.
       }
@@ -456,7 +470,19 @@ export function useLiveConnection(
     }
   }, []);
 
+  const disconnect = useCallback(() => {
+    manualDisconnectRef.current = true;
+    const room = roomRef.current;
+    if (!room) return;
+    try {
+      void room.disconnect(true);
+    } catch {
+      // Room mungkin sudah terputus; abaikan.
+    }
+  }, []);
+
   const retry = useCallback(() => {
+    manualDisconnectRef.current = false;
     roleRef.current = null;
     partnerPresentRef.current = false;
     setRole(null);
@@ -492,6 +518,7 @@ export function useLiveConnection(
     toggleCamera,
     toggleMic,
     enableAudio,
+    disconnect,
     retry,
     syncMedia,
   };

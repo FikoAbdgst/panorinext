@@ -14,8 +14,6 @@ import {
   isLiveRoomExpired,
   listLiveFrames,
 } from "@/lib/live/queries";
-import { listActiveStickers } from "@/lib/stickers/queries";
-import type { BoothSticker } from "@/lib/stickers/types";
 import {
   isValidRoomCode,
   normalizeRoomCode,
@@ -122,8 +120,8 @@ export default async function LiveRoomPage({
     }
     return (
       <RoomNotice
-        title="Kode room sudah terpakai"
-        description="Kode room live hanya berlaku untuk satu sesi photostrip. Minta host membuat room baru untuk sesi berikutnya."
+        title="Room ditutup oleh host"
+        description="Host sudah mengakhiri sesi live ini sebelum photostrip selesai. Minta host membuat room baru untuk sesi berikutnya."
       />
     );
   }
@@ -138,18 +136,13 @@ export default async function LiveRoomPage({
   }
 
   let frames: LiveFrame[] = [];
-  let stickers: BoothSticker[] = [];
   let backgrounds: BoothBackground[] = [];
-  const [framesResult, stickersResult, backgroundsResult] = await Promise.allSettled([
+  const [framesResult, backgroundsResult] = await Promise.allSettled([
     listLiveFrames(),
-    listActiveStickers(),
     listActiveBackgrounds(),
   ]);
   if (framesResult.status === "fulfilled") {
     frames = framesResult.value;
-  }
-  if (stickersResult.status === "fulfilled") {
-    stickers = stickersResult.value;
   }
   if (backgroundsResult.status === "fulfilled") {
     backgrounds = backgroundsResult.value;
@@ -161,7 +154,6 @@ export default async function LiveRoomPage({
       initialFrameId={room.frame_id}
       expiresAt={room.expires_at}
       frames={frames}
-      stickers={stickers}
       backgrounds={backgrounds}
     />
   );

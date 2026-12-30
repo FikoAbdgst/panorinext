@@ -14,7 +14,6 @@ import {
   isBackgroundActive,
 } from "@/lib/booth/backgrounds";
 import {
-  createOverlayId,
   stripFilterCss,
   type StripFilterValue,
   type StripOverlay,
@@ -38,6 +37,7 @@ import {
   captureVideoFrame,
   composeLiveSlotPhoto,
   composeLiveStrip,
+  getDefaultLiveSlotLayout,
   getLiveSlotPersonAspect,
 } from "@/lib/live/compose";
 import { formatLiveDateTime, formatLiveSlots } from "@/lib/live/links";
@@ -53,19 +53,15 @@ import {
 import {
   LIVE_CONTROL_TOPIC,
   LIVE_PHOTO_TOPIC,
+  LIVE_SLOT_TOPIC,
   type LiveControlMessage,
   type LiveFrame,
   type LiveResultInfo,
-  type LiveStickerPlacement,
+  type LiveSlotLayoutMode,
   type LiveTokenResponse,
 } from "@/lib/live/types";
-import type { BoothSticker } from "@/lib/stickers/types";
 
-import {
-  LiveCameraEffectsPanel,
-  LiveCameraStickerLayer,
-  MAX_LIVE_STICKERS,
-} from "./live-camera-effects";
+import { LiveCameraEffectsPanel } from "./live-camera-effects";
 import { LiveFramePickerModal } from "./live-frame-picker-modal";
 import { LiveResultOverlay } from "./live-result-overlay";
 import { LiveStripPreview } from "./live-strip-preview";
@@ -95,9 +91,9 @@ type ToastState = {
 type ActiveHostRound = {
   round: number;
   frameId: number;
-  /** Data URL foto host mentah (sudah filter/stiker) sebelum latar & kolase. */
+  /** Data URL foto host mentah (sudah filter) sebelum latar & kolase. */
   hostRaw?: string;
-  /** Data URL foto tamu mentah (sudah filter/stiker) sebelum latar & kolase. */
+  /** Data URL foto tamu mentah (sudah filter) sebelum latar & kolase. */
   guestRaw?: string;
   finalizing?: boolean;
   completed: boolean;
@@ -127,14 +123,12 @@ export function LiveRoomClient({
   initialFrameId,
   expiresAt,
   frames,
-  stickers,
   backgrounds,
 }: {
   code: string;
   initialFrameId: number | null;
   expiresAt: string;
   frames: LiveFrame[];
-  stickers: BoothSticker[];
   backgrounds: BoothBackground[];
 }) {
   const router = useRouter();
@@ -155,12 +149,10 @@ export function LiveRoomClient({
   const [editorOpen, setEditorOpen] = useState(false);
   const [hasPendingResult, setHasPendingResult] = useState(false);
   const [cameraFilter, setCameraFilter] = useState<StripFilterValue>("none");
-  const [cameraStickers, setCameraStickers] = useState<
-    LiveStickerPlacement[]
-  >([]);
-  const [selectedStickerId, setSelectedStickerId] = useState<string | null>(
-    null,
-  );
+  const [slotLayout, setSlotLayout] = useState<LiveSlotLayoutMode>(() => {
+    const initialFrame = frames.find((frame) => frame.id === initialFrameId);
+    return getDefaultLiveSlotLayout(initialFrame?.slots[0]);
+  });
   const [pickerOpen, setPickerOpen] = useState(false);
   const [savingFrame, setSavingFrame] = useState(false);
   const [backgroundId, setBackgroundId] = useState<string>(
@@ -175,6 +167,9 @@ export function LiveRoomClient({
   const [toast, setToast] = useState<ToastState | null>(null);
   const [inviteCopied, setInviteCopied] = useState(false);
   const [captureClickBusy, setCaptureClickBusy] = useState(false);
+  const [leaveConfirmOpen, setLeaveConfirmOpen] = useState(false);
+  const [leaving, setLeaving] = useState(false);
+  const [roomClosedByHost, setRoomClosedByHost] = useState(false);
 
   const frameIdRef = useRef<number | null>(initialFrameId);
   const localCanvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -195,7 +190,7 @@ export function LiveRoomClient({
     frame: LiveFrame;
   } | null>(null);
   const cameraFilterRef = useRef<StripFilterValue>("none");
-  const cameraStickersRef = useRef<LiveStickerPlacement[]>([]);
+  const slotLayoutRef = useRef<LiveSlotLayoutMode>(slotLayout);
   const hostTokenRef = useRef<string | null>(null);
   const activeRoundRef = useRef<ActiveHostRound | null>(null);
   const guestRoundRef = useRef<number | null>(null);
@@ -204,12 +199,19 @@ export function LiveRoomClient({
   const countdownTimeoutRef = useRef<number | null>(null);
   const countdownResolveRef = useRef<((finished: boolean) => void) | null>(null);
   const toastIdRef = useRef(0);
+  const leavingRef = useRef(false);
+  const roomClosedRef = useRef(false);
+  const roomClosedHandlerRef = useRef<() => void>(() => {});
+  const roomStatusCheckRef = useRef(false);
 
   const tokenHandlerRef = useRef<(data: LiveTokenResponse) => void>(() => {});
   const controlHandlerRef = useRef<
     (message: LiveControlMessage, senderIdentity: string) => void
   >(() => {});
   const guestPhotoHandlerRef = useRef<
+    (reader: PhotoStreamReader, senderIdentity: string) => void
+  >(() => {});
+  const slotPhotoHandlerRef = useRef<
     (reader: PhotoStreamReader, senderIdentity: string) => void
   >(() => {});
   const partnerLeftHandlerRef = useRef<() => void>(() => {});
@@ -222,6 +224,8 @@ export function LiveRoomClient({
       controlHandlerRef.current(message, sender),
     onGuestPhoto: (reader, sender) =>
       guestPhotoHandlerRef.current(reader, sender),
+    onSlotPhoto: (reader, sender) =>
+      slotPhotoHandlerRef.current(reader, sender),
     onPartnerLeft: () => partnerLeftHandlerRef.current(),
     onPartnerActive: () => partnerActiveHandlerRef.current(),
     onConnected: () => connectedHandlerRef.current(),
@@ -247,6 +251,7 @@ export function LiveRoomClient({
     toggleCamera,
     toggleMic,
     enableAudio,
+    disconnect,
     retry,
   } = connection;
 
@@ -258,6 +263,7 @@ export function LiveRoomClient({
     : 0;
   const previewAspect = getLiveSlotPersonAspect(
     currentFrame?.slots[targetSlotIndex],
+    slotLayout,
   );
   const inviteQr = useLiveQr(role === "host" && inviteUrl ? inviteUrl : null);
   const isHost = role === "host";
@@ -360,6 +366,42 @@ export function LiveRoomClient({
     setSlotPhotos([]);
   }
 
+  // ---------------------------------------------------------------------------
+  // Kirim foto gabungan slot ke tamu supaya pratinjau di tamu sama dengan host
+  // ---------------------------------------------------------------------------
+  async function sendSlotPhotoToGuest(
+    round: number,
+    frameId: number,
+    blob: Blob,
+  ): Promise<boolean> {
+    const room = roomRef.current;
+    if (!room || roleRef.current !== "host") return false;
+    try {
+      const bytes = new Uint8Array(await blob.arrayBuffer());
+      await room.localParticipant.sendBytes(bytes, {
+        topic: LIVE_SLOT_TOPIC,
+        attributes: { round: String(round), frameId: String(frameId) },
+        mimeType: "image/jpeg",
+        compress: false,
+      });
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  /** Kirim ulang semua foto slot yang sudah jadi (mis. tamu reconnect). */
+  async function resendSlotPhotosToGuest() {
+    if (roleRef.current !== "host") return;
+    const frame = findFrame(frameIdRef.current);
+    if (!frame) return;
+    for (let index = 0; index < frame.slots.length; index += 1) {
+      const photo = photosRef.current[index];
+      if (!photo) continue;
+      await sendSlotPhotoToGuest(index + 1, frame.id, photo.blob);
+    }
+  }
+
   function setResultPreview(url: string | null) {
     if (resultPreviewUrlRef.current && resultPreviewUrlRef.current !== url) {
       URL.revokeObjectURL(resultPreviewUrlRef.current);
@@ -369,81 +411,39 @@ export function LiveRoomClient({
   }
 
   // ---------------------------------------------------------------------------
-  // Efek kamera (filter + sticker) milik peserta lokal
+  // Efek kamera (filter) & susunan foto milik peserta lokal/host
   // ---------------------------------------------------------------------------
   function updateCameraFilter(next: StripFilterValue) {
     cameraFilterRef.current = next;
     setCameraFilter(next);
   }
 
-  function updateCameraStickers(next: LiveStickerPlacement[]) {
-    cameraStickersRef.current = next;
-    setCameraStickers(next);
+  function clearCameraEffects() {
+    updateCameraFilter("none");
   }
 
-  function addCameraSticker(sticker: BoothSticker) {
-    const current = cameraStickersRef.current;
-    if (current.length >= MAX_LIVE_STICKERS) {
+  function updateSlotLayout(next: LiveSlotLayoutMode) {
+    slotLayoutRef.current = next;
+    setSlotLayout(next);
+  }
+
+  function handleSelectSlotLayout(next: LiveSlotLayoutMode) {
+    if (roleRef.current !== "host") return;
+    if (next === slotLayoutRef.current) return;
+    if (
+      phaseRef.current !== "idle" ||
+      activeRoundRef.current ||
+      resultRef.current ||
+      pendingResultRef.current
+    ) {
       showToast(
-        `Maksimal ${MAX_LIVE_STICKERS} stiker per foto. Hapus salah satu dulu.`,
-        "info",
-        3000,
+        "Tunggu proses jepretan selesai sebelum mengubah susunan kamera.",
+        "warning",
       );
       return;
     }
-    const offsets: Array<[number, number]> = [
-      [0, 0],
-      [-0.18, -0.16],
-      [0.18, -0.16],
-      [0.18, 0.18],
-      [-0.18, 0.18],
-      [0, 0.24],
-      [0, -0.24],
-      [0.22, 0],
-    ];
-    const [dx, dy] = offsets[current.length % offsets.length];
-    const placement: LiveStickerPlacement = {
-      id: createOverlayId(),
-      stickerId: sticker.id,
-      imageUrl: sticker.imageUrl,
-      label: sticker.name,
-      x: Math.min(0.84, Math.max(0.16, 0.5 + dx)),
-      y: Math.min(0.84, Math.max(0.16, 0.5 + dy)),
-      size: 0.22,
-      rotation: 0,
-    };
-    updateCameraStickers([...current, placement]);
-    setSelectedStickerId(placement.id);
-  }
-
-  function updateCameraSticker(
-    id: string,
-    patch: Partial<
-      Pick<LiveStickerPlacement, "x" | "y" | "size" | "rotation">
-    >,
-  ) {
-    updateCameraStickers(
-      cameraStickersRef.current.map((sticker) =>
-        sticker.id === id ? { ...sticker, ...patch } : sticker,
-      ),
-    );
-  }
-
-  function removeCameraSticker(id: string) {
-    updateCameraStickers(
-      cameraStickersRef.current.filter((sticker) => sticker.id !== id),
-    );
-    setSelectedStickerId((current) => (current === id ? null : current));
-  }
-
-  function clearCameraStickers() {
-    updateCameraStickers([]);
-    setSelectedStickerId(null);
-  }
-
-  function clearCameraEffects() {
-    updateCameraFilter("none");
-    clearCameraStickers();
+    updateSlotLayout(next);
+    void publishControl({ type: "layout", layout: next });
   }
 
   // ---------------------------------------------------------------------------
@@ -513,6 +513,7 @@ export function LiveRoomClient({
       completedRounds: completedRoundsRef.current,
       result: resultRef.current,
       backgroundId: backgroundIdRef.current,
+      layout: slotLayoutRef.current,
     });
   }
 
@@ -663,7 +664,9 @@ export function LiveRoomClient({
       loadImage(raw.host),
       loadImage(raw.guest),
     ]);
-    const combined = await composeLiveSlotPhoto(hostImage, guestImage, slot);
+    const combined = await composeLiveSlotPhoto(hostImage, guestImage, slot, {
+      layout: slotLayoutRef.current,
+    });
     return loadStoredPhoto(combined.blob);
   }
 
@@ -796,6 +799,18 @@ export function LiveRoomClient({
     updateCompletedRounds(active.round);
     updatePhase("idle");
     setCountdown(null);
+    const slotDelivered = await sendSlotPhotoToGuest(
+      active.round,
+      frame.id,
+      photo.blob,
+    );
+    if (!slotDelivered && roleRef.current === "host") {
+      showToast(
+        "Foto tersimpan di host, tapi gagal dikirim ke tamu. Pratinjau tamu mungkin tertunda.",
+        "warning",
+        3600,
+      );
+    }
     void publishControl({ type: "round_complete", round: active.round });
     if (active.round >= frame.roundCount) {
       void finalizeStrip(frame);
@@ -857,6 +872,7 @@ export function LiveRoomClient({
         round,
         frameId: frame.id,
         countdownMs: COUNTDOWN_MS,
+        layout: slotLayoutRef.current,
       });
       if (activeRoundRef.current !== active) return;
       if (!sent) {
@@ -888,8 +904,10 @@ export function LiveRoomClient({
             : video;
         blob = await captureVideoFrame(source, {
           filter: cameraFilterRef.current,
-          stickers: cameraStickersRef.current,
-          previewAspect: getLiveSlotPersonAspect(frame.slots[round - 1]),
+          previewAspect: getLiveSlotPersonAspect(
+            frame.slots[round - 1],
+            slotLayoutRef.current,
+          ),
         });
       } catch (error) {
         if (activeRoundRef.current === active) {
@@ -962,6 +980,35 @@ export function LiveRoomClient({
     if (active.hostRaw) await finishHostRound(active);
   }
 
+  async function handleSlotPhoto(
+    reader: PhotoStreamReader,
+    senderIdentity: string,
+  ) {
+    if (roleRef.current !== "guest" || senderIdentity !== `host-${code}`) return;
+    const round = Number(reader.info.attributes?.round);
+    if (!Number.isInteger(round) || round < 1) return;
+    const attrFrameId = Number(reader.info.attributes?.frameId);
+    if (
+      Number.isInteger(attrFrameId) &&
+      attrFrameId !== frameIdRef.current &&
+      !findFrame(attrFrameId)
+    ) {
+      return;
+    }
+    try {
+      const bytes = combinePhotoChunks(await reader.readAll());
+      const blob = uint8ToBlob(bytes, "image/jpeg");
+      const photo = await loadStoredPhoto(blob);
+      if (roleRef.current !== "guest") {
+        URL.revokeObjectURL(photo.objectUrl);
+        return;
+      }
+      setSlotPhoto(round - 1, photo);
+    } catch {
+      // Pratinjau slot gagal diterima: biarkan host mengirim ulang saat resync.
+    }
+  }
+
   // ---------------------------------------------------------------------------
   // Putaran tamu
   // ---------------------------------------------------------------------------
@@ -1015,8 +1062,10 @@ export function LiveRoomClient({
       );
       blob = await captureVideoFrame(source, {
         filter: cameraFilterRef.current,
-        stickers: cameraStickersRef.current,
-        previewAspect: getLiveSlotPersonAspect(frame.slots[slotIndex]),
+        previewAspect: getLiveSlotPersonAspect(
+          frame.slots[slotIndex],
+          slotLayoutRef.current,
+        ),
       });
     } catch (error) {
       if (guestRoundRef.current !== round) return;
@@ -1098,7 +1147,17 @@ export function LiveRoomClient({
         if (typeof message.backgroundId === "string") {
           updateBackgroundState(message.backgroundId);
         }
+        if (message.layout === "side" || message.layout === "stack") {
+          updateSlotLayout(message.layout);
+        }
         const syncedResult = message.result ?? null;
+        if (
+          (!message.completedRounds ||
+            Math.floor(message.completedRounds) <= 0) &&
+          !syncedResult
+        ) {
+          clearAllPhotos();
+        }
         updateResult(syncedResult);
         setResultOpen(Boolean(syncedResult));
         break;
@@ -1115,6 +1174,12 @@ export function LiveRoomClient({
         }
         break;
       }
+      case "layout": {
+        if (message.layout === "side" || message.layout === "stack") {
+          updateSlotLayout(message.layout);
+        }
+        break;
+      }
       case "capture_start": {
         if (
           typeof message.round !== "number" ||
@@ -1127,6 +1192,9 @@ export function LiveRoomClient({
           findFrame(message.frameId)
         ) {
           updateFrameId(message.frameId);
+        }
+        if (message.layout === "side" || message.layout === "stack") {
+          updateSlotLayout(message.layout);
         }
         void startGuestRound(
           message.round,
@@ -1185,9 +1253,14 @@ export function LiveRoomClient({
         setCountdown(null);
         updateBackgroundState(ORIGINAL_BACKGROUND_ID);
         updateCompletedRounds(0);
+        clearAllPhotos();
         updateResult(null);
         setResultOpen(false);
         showToast("Host memulai sesi baru.", "info", 2800);
+        break;
+      }
+      case "room_closed": {
+        roomClosedHandlerRef.current();
         break;
       }
     }
@@ -1311,13 +1384,98 @@ export function LiveRoomClient({
   function handleStartNewRoom() {
     // Kode room sudah terkunci setelah hasil tersimpan; sesi berikutnya
     // harus memakai kode baru.
+    leavingRef.current = true;
     try {
       window.localStorage.removeItem(`${HOST_TOKEN_PREFIX}${code}`);
       window.localStorage.removeItem(`${GUEST_TOKEN_PREFIX}${code}`);
     } catch {
       // localStorage bisa diblokir; abaikan.
     }
-    router.push("/live");
+    router.replace("/live");
+  }
+
+  function checkGuestRoomStatus(showOpenNotice = false) {
+    if (roleRef.current !== "guest" || roomClosedRef.current) return;
+    if (roomStatusCheckRef.current) return;
+    roomStatusCheckRef.current = true;
+    void (async () => {
+      let roomStillOpen = false;
+      try {
+        const response = await fetch(
+          `/api/live/rooms/${encodeURIComponent(code)}`,
+          { cache: "no-store" },
+        );
+        const data = (await response.json().catch(() => null)) as {
+          status?: string;
+        } | null;
+        if (data?.status === "closed") {
+          roomClosedHandlerRef.current();
+          return;
+        }
+        roomStillOpen = data?.status === "open";
+      } catch {
+        roomStillOpen = true;
+      } finally {
+        roomStatusCheckRef.current = false;
+      }
+      if (showOpenNotice && roomStillOpen && !roomClosedRef.current) {
+        showToast(
+          "Host terputus. Menunggu host kembali…",
+          "warning",
+          4200,
+        );
+      }
+    })();
+  }
+
+  async function handleConfirmLeave() {
+    if (leavingRef.current) return;
+    const closeRoom = roleRef.current === "host" && !resultRef.current;
+    leavingRef.current = true;
+    setLeaveConfirmOpen(false);
+    setLeaving(true);
+    try {
+      activeRoundRef.current = null;
+      guestRoundRef.current = null;
+      clearHostTimeout();
+      cancelCountdown();
+      setCountdown(null);
+      if (closeRoom) {
+        const hostToken = hostTokenRef.current;
+        await publishControl({ type: "room_closed" });
+        if (hostToken) {
+          try {
+            await fetch(
+              `/api/live/rooms/${encodeURIComponent(code)}/close`,
+              {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ hostToken }),
+                keepalive: true,
+              },
+            );
+          } catch {
+            // Best-effort: room tetap dibersihkan lewat TTL kedaluwarsa.
+          }
+        }
+        try {
+          window.localStorage.removeItem(`${HOST_TOKEN_PREFIX}${code}`);
+          window.localStorage.removeItem(`${GUEST_TOKEN_PREFIX}${code}`);
+        } catch {
+          // abaikan
+        }
+      }
+      disconnect();
+      router.replace("/live");
+    } finally {
+      setLeaving(false);
+    }
+  }
+
+  function handleConfirmClosedBack() {
+    leavingRef.current = true;
+    roomClosedRef.current = true;
+    router.replace("/live");
   }
 
   function handleRetryConnection() {
@@ -1401,6 +1559,7 @@ export function LiveRoomClient({
     };
     controlHandlerRef.current = handleControlMessage;
     guestPhotoHandlerRef.current = handleGuestPhoto;
+    slotPhotoHandlerRef.current = handleSlotPhoto;
     partnerActiveHandlerRef.current = () => {
       if (roleRef.current !== "host") return;
       const active = activeRoundRef.current;
@@ -1412,9 +1571,13 @@ export function LiveRoomClient({
         );
       }
       broadcastState();
+      void resendSlotPhotosToGuest();
     };
     connectedHandlerRef.current = () => {
-      if (roleRef.current === "host") broadcastState();
+      if (roleRef.current === "host") {
+        broadcastState();
+        void resendSlotPhotosToGuest();
+      }
     };
     partnerLeftHandlerRef.current = () => {
       if (roleRef.current === "host") {
@@ -1426,18 +1589,100 @@ export function LiveRoomClient({
             { broadcast: false },
           );
         }
-      } else if (
-        roleRef.current === "guest" &&
-        (guestRoundRef.current !== null || phaseRef.current !== "idle")
-      ) {
-        guestRoundRef.current = null;
-        cancelCountdown();
-        updatePhase("idle");
-        setCountdown(null);
-        showToast("Host terputus. Menunggu host kembali…", "warning", 4200);
+      } else if (roleRef.current === "guest") {
+        const hadActiveRound =
+          guestRoundRef.current !== null || phaseRef.current !== "idle";
+        if (hadActiveRound) {
+          guestRoundRef.current = null;
+          cancelCountdown();
+          updatePhase("idle");
+          setCountdown(null);
+        }
+        // Bisa jadi host hanya terputus sebentar, atau sengaja menutup room.
+        checkGuestRoomStatus(hadActiveRound);
       }
     };
+    roomClosedHandlerRef.current = () => {
+      if (roleRef.current !== "guest" || roomClosedRef.current) return;
+      roomClosedRef.current = true;
+      guestRoundRef.current = null;
+      clearHostTimeout();
+      cancelCountdown();
+      setCountdown(null);
+      updatePhase("idle");
+      setLeaveConfirmOpen(false);
+      setRoomClosedByHost(true);
+      disconnect();
+    };
   });
+
+  // Cek status room saat koneksi tamu terputus (mis. room LiveKit dihapus
+  // host setelah menutup room).
+  useEffect(() => {
+    if (status !== "disconnected") return;
+    if (roomClosedRef.current) return;
+    if (roleRef.current !== "guest") return;
+    const timer = window.setTimeout(() => {
+      if (roleRef.current === "guest" && !roomClosedRef.current) {
+        checkGuestRoomStatus(false);
+      }
+    }, 250);
+    return () => window.clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [status]);
+
+  // Tombol "Keluar" di header layout live.
+  useEffect(() => {
+    const onHeaderLeave = (event: Event) => {
+      event.preventDefault();
+      if (roomClosedRef.current) return;
+      if (!roleRef.current) {
+        leavingRef.current = true;
+        router.replace("/live");
+        return;
+      }
+      setLeaveConfirmOpen(true);
+    };
+    window.addEventListener("panoricam:live-leave", onHeaderLeave);
+    return () =>
+      window.removeEventListener("panoricam:live-leave", onHeaderLeave);
+  }, [roomClosedRef, roleRef, router]);
+
+  // Peringatan sebelum menutup tab / reload saat masih di dalam room.
+  useEffect(() => {
+    if (!role) return;
+    const onBeforeUnload = (event: BeforeUnloadEvent) => {
+      if (leavingRef.current || roomClosedRef.current) return;
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => window.removeEventListener("beforeunload", onBeforeUnload);
+  }, [role]);
+
+  // Kalau host menutup tab dan mengonfirmasi keluar, tutup room lewat
+  // beacon agar tamu langsung dikeluarkan. Best-effort.
+  useEffect(() => {
+    if (role !== "host") return;
+    const onPageHide = () => {
+      if (leavingRef.current || resultRef.current) return;
+      const hostToken = hostTokenRef.current;
+      if (!hostToken) return;
+      try {
+        const payload = new Blob([JSON.stringify({ hostToken })], {
+          type: "application/json",
+        });
+        navigator.sendBeacon(
+          `/api/live/rooms/${encodeURIComponent(code)}/close`,
+          payload,
+        );
+      } catch {
+        // abaikan; cleanup TTL tetap menutup room.
+      }
+    };
+    window.addEventListener("pagehide", onPageHide);
+    return () => window.removeEventListener("pagehide", onPageHide);
+  }, [code, role]);
 
   // ---------------------------------------------------------------------------
   // Render: belum ada role (loading / error awal)
@@ -1537,9 +1782,14 @@ export function LiveRoomClient({
     phase === "idle" &&
     Boolean(resultSaveError);
   const roundForOverlay = Math.min(completedRounds + 1, Math.max(maxRounds, 1));
+  const hostNeedsInviteFirst = isHost && !partnerPresent && !result;
+  const inviteCardOrder = hostNeedsInviteFirst ? "order-4" : "order-7";
+  const hostPanelOrder = hostNeedsInviteFirst ? "order-5" : "order-4";
+  const frameCardOrder = hostNeedsInviteFirst ? "order-6" : "order-5";
+  const effectsOrder = hostNeedsInviteFirst ? "order-7" : "order-6";
 
   return (
-    <div className="mx-auto max-w-7xl px-4 pb-16 pt-5 sm:px-6 sm:pt-7 lg:px-8">
+    <div className="mx-auto max-w-7xl px-4 pb-[max(4rem,env(safe-area-inset-bottom))] pt-3 sm:px-6 sm:pt-7 lg:px-8">
       {toast ? (
         <BoothToast
           key={toast.id}
@@ -1551,38 +1801,53 @@ export function LiveRoomClient({
       ) : null}
 
       {/* Header room */}
-      <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[#BF3131]/20 pb-4">
-        <div>
-          <p className="text-[10px] font-bold uppercase tracking-[0.2em] text-[#BF3131]">
-            Live Photobooth
-          </p>
-          <h1 className="mt-1 flex flex-wrap items-center gap-2 text-2xl font-extrabold tracking-[-0.03em] text-[#2A0A0A] sm:text-3xl">
-            Room <span className="tracking-[0.12em] text-[#BF3131]">{code}</span>
-            <span className="rounded-full border border-[#BF3131]/20 bg-[#FFFBF3] px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-[0.14em] text-[#7A5A50]">
-              {isHost ? "Kamu host" : "Kamu tamu"}
-            </span>
-          </h1>
-          <p className="mt-1.5 text-xs text-[#7A5A50]">
-            Berlaku sampai {formatLiveDateTime(expiresAt)} ·{" "}
-            {isHost
-              ? "Kamu yang memilih frame dan memulai jepretan."
-              : "Host yang memilih frame dan memulai jepretan. Ikuti hitung mundurnya, ya!"}
-          </p>
-        </div>
-        <div className="flex flex-col items-start gap-2 sm:items-end">
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-[#BF3131]/15 bg-[#FFFBF3] px-3 py-1.5 text-[11px] font-semibold text-[#5B3A32]">
+      <div className="border-b border-[#BF3131]/20 pb-3.5 sm:pb-4">
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <p className="hidden text-[10px] font-bold uppercase tracking-[0.2em] text-[#BF3131] sm:block">
+              Live Photobooth
+            </p>
+            <h1 className="flex flex-wrap items-center gap-1.5 text-xl font-extrabold tracking-[-0.03em] text-[#2A0A0A] sm:mt-1 sm:gap-2 sm:text-3xl">
+              Room <span className="tracking-[0.12em] text-[#BF3131]">{code}</span>
+              <span className="rounded-full border border-[#BF3131]/20 bg-[#FFFBF3] px-2 py-0.5 text-[9px] font-bold uppercase tracking-[0.12em] text-[#7A5A50] sm:px-2.5 sm:text-[10px] sm:tracking-[0.14em]">
+                {isHost ? "Kamu host" : "Kamu tamu"}
+              </span>
+            </h1>
+            <p className="mt-1 text-xs leading-snug text-[#7A5A50] sm:mt-1.5">
+              Berlaku sampai {formatLiveDateTime(expiresAt)}
+              <span className="hidden sm:inline">
+                {" "}·{" "}
+                {isHost
+                  ? "Kamu yang memilih frame dan memulai jepretan."
+                  : "Host yang memilih frame dan memulai jepretan. Ikuti hitung mundurnya, ya!"}
+              </span>
+            </p>
+          </div>
+          <span className="inline-flex shrink-0 items-center gap-1.5 rounded-full border border-[#BF3131]/15 bg-[#FFFBF3] px-2.5 py-1 text-[10px] font-semibold text-[#5B3A32] sm:px-3 sm:py-1.5 sm:text-[11px]">
             <span className={`h-2 w-2 rounded-full ${statusMeta.dot}`} />
             {statusMeta.text}
           </span>
-          {audioBlocked && status === "connected" ? (
-            <button type="button" onClick={() => void enableAudio()} className={BTN_SECONDARY}>
+        </div>
+        {audioBlocked && status === "connected" ? (
+          <div className="mt-3 flex sm:justify-end">
+            <button
+              type="button"
+              onClick={() => void enableAudio()}
+              className={`${BTN_SECONDARY} w-full sm:w-auto`}
+            >
               Aktifkan suara
             </button>
-          ) : null}
-        </div>
+          </div>
+        ) : null}
       </div>
 
       <BusyOverlay show={savingFrame} label="Memuat frame…" />
+      <BusyOverlay
+        show={leaving}
+        label={
+          isHost && !result ? "Menutup room…" : "Keluar dari room…"
+        }
+      />
       <BusyOverlay
         show={
           phase === "processing" || phase === "composing" || phase === "saving"
@@ -1596,11 +1861,20 @@ export function LiveRoomClient({
         }
       />
 
-      <div className="mt-5 grid gap-5 lg:grid-cols-[minmax(0,1fr)_340px] lg:items-start">
+      <div className="mt-4 grid gap-4 lg:mt-5 lg:grid-cols-[minmax(0,1fr)_340px] lg:items-start lg:gap-5">
         {/* Kolom panggilan video & kontrol */}
-        <section className="min-w-0 space-y-4" aria-label="Panggilan video live">
-          <div className="relative overflow-hidden rounded-2xl border border-[#2A0A0A]/15 bg-[#1B0D0B] p-2 shadow-[0_24px_48px_-34px_rgba(42,10,10,0.9)] sm:p-3">
-            <div className="grid gap-2 sm:grid-cols-2">
+        <section
+          className="contents lg:block lg:min-w-0 lg:space-y-4"
+          aria-label="Panggilan video live"
+        >
+          <div className="relative order-1 overflow-hidden rounded-2xl border border-[#2A0A0A]/15 bg-[#1B0D0B] p-1.5 shadow-[0_24px_48px_-34px_rgba(42,10,10,0.9)] sm:p-3">
+            <div
+              className={
+                slotLayout === "side"
+                  ? "grid grid-cols-2 gap-1.5 sm:gap-2"
+                  : "mx-auto grid w-full max-w-md grid-cols-1 gap-1.5 sm:gap-2"
+              }
+            >
               {/* Video lokal */}
               <div
                 className="relative overflow-hidden rounded-xl bg-[#0F0706]"
@@ -1633,34 +1907,25 @@ export function LiveRoomClient({
                 {camOn &&
                 realtimeBackground.active &&
                 realtimeBackground.status === "loading" ? (
-                  <span className="pointer-events-none absolute bottom-2 left-2.5 z-20 inline-flex items-center gap-1.5 rounded-full bg-[#2A0A0A]/75 px-2 py-0.5 text-[10px] font-semibold text-[#FEF3E2] backdrop-blur-sm">
+                  <span className="pointer-events-none absolute bottom-1.5 left-1.5 z-20 inline-flex items-center gap-1 rounded-full bg-[#2A0A0A]/75 px-2 py-0.5 text-[9px] font-semibold text-[#FEF3E2] backdrop-blur-sm sm:bottom-2 sm:left-2.5 sm:gap-1.5 sm:text-[10px]">
                     <span
                       aria-hidden="true"
-                      className="h-2.5 w-2.5 animate-spin rounded-full border-2 border-[#FEF3E2]/30 border-t-[#FEF3E2]"
+                      className="h-2 w-2 animate-spin rounded-full border-2 border-[#FEF3E2]/30 border-t-[#FEF3E2] sm:h-2.5 sm:w-2.5"
                     />
                     Menyiapkan latar…
                   </span>
                 ) : null}
-                {camOn ? (
-                  <LiveCameraStickerLayer
-                    stickers={cameraStickers}
-                    selectedId={selectedStickerId}
-                    disabled={busy || editorOpen}
-                    onSelect={setSelectedStickerId}
-                    onChange={(id, patch) => updateCameraSticker(id, patch)}
-                  />
-                ) : null}
                 {!camOn ? (
-                  <div className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-1.5 bg-[#140908] px-4 text-center">
-                    <span className="text-xs font-semibold text-[#FEF3E2]/90">
+                  <div className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-1 bg-[#140908] px-2 py-2 text-center sm:gap-1.5 sm:px-4">
+                    <span className="text-[11px] font-semibold leading-tight text-[#FEF3E2]/90 sm:text-xs">
                       Kamera kamu mati
                     </span>
-                    <span className="text-[11px] leading-relaxed text-[#FEF3E2]/55">
-                      Nyalakan lewat tombol Kamera di bawah.
+                    <span className="text-[10px] leading-snug text-[#FEF3E2]/55 sm:text-[11px] sm:leading-relaxed">
+                      Nyalakan lewat ikon kamera di bawah.
                     </span>
                   </div>
                 ) : null}
-                <span className="absolute left-2.5 top-2.5 z-20 rounded-full bg-[#2A0A0A]/75 px-2.5 py-1 text-[10px] font-bold uppercase tracking-[0.12em] text-[#FEF3E2] backdrop-blur-sm">
+                <span className="absolute left-1.5 top-1.5 z-20 max-w-[calc(100%-0.75rem)] truncate rounded-full bg-[#2A0A0A]/75 px-2 py-0.5 text-[9px] font-bold uppercase tracking-[0.1em] text-[#FEF3E2] backdrop-blur-sm sm:left-2.5 sm:top-2.5 sm:px-2.5 sm:py-1 sm:text-[10px] sm:tracking-[0.12em]">
                   {isHost ? "Kamu · Host" : "Kamu · Tamu"}
                 </span>
               </div>
@@ -1689,15 +1954,15 @@ export function LiveRoomClient({
                   />
                 ) : null}
                 {!partnerPresent || !remoteHasVideo ? (
-                  <div className="absolute inset-0 flex flex-col items-center justify-center gap-1.5 bg-[#140908] px-4 text-center">
-                    <span className="text-xs font-semibold text-[#FEF3E2]/90">
+                  <div className="absolute inset-0 flex flex-col items-center justify-center gap-1 bg-[#140908] px-2 py-2 text-center sm:gap-1.5 sm:px-4">
+                    <span className="text-[11px] font-semibold leading-tight text-[#FEF3E2]/90 sm:text-xs">
                       {partnerPresent
                         ? `Kamera ${partnerName} mati`
                         : isHost
                           ? "Menunggu tamu bergabung…"
                           : "Menunggu host bergabung…"}
                     </span>
-                    <span className="text-[11px] leading-relaxed text-[#FEF3E2]/55">
+                    <span className="text-[10px] leading-snug text-[#FEF3E2]/55 sm:text-[11px] sm:leading-relaxed">
                       {partnerPresent
                         ? "Video akan muncul otomatis begitu dinyalakan."
                         : isHost
@@ -1706,7 +1971,7 @@ export function LiveRoomClient({
                     </span>
                   </div>
                 ) : null}
-                <span className="absolute left-2.5 top-2.5 rounded-full bg-[#2A0A0A]/75 px-2.5 py-1 text-[10px] font-bold uppercase tracking-[0.12em] text-[#FEF3E2] backdrop-blur-sm">
+                <span className="absolute left-1.5 top-1.5 z-20 max-w-[calc(100%-0.75rem)] truncate rounded-full bg-[#2A0A0A]/75 px-2 py-0.5 text-[9px] font-bold uppercase tracking-[0.1em] text-[#FEF3E2] backdrop-blur-sm sm:left-2.5 sm:top-2.5 sm:px-2.5 sm:py-1 sm:text-[10px] sm:tracking-[0.12em]">
                   {partnerName}
                 </span>
               </div>
@@ -1715,15 +1980,15 @@ export function LiveRoomClient({
 
             {/* Overlay hitung mundur */}
             {countdown !== null ? (
-              <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center bg-[#2A0A0A]/55 backdrop-blur-[1.5px]">
+              <div className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center bg-[#2A0A0A]/55 p-3 backdrop-blur-[1.5px]">
                 <div className="flex flex-col items-center text-center">
-                  <span className="text-[10px] font-bold uppercase tracking-[0.24em] text-[#FEF3E2]/75">
+                  <span className="text-[9px] font-bold uppercase tracking-[0.22em] text-[#FEF3E2]/75 sm:text-[10px] sm:tracking-[0.24em]">
                     Putaran {roundForOverlay} dari {Math.max(maxRounds, 1)}
                   </span>
-                  <span className="mt-1 text-7xl font-extrabold leading-none tracking-[-0.05em] text-[#FEF3E2] drop-shadow-[0_6px_0_rgba(191,49,49,0.75)] sm:text-8xl">
+                  <span className="mt-1 text-6xl font-extrabold leading-none tracking-[-0.05em] text-[#FEF3E2] drop-shadow-[0_5px_0_rgba(191,49,49,0.75)] sm:text-8xl sm:drop-shadow-[0_6px_0_rgba(191,49,49,0.75)]">
                     {countdown > 0 ? countdown : "Jepret!"}
                   </span>
-                  <span className="mt-3 text-xs text-[#FEF3E2]/75">
+                  <span className="mt-2.5 text-[11px] leading-snug text-[#FEF3E2]/75 sm:mt-3 sm:text-xs">
                     Senyum ke kamera — foto diambil bersamaan.
                   </span>
                 </div>
@@ -1765,7 +2030,7 @@ export function LiveRoomClient({
           {mediaNotice ? (
             <div
               role="status"
-              className="flex items-start gap-2.5 rounded-xl border border-[#C98A2B]/30 bg-[#FBF0DC] px-3.5 py-2.5 text-xs leading-relaxed text-[#7A4A00]"
+              className="order-2 flex items-start gap-2.5 rounded-xl border border-[#C98A2B]/30 bg-[#FBF0DC] px-3.5 py-2.5 text-xs leading-relaxed text-[#7A4A00]"
             >
               <span className="mt-0.5 h-2 w-2 shrink-0 rounded-full bg-[#C98A2B]" />
               <span>{mediaNotice}</span>
@@ -1773,67 +2038,108 @@ export function LiveRoomClient({
           ) : null}
 
           {/* Kontrol media + aksi host */}
-          <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center">
+          <div className="order-3 flex flex-wrap items-center gap-2.5 sm:gap-2">
             <button
               type="button"
               onClick={() => void toggleCamera()}
               disabled={status !== "connected" || busyMedia !== null || busy}
-              className={`${BTN_SECONDARY} w-full sm:w-auto`}
               aria-pressed={camOn}
+              aria-label={camOn ? "Matikan kamera" : "Nyalakan kamera"}
+              title={camOn ? "Matikan kamera" : "Nyalakan kamera"}
+              className={`inline-flex h-11 w-11 items-center justify-center rounded-full border-2 transition disabled:pointer-events-none disabled:opacity-50 ${FOCUS_RING} ${
+                camOn
+                  ? "border-[#3E8E63]/35 bg-[#FFFBF3] text-[#2A0A0A] hover:bg-[#FEF3E2]"
+                  : "border-[#BF3131]/45 bg-[#FBEAE7] text-[#BF3131] hover:bg-[#F7DDD8]"
+              }`}
             >
-              <span
-                aria-hidden="true"
-                className={`h-2 w-2 rounded-full ${camOn ? "bg-[#3E8E63]" : "bg-[#BF3131]"}`}
-              />
-              {busyMedia === "cam" ? "Memproses…" : camOn ? "Kamera nyala" : "Kamera mati"}
+              {busyMedia === "cam" ? (
+                <span
+                  aria-hidden="true"
+                  className="h-5 w-5 animate-spin rounded-full border-2 border-[#2A0A0A]/20 border-t-[#2A0A0A]"
+                />
+              ) : (
+                <svg
+                  aria-hidden="true"
+                  viewBox="0 0 24 24"
+                  className="h-5 w-5"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.9"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                >
+                  <rect x="3" y="6.5" width="12.5" height="11" rx="2.5" />
+                  <path d="M15.5 10.5 19.8 8v8l-4.3-2.5" />
+                  {!camOn ? <path d="M4 4l16 16" /> : null}
+                </svg>
+              )}
             </button>
             <button
               type="button"
               onClick={() => void toggleMic()}
               disabled={status !== "connected" || busyMedia !== null || busy}
-              className={`${BTN_SECONDARY} w-full sm:w-auto`}
               aria-pressed={micOn}
+              aria-label={micOn ? "Matikan mikrofon" : "Nyalakan mikrofon"}
+              title={micOn ? "Matikan mikrofon" : "Nyalakan mikrofon"}
+              className={`inline-flex h-11 w-11 items-center justify-center rounded-full border-2 transition disabled:pointer-events-none disabled:opacity-50 ${FOCUS_RING} ${
+                micOn
+                  ? "border-[#3E8E63]/35 bg-[#FFFBF3] text-[#2A0A0A] hover:bg-[#FEF3E2]"
+                  : "border-[#BF3131]/45 bg-[#FBEAE7] text-[#BF3131] hover:bg-[#F7DDD8]"
+              }`}
             >
-              <span
-                aria-hidden="true"
-                className={`h-2 w-2 rounded-full ${micOn ? "bg-[#3E8E63]" : "bg-[#BF3131]"}`}
-              />
-              {busyMedia === "mic" ? "Memproses…" : micOn ? "Mikrofon nyala" : "Mikrofon mati"}
+              {busyMedia === "mic" ? (
+                <span
+                  aria-hidden="true"
+                  className="h-5 w-5 animate-spin rounded-full border-2 border-[#2A0A0A]/20 border-t-[#2A0A0A]"
+                />
+              ) : (
+                <svg
+                  aria-hidden="true"
+                  viewBox="0 0 24 24"
+                  className="h-5 w-5"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.9"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                >
+                  <rect x="9" y="3" width="6" height="11" rx="3" />
+                  <path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21M8.5 21h7" />
+                  {!micOn ? <path d="M4 4l16 16" /> : null}
+                </svg>
+              )}
             </button>
-            <span className="col-span-2 text-[11px] text-[#7A5A50] sm:ml-auto">
+            <span className="hidden text-[11px] text-[#7A5A50] sm:ml-auto sm:inline">
               Video &amp; suara lewat LiveKit
             </span>
           </div>
 
-          <LiveCameraEffectsPanel
-            stickers={stickers}
-            filter={cameraFilter}
-            placements={cameraStickers}
-            selectedId={selectedStickerId}
-            onFilterChange={updateCameraFilter}
-            onAddSticker={addCameraSticker}
-            onChangeSticker={updateCameraSticker}
-            onRemoveSticker={removeCameraSticker}
-            onClearStickers={clearCameraStickers}
-            background={
-              isHost && currentFrame
-                ? {
-                    backgrounds,
-                    activeBackgroundId: backgroundId,
-                    busy: backgroundBusy,
-                    progress: backgroundProgress,
-                    slow: backgroundSlow,
-                    disabled: Boolean(result) || busy,
-                    realtimeStatus: realtimeBackground.status,
-                    onSelect: (nextBackgroundId) =>
-                      void handleSelectBackground(nextBackgroundId),
-                  }
-                : undefined
-            }
-          />
+          <div className={effectsOrder}>
+            <LiveCameraEffectsPanel
+              filter={cameraFilter}
+              onFilterChange={updateCameraFilter}
+              background={
+                isHost && currentFrame
+                  ? {
+                      backgrounds,
+                      activeBackgroundId: backgroundId,
+                      busy: backgroundBusy,
+                      progress: backgroundProgress,
+                      slow: backgroundSlow,
+                      disabled: Boolean(result) || busy,
+                      realtimeStatus: realtimeBackground.status,
+                      onSelect: (nextBackgroundId) =>
+                        void handleSelectBackground(nextBackgroundId),
+                    }
+                  : undefined
+              }
+            />
+          </div>
 
           {isHost ? (
-            <div className="rounded-2xl border border-[#BF3131]/15 bg-[#FFFBF3] p-4 shadow-[0_18px_42px_-36px_rgba(42,10,10,0.6)] sm:p-5">
+            <div
+              className={`${hostPanelOrder} rounded-2xl border border-[#BF3131]/15 bg-[#FFFBF3] p-4 shadow-[0_18px_42px_-36px_rgba(42,10,10,0.6)] sm:p-5`}
+            >
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
                   <h2 className="text-base font-extrabold tracking-[-0.02em] text-[#2A0A0A]">
@@ -1844,7 +2150,7 @@ export function LiveRoomClient({
                       ? "Belum ada frame live yang bisa dipakai."
                       : completedRounds >= maxRounds
                         ? "Semua putaran selesai."
-                        : `Putaran ${Math.min(completedRounds + 1, maxRounds)} dari ${maxRounds} · tiap putaran mengisi 1 slot berisi foto host dan tamu berdampingan.`}
+                        : `Putaran ${Math.min(completedRounds + 1, maxRounds)} dari ${maxRounds} · tiap putaran mengisi 1 slot berisi foto host dan tamu.`}
                   </p>
                 </div>
                 {currentFrame ? (
@@ -1854,12 +2160,77 @@ export function LiveRoomClient({
                 ) : null}
               </div>
 
-              <div className="mt-4 flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
+              <div className="mt-3 flex flex-col gap-2.5 rounded-xl border border-[#BF3131]/12 bg-[#FEF3E2]/60 px-3 py-2.5 sm:mt-4 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between sm:gap-2">
+                <div>
+                  <p className="text-xs font-bold text-[#2A0A0A] sm:text-[11px]">
+                    Susunan kamera
+                  </p>
+                  <p className="text-[10px] text-[#7A5A50]">
+                    Berlaku untuk jepretan berikutnya.
+                  </p>
+                </div>
+                <div
+                  role="group"
+                  aria-label="Susunan kamera"
+                  className="inline-flex w-full rounded-lg border border-[#BF3131]/15 bg-[#FFFBF3] p-0.5 sm:w-auto"
+                >
+                  <button
+                    type="button"
+                    onClick={() => handleSelectSlotLayout("side")}
+                    aria-pressed={slotLayout === "side"}
+                    disabled={busy || backgroundBusy || Boolean(result)}
+                    className={`inline-flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-md px-2.5 text-xs font-semibold transition disabled:pointer-events-none disabled:opacity-45 sm:min-h-8 sm:flex-none sm:text-[11px] ${FOCUS_RING} ${
+                      slotLayout === "side"
+                        ? "bg-[#BF3131] text-[#FEF3E2]"
+                        : "text-[#7A5A50] hover:text-[#2A0A0A]"
+                    }`}
+                  >
+                    <svg
+                      aria-hidden="true"
+                      viewBox="0 0 24 24"
+                      className="h-3.5 w-3.5"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="1.8"
+                    >
+                      <rect x="3" y="6" width="7" height="12" rx="1.5" />
+                      <rect x="14" y="6" width="7" height="12" rx="1.5" />
+                    </svg>
+                    Sebelah
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleSelectSlotLayout("stack")}
+                    aria-pressed={slotLayout === "stack"}
+                    disabled={busy || backgroundBusy || Boolean(result)}
+                    className={`inline-flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-md px-2.5 text-xs font-semibold transition disabled:pointer-events-none disabled:opacity-45 sm:min-h-8 sm:flex-none sm:text-[11px] ${FOCUS_RING} ${
+                      slotLayout === "stack"
+                        ? "bg-[#BF3131] text-[#FEF3E2]"
+                        : "text-[#7A5A50] hover:text-[#2A0A0A]"
+                    }`}
+                  >
+                    <svg
+                      aria-hidden="true"
+                      viewBox="0 0 24 24"
+                      className="h-3.5 w-3.5"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="1.8"
+                    >
+                      <rect x="6" y="3" width="12" height="7" rx="1.5" />
+                      <rect x="6" y="14" width="12" height="7" rx="1.5" />
+                    </svg>
+                    Atas bawah
+                  </button>
+                </div>
+              </div>
+
+              <div className="mt-3 flex flex-col gap-2 sm:mt-4 sm:flex-row sm:flex-wrap sm:items-center">
                 <button
                   type="button"
                   onClick={() => void startHostRound()}
                   disabled={!canStartCapture}
-                  className={`${BTN_PRIMARY} sm:min-w-[230px]`}
+                  className={`${BTN_PRIMARY} w-full sm:w-auto sm:min-w-[230px]`}
                 >
                   <svg aria-hidden="true" viewBox="0 0 24 24" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round">
                     <path d="M4 8.5A2.5 2.5 0 0 1 6.5 6h1.2l1-1.5h6.6l1 1.5h1.2A2.5 2.5 0 0 1 20 8.5v8A2.5 2.5 0 0 1 17.5 19h-11A2.5 2.5 0 0 1 4 16.5z" />
@@ -1920,13 +2291,13 @@ export function LiveRoomClient({
               ) : null}
               {!currentFrame ? (
                 <p className="mt-3 rounded-lg border border-dashed border-[#BF3131]/25 bg-[#FEF3E2]/60 px-3 py-2.5 text-xs leading-relaxed text-[#7A5A50]">
-                  Tambahkan frame gratis dengan jumlah slot genap (2, 4, 6, …) di
-                  panel admin agar bisa dipakai live.
+                  Tambahkan frame photostrip yang punya slot foto di panel
+                  admin agar bisa dipakai live.
                 </p>
               ) : null}
             </div>
           ) : (
-            <div className="rounded-2xl border border-[#BF3131]/15 bg-[#FFFBF3] p-4 shadow-[0_18px_42px_-36px_rgba(42,10,10,0.6)] sm:p-5">
+            <div className="order-4 rounded-2xl border border-[#BF3131]/15 bg-[#FFFBF3] p-4 shadow-[0_18px_42px_-36px_rgba(42,10,10,0.6)] sm:p-5">
               <h2 className="text-base font-extrabold tracking-[-0.02em] text-[#2A0A0A]">
                 Status tamu
               </h2>
@@ -1949,14 +2320,14 @@ export function LiveRoomClient({
                 <button
                   type="button"
                   onClick={() => setResultOpen(true)}
-                  className={`${BTN_PRIMARY} mt-4`}
+                  className={`${BTN_PRIMARY} mt-4 w-full sm:w-auto`}
                 >
                   Lihat hasil
                 </button>
               ) : null}
-              <div className="mt-3 grid gap-1.5 text-xs text-[#7A5A50]">
+              <div className="mt-3 hidden gap-1.5 text-xs leading-relaxed text-[#7A5A50] sm:grid">
                 <p>• Kamu tidak perlu menekan tombol jepret — cukup ikuti hitung mundur.</p>
-                <p>• Pastikan kamera & mikrofon menyala dan izin browser sudah diberikan.</p>
+                <p>• Pastikan kamera &amp; mikrofon menyala dan izin browser sudah diberikan.</p>
                 <p>• Hasil photostrip bisa diunduh dan dibagikan selama 7 hari.</p>
               </div>
             </div>
@@ -1964,14 +2335,16 @@ export function LiveRoomClient({
         </section>
 
         {/* Sidebar: frame & undangan */}
-        <aside className="space-y-4 lg:sticky lg:top-4">
-          <div className="rounded-2xl border border-[#BF3131]/15 bg-[#FFFBF3] p-4 shadow-[0_18px_42px_-36px_rgba(42,10,10,0.6)]">
-            <div className="flex items-start justify-between gap-2">
-              <div>
+        <aside className="contents lg:sticky lg:top-4 lg:flex lg:flex-col lg:gap-4">
+          <div
+            className={`${frameCardOrder} rounded-2xl border border-[#BF3131]/15 bg-[#FFFBF3] p-3.5 shadow-[0_18px_42px_-36px_rgba(42,10,10,0.6)] sm:p-4 lg:order-none`}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="min-w-0">
                 <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-[#BF3131]">
                   Frame live
                 </p>
-                <h2 className="mt-0.5 text-base font-extrabold tracking-[-0.02em] text-[#2A0A0A]">
+                <h2 className="mt-0.5 break-words text-base font-extrabold tracking-[-0.02em] text-[#2A0A0A]">
                   {currentFrame ? currentFrame.name : "Belum dipilih"}
                 </h2>
                 {currentFrame ? (
@@ -1997,41 +2370,44 @@ export function LiveRoomClient({
               {currentFrame ? (
                 <LiveStripPreview
                   frame={currentFrame}
-                  photos={isHost ? slotPhotos : []}
-                  maxHeightVh={46}
+                  photos={slotPhotos}
+                  maxHeightVh={42}
                 />
               ) : (
                 <div className="flex aspect-[3/4] items-center justify-center rounded-lg border border-dashed border-[#BF3131]/25 bg-[#FEF3E2]/60 px-4 text-center text-xs leading-relaxed text-[#7A5A50]">
                   {isHost
-                    ? "Pilih frame gratis dengan slot genap untuk memulai."
+                    ? "Pilih frame photostrip untuk memulai."
                     : "Host belum memilih frame. Tunggu sebentar, ya."}
                 </div>
               )}
             </div>
             {isHost && currentFrame ? (
-              <p className="mt-2.5 text-[11px] leading-relaxed text-[#7A5A50]">
-                Tiap slot berisi foto host dan tamu berdampingan. Frame hanya
-                bisa diganti sebelum jepretan pertama.
+              <p className="mt-2.5 hidden text-[11px] leading-relaxed text-[#7A5A50] sm:block">
+                Tiap slot berisi foto host dan tamu. Frame hanya bisa diganti
+                sebelum jepretan pertama.
               </p>
             ) : null}
             {isGuest ? (
               <p className="mt-2.5 text-[11px] leading-relaxed text-[#7A5A50]">
-                Frame dipilih oleh host. Kamu akan otomatis mengikuti frame yang
-                sama saat host menggantinya.
+                Frame &amp; susunan kamera diatur host. Kamu otomatis mengikuti
+                pilihannya.
               </p>
             ) : null}
           </div>
 
           {isHost ? (
-            <div className="rounded-2xl border border-[#BF3131]/15 bg-[#FFFBF3] p-4 shadow-[0_18px_42px_-36px_rgba(42,10,10,0.6)]">
+            <div
+              className={`${inviteCardOrder} rounded-2xl border border-[#BF3131]/15 bg-[#FFFBF3] p-3.5 shadow-[0_18px_42px_-36px_rgba(42,10,10,0.6)] sm:p-4 lg:order-none`}
+            >
               <p className="text-[10px] font-bold uppercase tracking-[0.18em] text-[#BF3131]">
                 Undang tamu
               </p>
               <p className="mt-1 text-xs leading-relaxed text-[#7A5A50]">
-                Bagikan kode <span className="font-bold tracking-[0.12em] text-[#2A0A0A]">{code}</span> atau link
-                berikut. Tamu langsung masuk ke panggilan video tanpa ruang
-                tunggu, atau bisa mengetik kode di halaman tamu{" "}
-                <span className="font-semibold text-[#2A0A0A]">/live/masuk</span>.
+                Bagikan kode{" "}
+                <span className="font-bold tracking-[0.12em] text-[#2A0A0A]">
+                  {code}
+                </span>{" "}
+                atau link berikut. Tamu langsung masuk ke panggilan video.
               </p>
               <div className="mt-3 flex items-center gap-2">
                 <input
@@ -2039,12 +2415,12 @@ export function LiveRoomClient({
                   value={inviteUrl}
                   onFocus={(event) => event.currentTarget.select()}
                   aria-label="Link undangan tamu"
-                  className="min-h-10 min-w-0 flex-1 rounded-lg border border-[#BF3131]/20 bg-[#FFFBF3] px-3 text-xs text-[#2A0A0A] outline-none focus:border-[#BF3131]"
+                  className="min-h-11 min-w-0 flex-1 rounded-lg border border-[#BF3131]/20 bg-[#FFFBF3] px-3 text-base text-[#2A0A0A] outline-none focus:border-[#BF3131] sm:min-h-10 sm:text-xs"
                 />
                 <button
                   type="button"
                   onClick={() => void copyInviteLink()}
-                  className={`inline-flex min-h-10 shrink-0 items-center rounded-lg bg-[#2A0A0A] px-3 text-xs font-semibold text-[#FEF3E2] transition hover:bg-[#4A1A1A] ${FOCUS_RING}`}
+                  className={`inline-flex min-h-11 shrink-0 items-center rounded-lg bg-[#2A0A0A] px-4 text-xs font-semibold text-[#FEF3E2] transition hover:bg-[#4A1A1A] sm:min-h-10 sm:px-3 ${FOCUS_RING}`}
                 >
                   {inviteCopied ? "Tersalin!" : "Salin"}
                 </button>
@@ -2066,7 +2442,7 @@ export function LiveRoomClient({
           ) : null}
 
           {result?.expiresAt ? (
-            <div className="rounded-2xl border border-[#BF3131]/15 bg-[#FEF3E2]/70 p-4 text-xs leading-relaxed text-[#5B3A32]">
+            <div className="order-8 rounded-2xl border border-[#BF3131]/15 bg-[#FEF3E2]/70 p-3.5 text-xs leading-relaxed text-[#5B3A32] sm:p-4 lg:order-none">
               Hasil sesi ini bisa dibuka sampai{" "}
               <span className="font-semibold text-[#2A0A0A]">
                 {formatLiveDateTime(result.expiresAt)}
@@ -2092,13 +2468,14 @@ export function LiveRoomClient({
       {editorOpen && editorBase && isHost ? (
         <StripEditor
           baseImage={editorBase.dataUrl}
-          stickers={stickers}
+          stickers={[]}
+          showStickers={false}
           initialOverlays={[]}
           initialFilter="none"
           initialAspectRatio={editorBase.width / editorBase.height}
           eyebrow="Live Photobooth"
           title="Hias photostrip kalian"
-          description="Tambahkan stiker, teks, filter, atau ganti latar foto. Tekan simpan untuk mengunci room dan membagikan hasil ke tamu."
+          description="Tambahkan teks, filter, atau ganti latar foto. Tekan simpan untuk mengunci room dan membagikan hasil ke tamu."
           previewLabel="Pratinjau photostrip"
           applyLabel="Simpan photostrip"
           applyBusyLabel="Menyimpan…"
@@ -2125,6 +2502,114 @@ export function LiveRoomClient({
           onClose={() => setResultOpen(false)}
           onNewSession={isHost ? handleStartNewRoom : undefined}
         />
+      ) : null}
+
+      {leaveConfirmOpen ? (
+        <div
+          className="fixed inset-0 z-[88] flex items-center justify-center bg-[#2A0A0A]/60 p-4 backdrop-blur-sm"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="leaveRoomTitle"
+          onClick={(event) => {
+            if (event.target === event.currentTarget && !leaving) {
+              setLeaveConfirmOpen(false);
+            }
+          }}
+        >
+          <div className="w-full max-w-md rounded-2xl border border-[#BF3131]/15 bg-[#FFFBF3] p-5 shadow-[0_28px_70px_-30px_rgba(42,10,10,0.8)] sm:p-6">
+            <span className="flex h-11 w-11 items-center justify-center rounded-full bg-[#FBEAE7] text-[#BF3131]">
+              <svg
+                aria-hidden="true"
+                viewBox="0 0 24 24"
+                className="h-5 w-5"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.9"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <path d="M10 4H6.5A1.5 1.5 0 0 0 5 5.5v13A1.5 1.5 0 0 0 6.5 20H10" />
+                <path d="M14.5 8.5 19 12l-4.5 3.5M9.5 12H18.5" />
+              </svg>
+            </span>
+            <h2
+              id="leaveRoomTitle"
+              className="mt-3 text-lg font-extrabold tracking-[-0.02em] text-[#2A0A0A]"
+            >
+              {isHost && !result ? "Tutup room dan keluar?" : "Keluar dari room?"}
+            </h2>
+            <p className="mt-1.5 text-sm leading-relaxed text-[#5B3A32]">
+              {isHost && !result
+                ? "Room akan langsung ditutup untuk tamu dan panggilan video berakhir. Photostrip yang belum disimpan akan hilang dan kode room ini tidak bisa dipakai lagi."
+                : isHost
+                  ? "Kamu akan keluar dari panggilan. Sesi sudah selesai, jadi hasil photostrip tetap bisa diakses tamu lewat link hasil."
+                  : "Kamera dan mikrofon akan dimatikan dan kamu keluar dari panggilan. Host tetap di room; kamu bisa bergabung lagi lewat link yang sama."}
+            </p>
+            <div className="mt-5 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+              <button
+                type="button"
+                onClick={() => setLeaveConfirmOpen(false)}
+                disabled={leaving}
+                className={BTN_SECONDARY}
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleConfirmLeave()}
+                disabled={leaving}
+                className={BTN_PRIMARY}
+              >
+                {isHost && !result ? "Ya, tutup room" : "Ya, keluar"}
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
+      {roomClosedByHost ? (
+        <div
+          className="fixed inset-0 z-[90] flex items-center justify-center bg-[#2A0A0A]/70 p-4 backdrop-blur-sm"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="roomClosedTitle"
+        >
+          <div className="w-full max-w-sm rounded-2xl border border-[#BF3131]/15 bg-[#FFFBF3] p-6 text-center shadow-[0_28px_70px_-30px_rgba(42,10,10,0.8)]">
+            <span className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-[#FBEAE7] text-[#BF3131]">
+              <svg
+                aria-hidden="true"
+                viewBox="0 0 24 24"
+                className="h-6 w-6"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.9"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              >
+                <path d="M10 4H6.5A1.5 1.5 0 0 0 5 5.5v13A1.5 1.5 0 0 0 6.5 20H10" />
+                <path d="M14.5 8.5 19 12l-4.5 3.5M9.5 12H18.5" />
+              </svg>
+            </span>
+            <h2
+              id="roomClosedTitle"
+              className="mt-3 text-lg font-extrabold tracking-[-0.02em] text-[#2A0A0A]"
+            >
+              Room ditutup oleh host
+            </h2>
+            <p className="mt-1.5 text-sm leading-relaxed text-[#5B3A32]">
+              Host sudah mengakhiri sesi live ini. Kamu bisa kembali ke halaman
+              Live Photobooth untuk membuat room baru atau menunggu undangan
+              berikutnya.
+            </p>
+            <button
+              type="button"
+              onClick={handleConfirmClosedBack}
+              className={`${BTN_PRIMARY} mt-5 w-full`}
+            >
+              Kembali ke Live Photobooth
+            </button>
+          </div>
+        </div>
       ) : null}
     </div>
   );

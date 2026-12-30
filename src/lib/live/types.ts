@@ -2,7 +2,7 @@ import type { FrameSlot } from "@/lib/frames/types";
 
 export type LiveRole = "host" | "guest";
 
-/** Frame gratis dengan jumlah slot genap yang bisa dipakai di live booth. */
+/** Frame photostrip dengan minimal 1 slot yang bisa dipakai di live booth. */
 export type LiveFrame = {
   id: number;
   name: string;
@@ -44,23 +44,14 @@ export type LiveTokenResponse = {
   room: LiveRoomState;
 };
 
-/** Sticker kamera live; koordinat relatif terhadap bingkai pratinjau kamera. */
-export type LiveStickerPlacement = {
-  id: string;
-  stickerId: number;
-  imageUrl: string;
-  label: string;
-  /** Pusat sticker, 0–1 terhadap lebar/tinggi pratinjau. */
-  x: number;
-  y: number;
-  /** Ukuran relatif terhadap lebar pratinjau. */
-  size: number;
-  /** Rotasi derajat searah jarum jam. */
-  rotation: number;
-};
+/** Susunan foto host + tamu di dalam satu slot frame live. */
+export type LiveSlotLayoutMode = "side" | "stack";
 
 export const LIVE_CONTROL_TOPIC = "panoricam-live-control";
+/** Foto mentah tamu → host untuk disusun per slot. */
 export const LIVE_PHOTO_TOPIC = "panoricam-live-photo";
+/** Foto gabungan slot host → tamu untuk pratinjau hasil di sisi tamu. */
+export const LIVE_SLOT_TOPIC = "panoricam-live-slot";
 
 export type LiveControlMessage =
   | {
@@ -69,12 +60,21 @@ export type LiveControlMessage =
       completedRounds: number;
       result: LiveResultInfo | null;
       backgroundId?: string | null;
+      layout?: LiveSlotLayoutMode;
     }
   | { type: "frame"; frameId: number }
   | { type: "background"; backgroundId: string }
-  | { type: "capture_start"; round: number; frameId: number; countdownMs: number }
+  | { type: "layout"; layout: LiveSlotLayoutMode }
+  | {
+      type: "capture_start";
+      round: number;
+      frameId: number;
+      countdownMs: number;
+      layout?: LiveSlotLayoutMode;
+    }
   | { type: "capture_failed"; round: number; message: string }
   | { type: "capture_cancel"; round: number; message: string }
   | { type: "round_complete"; round: number }
   | { type: "result"; result: LiveResultInfo }
-  | { type: "reset" };
+  | { type: "reset" }
+  | { type: "room_closed" };

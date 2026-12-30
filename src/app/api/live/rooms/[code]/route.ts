@@ -20,6 +20,44 @@ import {
   verifyHostToken,
 } from "@/lib/live/tokens";
 
+/** Status ringkas room untuk pengecekan tamu saat host terputus. */
+export async function GET(
+  _request: Request,
+  { params }: RouteContext<"/api/live/rooms/[code]">,
+) {
+  const { code: rawCode } = await params;
+  const code = normalizeRoomCode(rawCode);
+  if (!isValidRoomCode(code)) {
+    return NextResponse.json(
+      { success: false, status: "not_found" },
+      { status: 404 },
+    );
+  }
+
+  try {
+    const room = await getLiveRoomByCode(code);
+    if (!room) {
+      return NextResponse.json(
+        { success: false, status: "not_found" },
+        { status: 404 },
+      );
+    }
+    if (isLiveRoomCompleted(room)) {
+      return NextResponse.json({
+        success: true,
+        status: room.result_token ? "completed" : "closed",
+      });
+    }
+    if (isLiveRoomExpired(room.expires_at)) {
+      return NextResponse.json({ success: true, status: "expired" });
+    }
+    return NextResponse.json({ success: true, status: "open" });
+  } catch (error) {
+    console.error("[live] gagal memuat status room:", error);
+    return liveError("Gagal memuat status room.", 500);
+  }
+}
+
 /** Host mengganti frame live (hanya sebelum sesi/pengambilan pertama). */
 export async function PATCH(
   request: Request,
@@ -67,7 +105,7 @@ export async function PATCH(
     const frame = await getLiveFrameById(frameId);
     if (!frame) {
       return liveError(
-        "Frame tidak tersedia untuk live. Pilih frame dengan jumlah slot genap.",
+        "Frame tidak tersedia untuk live. Pilih frame photostrip yang punya slot foto.",
         422,
       );
     }
