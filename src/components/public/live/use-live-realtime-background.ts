@@ -14,16 +14,31 @@ export type RealtimeBackgroundStatus = "idle" | "loading" | "ready" | "error";
 
 const WASM_PATH = "/mediapipe/wasm";
 const MODEL_PATH = "/models/selfie_segmenter.tflite";
-/* Kanvas keluaran 4:3: dipakai pratinjau dan foto hasil jepretan. */
-const PREVIEW_WIDTH = 640;
-const PREVIEW_HEIGHT = 480;
+/* Kanvas keluaran mengikuti rasio bingkai kamera (sel per orang di slot). */
+const PREVIEW_MAX_SIZE = 640;
 /* Frame kecil untuk segmentasi MediaPipe supaya ringan di CPU/HP. */
-const SEG_WIDTH = 384;
-const SEG_HEIGHT = 288;
+const SEG_MAX_SIZE = 384;
 const SEGMENT_INTERVAL_MS = 70;
 const MASK_LOW = 0.28;
 const MASK_HIGH = 0.78;
 const MAX_INFERENCE_ERRORS = 4;
+
+function fitAspect(aspect: number, maxSize: number): {
+  width: number;
+  height: number;
+} {
+  const safeAspect = Number.isFinite(aspect) && aspect > 0 ? aspect : 4 / 3;
+  if (safeAspect >= 1) {
+    return {
+      width: maxSize,
+      height: Math.max(1, Math.round(maxSize / safeAspect)),
+    };
+  }
+  return {
+    width: Math.max(1, Math.round(maxSize * safeAspect)),
+    height: maxSize,
+  };
+}
 
 let wasmFilesetPromise: ReturnType<
   typeof import("@mediapipe/tasks-vision").FilesetResolver.forVisionTasks
@@ -117,12 +132,15 @@ export function useLiveRealtimeBackground({
   backgroundId,
   backgrounds,
   enabled,
+  aspect = 4 / 3,
 }: {
   videoRef: RefObject<HTMLVideoElement | null>;
   canvasRef: RefObject<HTMLCanvasElement | null>;
   backgroundId: string;
   backgrounds: BoothBackground[];
   enabled: boolean;
+  /** Rasio bingkai kamera per orang di slot frame saat ini. */
+  aspect?: number;
 }): { active: boolean; status: RealtimeBackgroundStatus } {
   const [status, setStatus] = useState<RealtimeBackgroundStatus>("idle");
   const imageUrl = isBackgroundActive(backgroundId)
@@ -146,16 +164,22 @@ export function useLiveRealtimeBackground({
     let maskH = 0;
     let maskMap: Int32Array | null = null;
     let maskMapKey = "";
+    const previewSize = fitAspect(aspect, PREVIEW_MAX_SIZE);
+    const previewWidth = previewSize.width;
+    const previewHeight = previewSize.height;
+    const segSize = fitAspect(aspect, SEG_MAX_SIZE);
+    const segWidth = segSize.width;
+    const segHeight = segSize.height;
 
     const frameCanvas = document.createElement("canvas");
-    frameCanvas.width = SEG_WIDTH;
-    frameCanvas.height = SEG_HEIGHT;
+    frameCanvas.width = segWidth;
+    frameCanvas.height = segHeight;
     const frameCtx = frameCanvas.getContext("2d", {
       willReadFrequently: true,
     });
     const personCanvas = document.createElement("canvas");
-    personCanvas.width = SEG_WIDTH;
-    personCanvas.height = SEG_HEIGHT;
+    personCanvas.width = segWidth;
+    personCanvas.height = segHeight;
     const personCtx = personCanvas.getContext("2d");
 
     const fail = () => {
@@ -174,9 +198,9 @@ export function useLiveRealtimeBackground({
         return;
       }
       if (!frameCtx || !personCtx || !backgroundImage) return;
-      if (canvas.width !== PREVIEW_WIDTH || canvas.height !== PREVIEW_HEIGHT) {
-        canvas.width = PREVIEW_WIDTH;
-        canvas.height = PREVIEW_HEIGHT;
+      if (canvas.width !== previewWidth || canvas.height !== previewHeight) {
+        canvas.width = previewWidth;
+        canvas.height = previewHeight;
       }
       const ctx = canvas.getContext("2d");
       if (!ctx) return;
@@ -185,13 +209,13 @@ export function useLiveRealtimeBackground({
       const videoCover = getCoverSourceRect(
         video.videoWidth,
         video.videoHeight,
-        SEG_WIDTH,
-        SEG_HEIGHT,
+        segWidth,
+        segHeight,
       );
       frameCtx.setTransform(1, 0, 0, 1, 0, 0);
-      frameCtx.clearRect(0, 0, SEG_WIDTH, SEG_HEIGHT);
+      frameCtx.clearRect(0, 0, segWidth, segHeight);
       frameCtx.save();
-      frameCtx.translate(SEG_WIDTH, 0);
+      frameCtx.translate(segWidth, 0);
       frameCtx.scale(-1, 1);
       frameCtx.drawImage(
         video,
@@ -201,8 +225,8 @@ export function useLiveRealtimeBackground({
         videoCover.sh,
         0,
         0,
-        SEG_WIDTH,
-        SEG_HEIGHT,
+        segWidth,
+        segHeight,
       );
       frameCtx.restore();
 
@@ -262,10 +286,10 @@ export function useLiveRealtimeBackground({
         }
       }
 
-      const frameData = frameCtx.getImageData(0, 0, SEG_WIDTH, SEG_HEIGHT);
+      const frameData = frameCtx.getImageData(0, 0, segWidth, segHeight);
 
       ctx.setTransform(1, 0, 0, 1, 0, 0);
-      ctx.clearRect(0, 0, PREVIEW_WIDTH, PREVIEW_HEIGHT);
+      ctx.clearRect(0, 0, previewWidth, previewHeight);
       ctx.imageSmoothingEnabled = true;
       ctx.imageSmoothingQuality = "high";
       ctx.drawImage(
@@ -276,30 +300,30 @@ export function useLiveRealtimeBackground({
         bgCover.sh,
         0,
         0,
-        PREVIEW_WIDTH,
-        PREVIEW_HEIGHT,
+        previewWidth,
+        previewHeight,
       );
 
       if (!mask || maskW <= 0 || maskH <= 0) {
         /* Mask belum siap: tampilkan video asli di atas latar. */
-        ctx.drawImage(frameCanvas, 0, 0, PREVIEW_WIDTH, PREVIEW_HEIGHT);
+        ctx.drawImage(frameCanvas, 0, 0, previewWidth, previewHeight);
         return;
       }
 
       const mapKey = `${maskW}x${maskH}`;
       if (!maskMap || maskMapKey !== mapKey) {
-        maskMap = new Int32Array(SEG_WIDTH * SEG_HEIGHT);
-        for (let y = 0; y < SEG_HEIGHT; y += 1) {
+        maskMap = new Int32Array(segWidth * segHeight);
+        for (let y = 0; y < segHeight; y += 1) {
           const my = Math.min(
             maskH - 1,
-            Math.max(0, Math.floor(((y + 0.5) / SEG_HEIGHT) * maskH)),
+            Math.max(0, Math.floor(((y + 0.5) / segHeight) * maskH)),
           );
-          for (let x = 0; x < SEG_WIDTH; x += 1) {
+          for (let x = 0; x < segWidth; x += 1) {
             const mx = Math.min(
               maskW - 1,
-              Math.max(0, Math.floor(((x + 0.5) / SEG_WIDTH) * maskW)),
+              Math.max(0, Math.floor(((x + 0.5) / segWidth) * maskW)),
             );
-            maskMap[y * SEG_WIDTH + x] = my * maskW + mx;
+            maskMap[y * segWidth + x] = my * maskW + mx;
           }
         }
         maskMapKey = mapKey;
@@ -316,7 +340,7 @@ export function useLiveRealtimeBackground({
         pixels[p] = alpha * 255;
       }
       personCtx.putImageData(frameData, 0, 0);
-      ctx.drawImage(personCanvas, 0, 0, PREVIEW_WIDTH, PREVIEW_HEIGHT);
+      ctx.drawImage(personCanvas, 0, 0, previewWidth, previewHeight);
     };
 
     const boot = async () => {
@@ -333,8 +357,8 @@ export function useLiveRealtimeBackground({
         bgCover = getCoverSourceRect(
           image.naturalWidth || image.width,
           image.naturalHeight || image.height,
-          PREVIEW_WIDTH,
-          PREVIEW_HEIGHT,
+          previewWidth,
+          previewHeight,
         );
         segmenter = instance;
         setStatus("ready");
@@ -356,7 +380,7 @@ export function useLiveRealtimeBackground({
       }
       segmenter = null;
     };
-  }, [active, url, videoRef, canvasRef]);
+  }, [active, url, aspect, videoRef, canvasRef]);
 
   return { active, status };
 }

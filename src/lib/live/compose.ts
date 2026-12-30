@@ -11,7 +11,7 @@ export const LIVE_SLOT_PHOTO_MAX_DIMENSION = 1600;
 export const LIVE_EXPORT_MIN_WIDTH = 1080;
 export const LIVE_EXPORT_MAX_WIDTH = 2160;
 export const LIVE_PREVIEW_WIDTH = 420;
-/** Rasio bingkai pratinjau kamera lokal (sama dengan kelas aspect-[4/3]). */
+/** Rasio fallback kamera saat belum ada frame atau slot belum valid. */
 export const LIVE_PREVIEW_ASPECT = 4 / 3;
 
 function sourceSize(
@@ -39,52 +39,48 @@ function sourceSize(
   return null;
 }
 
-/**
- * Gambar satu orang ke dalam kotak dengan bingkai kamera 4:3 yang utuh.
- * Foto mentah dipotong dulu ke rasio pratinjau kamera (sama seperti
- * object-cover di panel video), lalu diskalakan agar seluruh bingkai 4:3
- * muat di kotak (contain) — tidak ada potongan tambahan di sisi luar.
- */
-function drawContainedCameraFrame(
+function drawCover(
   ctx: CanvasRenderingContext2D,
   source: CanvasImageSource,
   dx: number,
   dy: number,
-  boxWidth: number,
-  boxHeight: number,
+  dw: number,
+  dh: number,
 ): void {
   const size = sourceSize(source);
   if (!size || size.width <= 0 || size.height <= 0) return;
-  const frameWidth = Math.min(
-    boxWidth,
-    boxHeight * LIVE_PREVIEW_ASPECT,
-  );
-  const frameHeight = frameWidth / LIVE_PREVIEW_ASPECT;
-  const x = dx + (boxWidth - frameWidth) / 2;
-  const y = dy + (boxHeight - frameHeight) / 2;
   const { sx, sy, sw, sh } = getCoverSourceRect(
     size.width,
     size.height,
-    frameWidth,
-    frameHeight,
+    dw,
+    dh,
   );
-  ctx.drawImage(source, sx, sy, sw, sh, x, y, frameWidth, frameHeight);
+  ctx.drawImage(source, sx, sy, sw, sh, dx, dy, dw, dh);
 }
 
+export type LiveSlotRect = { x: number; y: number; w: number; h: number };
+
+export type LiveSlotLayout = {
+  width: number;
+  height: number;
+  divider: number;
+  horizontal: boolean;
+  host: LiveSlotRect;
+  guest: LiveSlotRect;
+  /** Rasio bingkai kamera per orang yang mengisi sel secara penuh. */
+  personAspect: number;
+};
+
 /**
- * Gabungkan foto host + tamu menjadi SATU foto untuk satu slot frame.
- * Kanvas mengikuti rasio slot supaya saat ditempel ke frame tidak ada crop
- * cover tambahan. Di dalam slot, tiap orang tetap memakai bingkai kamera 4:3
- * (contain, dengan latar krem di sisa ruang) agar objek tidak terpotong.
- * Slot lebar dipecah kiri/kanan, slot tinggi dipecah atas/bawah, dengan garis
- * tipis pemisah krem di tengah supaya hasilnya terbaca sebagai kolase berdua.
+ * Geometri satu slot live: kanvas mengikuti rasio slot, lalu slot dibagi dua
+ * untuk host & tamu. Slot lebar (>= 4:3) dibagi kiri/kanan, slot lainnya
+ * dibagi atas/bawah. Rasio sel inilah yang dipakai kamera (pratinjau +
+ * jepretan) supaya hasil di slot persis sama dengan yang dilihat pengguna.
  */
-export async function composeLiveSlotPhoto(
-  host: CanvasImageSource,
-  guest: CanvasImageSource,
-  slot: FrameSlot,
+export function getLiveSlotLayout(
+  slot: Pick<FrameSlot, "w" | "h">,
   options?: { maxDimension?: number },
-): Promise<{ blob: Blob; width: number; height: number }> {
+): LiveSlotLayout {
   const slotAspect =
     slot.w > 0 && slot.h > 0 ? slot.w / slot.h : LIVE_PREVIEW_ASPECT;
   const maxDimension = options?.maxDimension ?? LIVE_SLOT_PHOTO_MAX_DIMENSION;
@@ -96,6 +92,54 @@ export async function composeLiveSlotPhoto(
     slotAspect >= 1
       ? Math.max(1, Math.round(maxDimension / slotAspect))
       : maxDimension;
+  const divider = Math.max(2, Math.round(Math.min(width, height) * 0.008));
+  const horizontal = slotAspect >= 4 / 3;
+  if (horizontal) {
+    const halfWidth = Math.max(1, (width - divider) / 2);
+    return {
+      width,
+      height,
+      divider,
+      horizontal,
+      host: { x: 0, y: 0, w: halfWidth, h: height },
+      guest: { x: halfWidth + divider, y: 0, w: halfWidth, h: height },
+      personAspect: halfWidth / height,
+    };
+  }
+  const halfHeight = Math.max(1, (height - divider) / 2);
+  return {
+    width,
+    height,
+    divider,
+    horizontal,
+    host: { x: 0, y: 0, w: width, h: halfHeight },
+    guest: { x: 0, y: halfHeight + divider, w: width, h: halfHeight },
+    personAspect: width / halfHeight,
+  };
+}
+
+/** Rasio bingkai kamera per orang untuk slot tertentu (fallback 4:3). */
+export function getLiveSlotPersonAspect(
+  slot: Pick<FrameSlot, "w" | "h"> | null | undefined,
+): number {
+  if (!slot || slot.w <= 0 || slot.h <= 0) return LIVE_PREVIEW_ASPECT;
+  return getLiveSlotLayout(slot).personAspect;
+}
+
+/**
+ * Gabungkan foto host + tamu menjadi SATU foto untuk satu slot frame.
+ * Kanvas mengikuti rasio slot dan tiap orang mengisi selnya penuh (cover).
+ * Karena kamera sudah memakai rasio sel yang sama (lihat `getLiveSlotLayout`),
+ * tidak ada bagian foto yang terpotong tambahan saat disatukan.
+ */
+export async function composeLiveSlotPhoto(
+  host: CanvasImageSource,
+  guest: CanvasImageSource,
+  slot: FrameSlot,
+  options?: { maxDimension?: number },
+): Promise<{ blob: Blob; width: number; height: number }> {
+  const layout = getLiveSlotLayout(slot, options);
+  const { width, height, divider, host: hostBox, guest: guestBox } = layout;
 
   const canvas = document.createElement("canvas");
   canvas.width = width;
@@ -109,35 +153,13 @@ export async function composeLiveSlotPhoto(
   ctx.fillStyle = "#FFFBF3";
   ctx.fillRect(0, 0, width, height);
 
-  const divider = Math.max(2, Math.round(Math.min(width, height) * 0.008));
-  // Slot lebar (>= 4:3) -> host di kiri, tamu di kanan. Slot potret -> atas/bawah.
-  const horizontal = slotAspect >= 4 / 3;
-  if (horizontal) {
-    const halfWidth = Math.max(1, (width - divider) / 2);
-    drawContainedCameraFrame(ctx, host, 0, 0, halfWidth, height);
-    drawContainedCameraFrame(
-      ctx,
-      guest,
-      halfWidth + divider,
-      0,
-      halfWidth,
-      height,
-    );
-    ctx.fillStyle = "#FFFBF3";
-    ctx.fillRect(halfWidth, 0, divider, height);
+  drawCover(ctx, host, hostBox.x, hostBox.y, hostBox.w, hostBox.h);
+  drawCover(ctx, guest, guestBox.x, guestBox.y, guestBox.w, guestBox.h);
+  ctx.fillStyle = "#FFFBF3";
+  if (layout.horizontal) {
+    ctx.fillRect(hostBox.w, 0, divider, height);
   } else {
-    const halfHeight = Math.max(1, (height - divider) / 2);
-    drawContainedCameraFrame(ctx, host, 0, 0, width, halfHeight);
-    drawContainedCameraFrame(
-      ctx,
-      guest,
-      0,
-      halfHeight + divider,
-      width,
-      halfHeight,
-    );
-    ctx.fillStyle = "#FFFBF3";
-    ctx.fillRect(0, halfHeight, width, divider);
+    ctx.fillRect(0, hostBox.h, width, divider);
   }
 
   return {
@@ -176,25 +198,11 @@ async function drawLiveStickers(
   width: number,
   height: number,
   stickers: LiveStickerPlacement[],
-  previewAspect: number,
 ): Promise<void> {
   if (stickers.length === 0) return;
-  // Video dipratinjau dengan object-cover + mirror (self-view). Cari area
-  // sumber yang terlihat di bingkai pratinjau supaya posisi sticker persis
-  // sama dengan yang dilihat pengguna sebelum dijepret.
-  const sourceAspect = width / height;
-  let visibleWidth = width;
-  let visibleHeight = height;
-  let offsetX = 0;
-  let offsetY = 0;
-  if (sourceAspect > previewAspect) {
-    visibleWidth = height * previewAspect;
-    offsetX = (width - visibleWidth) / 2;
-  } else if (sourceAspect < previewAspect) {
-    visibleHeight = width / previewAspect;
-    offsetY = (height - visibleHeight) / 2;
-  }
-
+  // Kanvas hasil jepretan sudah dipotong ke bingkai kamera dan tidak
+  // ter-mirror, sedangkan pratinjau self-view dicermin. Koordinat X sticker
+  // dibalik agar posisinya sama dengan yang dilihat pengguna.
   for (const sticker of stickers) {
     try {
       const { image, objectUrl } = await loadImageFromUrl(sticker.imageUrl);
@@ -202,9 +210,9 @@ async function drawLiveStickers(
         const imageWidth = image.naturalWidth || image.width;
         const imageHeight = image.naturalHeight || image.height;
         if (!imageWidth || !imageHeight) continue;
-        const centerX = offsetX + visibleWidth * (1 - clamp(sticker.x, 0, 1));
-        const centerY = offsetY + visibleHeight * clamp(sticker.y, 0, 1);
-        const drawWidth = Math.max(1, sticker.size * visibleWidth);
+        const centerX = width * (1 - clamp(sticker.x, 0, 1));
+        const centerY = height * clamp(sticker.y, 0, 1);
+        const drawWidth = Math.max(1, sticker.size * width);
         const drawHeight = (drawWidth * imageHeight) / imageWidth;
         ctx.save();
         ctx.translate(centerX, centerY);
@@ -228,11 +236,12 @@ export type LiveCaptureOptions = {
 
 /**
  * Ambil frame dari elemen video lokal atau kanvas pratinjau (yang sudah
- * membawa latar realtime) menjadi JPEG. Resolusi dibatasi 1600px sisi
- * terpanjang supaya transfer data channel + memori HP tetap ringan.
- * Kanvas pratinjau tampil cermin, jadi dibalik lagi di sini agar hasil foto
- * tidak ter-mirror. Filter dan sticker kamera dibakar ke foto dengan posisi
- * yang tetap mengikuti pratinjau.
+ * membawa latar realtime) menjadi JPEG. Frame dipotong center ke rasio
+ * kamera target (`previewAspect`, yaitu rasio sel per orang di slot frame)
+ * supaya hasilnya persis seperti pratinjau dan tidak ada crop tambahan saat
+ * disatukan. Resolusi dibatasi 1600px sisi terpanjang. Kanvas pratinjau tampil
+ * cermin, jadi dibalik lagi di sini agar hasil foto tidak ter-mirror. Filter
+ * dan sticker kamera dibakar ke foto dengan posisi yang mengikuti pratinjau.
  */
 export async function captureVideoFrame(
   source: HTMLVideoElement | HTMLCanvasElement,
@@ -244,12 +253,28 @@ export async function captureVideoFrame(
   if (!sourceWidth || !sourceHeight) {
     throw new Error("Kamera belum siap. Tunggu sebentar lalu coba lagi.");
   }
+  const previewAspect =
+    options?.previewAspect && options.previewAspect > 0
+      ? options.previewAspect
+      : LIVE_PREVIEW_ASPECT;
+  const sourceAspect = sourceWidth / sourceHeight;
+  let cropX = 0;
+  let cropY = 0;
+  let cropWidth = sourceWidth;
+  let cropHeight = sourceHeight;
+  if (sourceAspect > previewAspect) {
+    cropWidth = sourceHeight * previewAspect;
+    cropX = (sourceWidth - cropWidth) / 2;
+  } else if (sourceAspect < previewAspect) {
+    cropHeight = sourceWidth / previewAspect;
+    cropY = (sourceHeight - cropHeight) / 2;
+  }
   const scale = Math.min(
     1,
-    LIVE_CAPTURE_MAX_DIMENSION / Math.max(sourceWidth, sourceHeight),
+    LIVE_CAPTURE_MAX_DIMENSION / Math.max(cropWidth, cropHeight),
   );
-  const width = Math.max(1, Math.round(sourceWidth * scale));
-  const height = Math.max(1, Math.round(sourceHeight * scale));
+  const width = Math.max(1, Math.round(cropWidth * scale));
+  const height = Math.max(1, Math.round(cropHeight * scale));
   const canvas = document.createElement("canvas");
   canvas.width = width;
   canvas.height = height;
@@ -267,20 +292,34 @@ export async function captureVideoFrame(
     ctx.save();
     ctx.translate(width, 0);
     ctx.scale(-1, 1);
-    ctx.drawImage(source, 0, 0, width, height);
+    ctx.drawImage(
+      source,
+      cropX,
+      cropY,
+      cropWidth,
+      cropHeight,
+      0,
+      0,
+      width,
+      height,
+    );
     ctx.restore();
   } else {
-    ctx.drawImage(source, 0, 0, width, height);
+    ctx.drawImage(
+      source,
+      cropX,
+      cropY,
+      cropWidth,
+      cropHeight,
+      0,
+      0,
+      width,
+      height,
+    );
   }
   ctx.filter = "none";
   if (options?.stickers?.length) {
-    await drawLiveStickers(
-      ctx,
-      width,
-      height,
-      options.stickers,
-      options.previewAspect ?? LIVE_PREVIEW_ASPECT,
-    );
+    await drawLiveStickers(ctx, width, height, options.stickers);
   }
   return canvasToBlob(canvas, "image/jpeg", 0.9);
 }

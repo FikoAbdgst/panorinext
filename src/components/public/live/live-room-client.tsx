@@ -35,10 +35,10 @@ import {
   type StoredPhoto,
 } from "@/lib/live/client-helpers";
 import {
-  LIVE_PREVIEW_ASPECT,
   captureVideoFrame,
   composeLiveSlotPhoto,
   composeLiveStrip,
+  getLiveSlotPersonAspect,
 } from "@/lib/live/compose";
 import { formatLiveDateTime, formatLiveSlots } from "@/lib/live/links";
 import {
@@ -253,6 +253,12 @@ export function LiveRoomClient({
   const origin = useLiveOrigin();
   const inviteUrl = origin ? `${origin}/live/${code}` : "";
   const currentFrame = frames.find((frame) => frame.id === frameId) ?? null;
+  const targetSlotIndex = currentFrame
+    ? Math.min(completedRounds, Math.max(currentFrame.slots.length - 1, 0))
+    : 0;
+  const previewAspect = getLiveSlotPersonAspect(
+    currentFrame?.slots[targetSlotIndex],
+  );
   const inviteQr = useLiveQr(role === "host" && inviteUrl ? inviteUrl : null);
   const isHost = role === "host";
   const isGuest = role === "guest";
@@ -266,6 +272,7 @@ export function LiveRoomClient({
     backgroundId,
     backgrounds,
     enabled: camOn,
+    aspect: previewAspect,
   });
   const remoteRealtimeBackground = useLiveRealtimeBackground({
     videoRef: remoteVideoRef,
@@ -273,6 +280,7 @@ export function LiveRoomClient({
     backgroundId,
     backgrounds,
     enabled: remoteHasVideo,
+    aspect: previewAspect,
   });
   const filterCss =
     cameraFilter === "none" ? undefined : stripFilterCss(cameraFilter);
@@ -881,7 +889,7 @@ export function LiveRoomClient({
         blob = await captureVideoFrame(source, {
           filter: cameraFilterRef.current,
           stickers: cameraStickersRef.current,
-          previewAspect: LIVE_PREVIEW_ASPECT,
+          previewAspect: getLiveSlotPersonAspect(frame.slots[round - 1]),
         });
       } catch (error) {
         if (activeRoundRef.current === active) {
@@ -1001,10 +1009,14 @@ export function LiveRoomClient({
         showRealtimeBackground && localCanvasRef.current
           ? localCanvasRef.current
           : video;
+      const slotIndex = Math.min(
+        Math.max(round - 1, 0),
+        Math.max(frame.slots.length - 1, 0),
+      );
       blob = await captureVideoFrame(source, {
         filter: cameraFilterRef.current,
         stickers: cameraStickersRef.current,
-        previewAspect: LIVE_PREVIEW_ASPECT,
+        previewAspect: getLiveSlotPersonAspect(frame.slots[slotIndex]),
       });
     } catch (error) {
       if (guestRoundRef.current !== round) return;
@@ -1590,7 +1602,10 @@ export function LiveRoomClient({
           <div className="relative overflow-hidden rounded-2xl border border-[#2A0A0A]/15 bg-[#1B0D0B] p-2 shadow-[0_24px_48px_-34px_rgba(42,10,10,0.9)] sm:p-3">
             <div className="grid gap-2 sm:grid-cols-2">
               {/* Video lokal */}
-              <div className="relative aspect-[4/3] overflow-hidden rounded-xl bg-[#0F0706]">
+              <div
+                className="relative overflow-hidden rounded-xl bg-[#0F0706]"
+                style={{ aspectRatio: `${previewAspect}` }}
+              >
                 <video
                   ref={localVideoRef}
                   autoPlay
@@ -1651,7 +1666,10 @@ export function LiveRoomClient({
               </div>
 
               {/* Video partner */}
-              <div className="relative aspect-[4/3] overflow-hidden rounded-xl bg-[#0F0706]">
+              <div
+                className="relative overflow-hidden rounded-xl bg-[#0F0706]"
+                style={{ aspectRatio: `${previewAspect}` }}
+              >
                 <video
                   ref={remoteVideoRef}
                   autoPlay

@@ -44,7 +44,7 @@ export type LiveTokenResponse = {
   room: LiveRoomState;
 };
 
-/** Sticker kamera live; koordinat relatif terhadap pratinjau 4:3. */
+/** Sticker kamera live; koordinat relatif terhadap bingkai pratinjau kamera. */
 export type LiveStickerPlacement = {
   id: string;
   stickerId: number;
